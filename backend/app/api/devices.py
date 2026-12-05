@@ -20,6 +20,7 @@ class LightsBody(BaseModel):
     on: bool
     room_ids: list[str] | None = Field(None, max_length=100)   # None = all rooms
     brightness: float | None = Field(None, ge=1, le=100)   # dimmable lamps only, only when switching on
+    only_on: bool = False   # since 0.31: only lamps that are on (the brightness slider of a room switches nothing on)
 
 
 @router.get("/api/devices")
@@ -72,7 +73,7 @@ async def device_unlock(device_id: str):
 @router.post("/api/lights")
 async def api_lights(body: LightsBody):
     """Switch the lights in the house or in single rooms on or off."""
-    return await core.apply_lights(body.on, body.room_ids, brightness=body.brightness)
+    return await core.apply_lights(body.on, body.room_ids, brightness=body.brightness, only_on=body.only_on)
 
 
 class DeviceRemove(BaseModel):

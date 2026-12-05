@@ -5,10 +5,12 @@
   let mode = 'home', peek = null, wxOpen = false   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
   let alive = false                                // home or full-screen page currently open
   let view = (() => { try { return localStorage.getItem('ho.view') || 'tiles' } catch (e) { return 'tiles' } })()
-  /* Two views of the home page (since 0.24): 'classic' (floor plan, key figures, room tiles) and 'widgets' (the freely
-     arranged widget view, widgets.js). The choice belongs to the device (localStorage ho.homeView) – a wall tablet can show
-     widgets while the phone stays classic – and is still there after leaving the page or the app. */
-  let homeView = (() => { try { return localStorage.getItem('ho.homeView') === 'widgets' ? 'widgets' : 'classic' } catch (e) { return 'classic' } })()
+  /* Three views of the home page: 'classic' (floor plan, key figures, room tiles), 'widgets' (since 0.24: the freely
+     arranged widget view, widgets.js) and 'plan' (since 0.31: the floor plan as a control panel, see "View Grundriss").
+     The choice belongs to the device (localStorage ho.homeView) – a wall tablet can show widgets while the phone stays
+     classic – and is still there after leaving the page or the app. */
+  const HOME_VIEWS = ['classic', 'widgets', 'plan']
+  let homeView = (() => { try { const v = localStorage.getItem('ho.homeView'); return HOME_VIEWS.indexOf(v) >= 0 ? v : 'classic' } catch (e) { return 'classic' } })()
   /* Floor of the floor plan this device shows (since 0.25, localStorage ho.fpFloor): home page and full screen open on
      the floor shown last – a tablet on the upper floor stays there. An id that no longer exists shows the ground floor. */
   let planFloor = (() => { try { return localStorage.getItem('ho.fpFloor') || '' } catch (e) { return '' } })()
@@ -440,7 +442,7 @@
     const lights = all.filter(d => d.room === n && d.room_id && switchable(d))
     if (!lights.length) return ''
     const on = lights.some(d => d.on), ids = [...new Set(lights.map(d => d.room_id))]
-    return `<button class="room-switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-room-lights="${HO.esc(JSON.stringify(ids))}" data-on="${on ? 0 : 1}"
+    return `<button class="room-switch ${on ? 'on' : ''} ${lights.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${on}" data-room-lights="${HO.esc(JSON.stringify(ids))}" data-on="${on ? 0 : 1}"
       data-name="${HO.esc(n)}" title="${on ? 'Alle Lampen im Raum ausschalten' : 'Alle Lampen im Raum einschalten'}" aria-label="Licht ${HO.esc(n)}"></button>`
   }
 
@@ -558,19 +560,26 @@
   // Switch between the two views of the home page. It stands at the same place in both – top right, on the phone to
   // the right of the greeting – so that switching never moves it. `solo` = the classic view; in the widget view the bar
   // of the board (#wgBar: pages, tools) follows as a line of its own and shares that line with the switch on wide screens.
-  function viewBarHTML(solo) {
+  function viewBarHTML(solo, refresh) {
+    const titles = { classic: 'Klassische Ansicht', widgets: 'Widget-Ansicht', plan: 'Grundriss als Leitstand' }
     const button = (id, icon, label) => `<button type="button" data-homeview="${id}" class="${homeView === id ? 'active' : ''}" role="tab" aria-selected="${homeView === id}"
-      title="${label === 'Widgets' ? 'Widget-Ansicht' : 'Klassische Ansicht'}">${HO.icon(icon, 'sm')}<span class="lbl">${label}</span></button>`
+      title="${titles[id]}">${HO.icon(icon, 'sm')}<span class="lbl">${label}</span></button>`
     // widget view on a wide screen: a button hides the sidebar, so that the widgets get the whole width
     const nav = solo ? '' : `<button type="button" class="btn-icon sm nav-toggle ${navHidden ? 'on' : ''}" data-act="navToggle" aria-pressed="${navHidden}"
       title="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}" aria-label="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}">${HO.icon('sidebar', 'sm')}</button>`
+    // view "Grundriss": the head of the page is hidden there, its button "Aktualisieren" stands beside the switch
+    const reload = refresh ? `<button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
     return `<div class="view-bar ${solo ? 'solo' : 'with-bar'}" id="viewBar"><div class="row g6 view-switch">${nav}<div class="seg view-seg" role="tablist" aria-label="Ansicht der Startseite">
-      ${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}</div></div></div>`
+      ${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}${button('plan', 'map', 'Grundriss')}</div>${reload}</div></div>`
   }
   /* Sidebar in the widget view (since 0.24): it can be hidden on a wide screen – remembered on this device
      (localStorage ho.navHidden). It only applies while the widget view is shown; every other page keeps its sidebar. */
   let navHidden = (() => { try { return localStorage.getItem('ho.navHidden') === '1' } catch (e) { return false } })()
-  const applyNav = () => document.body.classList.toggle('nav-hidden', navHidden && alive && mode === 'home' && homeView === 'widgets')
+  // (the same moment decides about `cp-on`: the view "Grundriss" fills the window, the page below it has no margin)
+  const applyNav = () => {
+    document.body.classList.toggle('nav-hidden', navHidden && alive && mode === 'home' && homeView === 'widgets')
+    document.body.classList.toggle('cp-on', alive && mode === 'home' && homeView === 'plan' && !editing)
+  }
   // Hide or show the sidebar (button in the bar of the widget view) and remember the choice.
   function toggleNav(button) {
     navHidden = !navHidden
@@ -584,8 +593,9 @@
   }
   // Choose the view of the home page, remember it on this device and draw the page anew.
   function setHomeView(next, page) {
-    if (next === homeView || (next !== 'classic' && next !== 'widgets')) return
+    if (next === homeView || HOME_VIEWS.indexOf(next) < 0) return
     homeView = next
+    peek = null
     try { localStorage.setItem('ho.homeView', next) } catch (e) { }
     if (board) { board.destroy(); board = null }
     editing = false
@@ -645,6 +655,7 @@
       return
     }
     if (homeView === 'widgets') return renderWidgets(page)
+    if (homeView === 'plan') return renderPanel(page)
     if (board) { board.destroy(); board = null }
     applyNav()
     const hasPlan = HO.floorplan.hasWalls(ov.floorplan)
@@ -771,7 +782,7 @@
     const page = document.getElementById('page')
     if (!page || !HO.state.overview) return
     if (fp) fp.setWeather(wxFx())   // weather effects and building shadows (display only, no second query)
-    if (mode === 'plan') { const box = page.querySelector('#pvWx'); if (box) box.innerHTML = pvWeatherHTML(); return }
+    if (mode === 'plan' || homeView === 'plan') { const box = page.querySelector('#pvWx'); if (box) box.innerHTML = pvWeatherHTML(); return }
     HO.blocks.draw('planFoot', page.querySelector('#fpFoot'), { overview: HO.state.overview, page })
     if (board) board.update(HO.state.overview)      // widget view: weather widget, floor plan widget
     renderWarn()
@@ -799,8 +810,10 @@
   function partial() {
     const ov = HO.state.overview, page = document.getElementById('page')
     if (!page || !ov) return
+    liveSheets.forEach(redraw => redraw())     // open dialogs that list devices follow the state (since 0.31)
     if (mode === 'plan') { if (fp) fp.update({ devices: ov.devices, rooms: ov.rooms, plan: ov.floorplan, heatRange: ov.heat_range }); renderPeek(); return }
     if (!ov.status.configured) return
+    if (homeView === 'plan') return drawPanel(page, ov)
     if (homeView === 'widgets') {
       // widget view: every widget draws what changed – not under a finger on a slider (the board itself waits while a
       // widget is dragged or a list of favourites is open)
@@ -852,6 +865,22 @@
       d.on = o.on
     }
   }
+  /* A command under way shows on its switch (since 0.31, wish of the operator: feedback at once): the device carries
+     `_busy` from the tap until the request returns – buttons and room switches draw it as a turning ring (.busy). The
+     button that was tapped shows the same ring by itself (HO.busy in core.js); `_busy` carries it to every other place
+     that shows the device and keeps a second tap from sending the command twice. */
+  // Fresh devices from the server take over the marks of commands still under way.
+  function keepBusy(devs) {
+    const busy = ((HO.state.overview || {}).devices || []).filter(d => d._busy).map(d => d.id)
+    if (busy.length) (devs || []).forEach(d => { if (busy.indexOf(d.id) >= 0) d._busy = true })
+  }
+  // The commands to these devices are through: lift their marks (on the objects of then and of now) and draw.
+  function doneBusy(devs) {
+    const ids = devs.map(d => d.id)
+    devs.forEach(d => { d._busy = false })
+    ;((HO.state.overview || {}).devices || []).forEach(d => { if (ids.indexOf(d.id) >= 0) d._busy = false })
+    schedulePartial()
+  }
   let rafPending = false
   // Refresh the blocks in the next frame – several messages in quick succession give one drawing.
   function schedulePartial() {
@@ -867,7 +896,7 @@
   let planPending = false, dragTimer = 0
   // Draw for a control that is being dragged: the floor plan in the next frame, the blocks a little later.
   function scheduleDrag() {
-    if (homeView === 'widgets' || mode === 'plan' || !fp) return schedulePartial()
+    if (homeView !== 'classic' || mode === 'plan' || !fp) return schedulePartial()
     if (!planPending) {
       planPending = true
       requestAnimationFrame(() => {
@@ -901,6 +930,7 @@
       // page left meanwhile – late calls (sync response, live stream) must not overwrite another page either
       if (my !== gen || !alive) return
       applyOverrides(data.devices)
+      keepBusy(data.devices)
       trackMotion(data.devices)
       HO.ackedErrors = {}
       HO.state.overview = data
@@ -966,10 +996,7 @@
         if (cur) cur.on = prev
         HO.toast(e.message, 'bad')
       } finally {
-        const cur = (HO.state.overview.devices || []).find(x => x.id === id)
-        if (cur) cur._busy = false
-        d._busy = false
-        schedulePartial()
+        doneBusy([d])
       }
       return
     }
@@ -987,11 +1014,12 @@
     const hit = ov.devices.filter(d => switchable(d) && (!roomIds || roomIds.includes(d.room_id)))
     if (!hit.length) { HO.toast('Keine schaltbaren Lampen.', 'warn'); return }
     const now = Date.now()
-    hit.forEach(d => { d.on = on; overrides[d.id] = { on, at: now, until: now + 8000 } }); schedulePartial()
+    hit.forEach(d => { d.on = on; d._busy = true; overrides[d.id] = { on, at: now, until: now + 8000 } }); schedulePartial()
     try {
       const r = await HO.api('lights', { method: 'POST', body: { on, room_ids: roomIds } })
       if (r.failed.length) { HO.toast(`${r.switched} geschaltet, ${r.failed.length} fehlgeschlagen: ${r.failed[0]}`, 'warn', 6000); refreshSoon() }
     } catch (e) { HO.toast(e.message, 'bad'); hit.forEach(d => delete overrides[d.id]); refreshSoon() }
+    finally { doneBusy(hit) }
   }
 
   // Set a house scene (sid) or end all scenes (null); switch the chips at once
@@ -1010,14 +1038,16 @@
     } catch (e) { HO.toast(e.message, 'bad'); refreshSoon() }
   }
 
-  // Helligkeit aller dimmbaren Lampen eines Raums; sofort anzeigen
+  // Brightness of the lamps of a room, shown at once. Since 0.31 (wish of the operator) the slider dims the lamps that
+  // are on and leaves the others off; only if none is on it switches the room on at this brightness.
   async function roomBrightness(roomId, v) {
     const ov = HO.state.overview, now = Date.now()
-    const hit = ov.devices.filter(d => switchable(d) && d.room_id === roomId)
+    const lamps = ov.devices.filter(d => switchable(d) && d.room_id === roomId), lit = lamps.filter(d => d.on)
+    const hit = lit.length ? lit : lamps
     hit.forEach(d => { d.on = true; if (d.light) d.brightness = v; overrides[d.id] = { on: true, at: now, until: now + 8000 } })
     schedulePartial()
     try {
-      const r = await HO.api('lights', { method: 'POST', body: { on: true, room_ids: [roomId], brightness: v } })
+      const r = await HO.api('lights', { method: 'POST', body: { on: true, room_ids: [roomId], brightness: v, only_on: lit.length > 0 } })
       if (r.failed.length) { HO.toast(`${r.switched} geschaltet, ${r.failed.length} fehlgeschlagen: ${r.failed[0]}`, 'warn', 6000); refreshSoon() }
     } catch (e) { HO.toast(e.message, 'bad'); refreshSoon() }
   }
@@ -1386,7 +1416,7 @@
       const dim = lamps.some(d => d.light && d.online)
       return `${info || sw.length ? `<div class="row between wrap g8" style="margin-bottom:12px">
           ${info ? `<div class="stats" style="margin:0"><div class="stat"><span>Ist</span><b>${HO.temp(info.temperature)}</b></div><div class="stat"><span>Soll</span><b>${HO.temp(info.target)}</b></div></div>` : `<span class="small muted">${lamps.length ? (on.length ? `${on.length} von ${lamps.length} an` : 'Licht aus') : ''}</span>`}
-          ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''}" role="switch" aria-checked="${!!on.length}" data-room-lights data-on="${on.length ? 0 : 1}"
+          ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''} ${sw.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${!!on.length}" data-room-lights data-on="${on.length ? 0 : 1}"
             title="${on.length ? 'Alle Lampen im Raum ausschalten' : 'Alle Lampen im Raum einschalten'}" aria-label="Licht ${HO.esc(name)}"></button>` : ''}</div>` : ''}
         ${dim ? `<input type="range" class="lt-bri" min="1" max="100" value="${HO.lights.avgBrightness(lamps)}" data-room-bri aria-label="Helligkeit ${HO.esc(name)}" style="margin-bottom:12px">` : ''}
         ${lamps.length ? `<div class="sheet-scenes">${HO.lights.sceneRowHTML({ room: key })}</div>` : ''}
@@ -1395,43 +1425,84 @@
         ${devs.length ? '' : '<p class="muted">Noch keine Geräte – im Grundriss ein Gerät in diesen Raum ziehen oder beim Gerät den Raum wählen.</p>'}`
     }
     const s = HO.sheet({ title: name, body: body() })
-    const redraw = () => { if (s.el.isConnected) HO.setHTML(s.body(), body()) }
-    s.el.addEventListener('click', async e => {
-      if (HO.media.handle(e, redraw)) return                    // play/pause of a speaker tile
-      const t = e.target.closest('[data-room-lights],[data-lt-toggle],[data-lt-open],[data-cmd],[data-dev]')
-      if (!t) return
-      if (t.dataset.roomLights != null) {
-        e.stopPropagation(); t.disabled = true
-        await switchLights(t.dataset.on === '1', [key], name)
-        return redraw()
-      }
-      if (t.dataset.ltToggle) {
-        const d = ov().devices.find(x => x.id === t.dataset.ltToggle)
-        if (d) await command(d.id, { on: !d.on }, `${d.name} ${d.on ? 'ausgeschaltet' : 'eingeschaltet'}`)
-        return redraw()
-      }
-      if (t.dataset.ltOpen) { s.close(); return deviceSheet(ov().devices.find(x => x.id === t.dataset.ltOpen)) }
-      if (t.dataset.cmd) {
-        e.stopPropagation()
-        const d = ov().devices.find(x => x.id === t.dataset.id)
-        if (!d) return
-        if (t.dataset.cmd === 'toggle') await command(d.id, { on: t.dataset.on === '1' }, `${d.name} ${t.dataset.on === '1' ? 'eingeschaltet' : 'ausgeschaltet'}`)
-        else if (t.dataset.cmd === 'cover') {
-          const label = { up: 'öffnet', down: 'schließt', stop: 'angehalten' }[t.dataset.v]
-          await command(d.id, { cover: t.dataset.v }, `${d.name} ${label}`)
-        } else {
-          const next = Math.max(5, Math.min(30, (d.target || 20) + Number(t.dataset.v)))
-          d.target = next
-          await command(d.id, { target: next }, `${d.name}: Soll ${HO.temp(next, true)}`)
-        }
-        return redraw()
-      }
-      if (t.dataset.dev) { s.close(); return deviceSheet(ov().devices.find(x => x.id === t.dataset.dev)) }
+    // the light switch of the room belongs to this dialog; lamps, tiles and playback are handled by bindDevices
+    bindDevices(s, body, (t, run) => {
+      if (t.dataset.roomLights == null) return false
+      run(switchLights(t.dataset.on === '1', [key], name))
+      return true
     })
     s.el.addEventListener('change', e => {
       const bri = e.target.closest('[data-room-bri]')
       if (bri) roomBrightness(key, +bri.value)
     })
+  }
+
+  /* ---------- Dialogs that list devices (room dialog, lists of the view "Grundriss")
+     Since 0.31 they follow the live state while they are open (liveSheets, redrawn by partial()) – a lamp switched
+     elsewhere changes in the dialog too, and a command under way shows its busy mark. Not while a slider is held. */
+  const liveSheets = new Set()
+  // Keep a dialog up to date: body() is written again whenever the state changes. Returns the redraw function.
+  function watchSheet(s, body) {
+    let held = false
+    const redraw = () => { if (s.el.isConnected && !held) HO.setHTML(s.body(), body()) }
+    const release = () => { held = false }
+    s.el.addEventListener('pointerdown', e => { if (e.target.matches && e.target.matches('input[type=range]')) held = true })
+    ;['pointerup', 'pointercancel', 'change'].forEach(type => s.el.addEventListener(type, release))
+    liveSheets.add(redraw)
+    const close = s.close
+    s.close = () => { liveSheets.delete(redraw); close() }
+    return redraw
+  }
+  /* The controls of such a dialog: lamp rows (switch, open), device tiles (switch, cover, temperature, open), playback
+     and "Alle Lichter an/aus". The dialog lies outside the page, so the handlers of the home page do not reach it. The
+     tapped state shows at once – the dialog is drawn before the command returns and again afterwards. `own(t, run)`
+     handles what belongs to one dialog alone and returns true then. Returns the redraw function. */
+  function bindDevices(s, body, own) {
+    const find = id => HO.state.overview.devices.find(x => x.id === id)
+    const redraw = watchSheet(s, body)
+    const run = promise => { redraw(); return Promise.resolve(promise).then(redraw, redraw) }
+    s.el.addEventListener('click', e => {
+      if (HO.media.handle(e, redraw)) return                    // play/pause of a speaker tile
+      const t = e.target.closest('[data-room-lights],[data-lights],[data-lt-toggle],[data-lt-open],[data-cmd],[data-dev]')
+      if (!t) return
+      if (own && own(t, run)) return
+      if (t.dataset.lights) return run(switchLights(t.dataset.lights === '1', null, 'Alle Lichter'))
+      if (t.dataset.ltToggle) {
+        const d = find(t.dataset.ltToggle)
+        return d && run(command(d.id, { on: !d.on }, `${d.name} ${d.on ? 'ausgeschaltet' : 'eingeschaltet'}`))
+      }
+      if (t.dataset.ltOpen) { s.close(); return deviceSheet(find(t.dataset.ltOpen)) }
+      if (t.dataset.cmd) {
+        e.stopPropagation()
+        const d = find(t.dataset.id)
+        if (!d) return
+        if (t.dataset.cmd === 'toggle') return run(command(d.id, { on: t.dataset.on === '1' }, `${d.name} ${t.dataset.on === '1' ? 'eingeschaltet' : 'ausgeschaltet'}`))
+        if (t.dataset.cmd === 'cover') {
+          const label = { up: 'öffnet', down: 'schließt', stop: 'angehalten' }[t.dataset.v]
+          return run(command(d.id, { cover: t.dataset.v }, `${d.name} ${label}`))
+        }
+        const next = Math.max(5, Math.min(30, (d.target || 20) + Number(t.dataset.v)))
+        d.target = next
+        return run(command(d.id, { target: next }, `${d.name}: Soll ${HO.temp(next, true)}`))
+      }
+      if (t.dataset.dev) { s.close(); return deviceSheet(find(t.dataset.dev)) }
+    })
+    return redraw
+  }
+  // Dialog with a list of devices picked from the current state: lamps as rows with their switch, everything else as
+  // tiles. o.head(devices) = HTML above the list, o.empty = text if nothing is picked.
+  function listSheet(title, pick, o) {
+    // HTML of the dialog from the devices picked right now.
+    const body = () => {
+      const devs = pick(HO.state.overview), lamps = devs.filter(d => d.kind === 'light'), others = devs.filter(d => d.kind !== 'light')
+      return `${o.head ? o.head(devs) : ''}
+        ${lamps.length ? `<div class="lt-lamps">${lamps.map(HO.lights.lampRowHTML).join('')}</div>` : ''}
+        ${others.length ? `<div class="${view === 'list' ? 'rc-list' : 'tiles sm'}" ${lamps.length ? 'style="margin-top:12px"' : ''}>${others.map(tileHTML).join('')}</div>` : ''}
+        ${devs.length ? '' : `<p class="muted">${o.empty}</p>`}`
+    }
+    const s = HO.sheet({ title, body: body() })
+    bindDevices(s, body)
+    return s
   }
 
   // Device group in the floor plan: control members individually or all together, detach single ones again
@@ -1475,12 +1546,290 @@
     })
   }
 
+  /* ---------- View "Grundriss" of the home page (since 0.31, wish of the operator): the floor plan as a control panel.
+     The plan is the interface: it stands in the middle, as large as the window allows (camera view fitted to what is
+     drawn – `fitContent` – and turned by a quarter when it gets larger that way: `autoTurn`, remembered per device in
+     localStorage ho.fpTurn). Lamps, windows, temperatures and devices are read and switched on the plan itself; a
+     tapped room shows its card (peek, as in the full screen). Around it only: the clock and the weather as a line of
+     text top left (with greeting, date and the state of the connections – the head of the page is hidden in this
+     view), the view switch and "Aktualisieren" top right, the floors (if there are several) and one capsule at the lower edge –
+     home/away, the few figures that matter right now (lamps on, open windows, power, playback, problems) and "Mehr".
+     Everything else lives one tap away in the dialog "Schaltzentrale" (hubSheet): home/away, all key figures with
+     their gauges, "Ansicht" (layers, auto turn, editor), fit and full screen. Everything switches through the same
+     paths as the classic view; nothing is stored on the server for it. */
+  let autoTurn = (() => { try { return localStorage.getItem('ho.fpTurn') !== '0' } catch (e) { return true } })()
+  let planTurn = 0, clockTimer = 0, panelBasis = null
+  // pixels the controls cover at the edges of the stage (line of text at the top, capsule at the bottom; app.css
+  // section 21) – the overall view of the plan stays clear of them
+  const PANEL_PAD = () => ({ top: window.innerWidth >= 700 ? 62 : 100, right: 12, bottom: 84, left: 12 })
+  const clockText = () => new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  // What the head of the page shows elsewhere, here on the surface (the view has no head): the dot is the state of
+  // the connections (colour by body[data-conn], HO.setConn; leads to the plugins), beside it greeting and date.
+  // (the phone has room for the short date only: "So., 6. Dez.")
+  const panelDate = () => window.innerWidth >= 700 ? dateLong() : new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
+  const statusHTML = () => `<a class="cp-live" href="#settings?tab=plugins" title="Verbindungen – zu den Plugins" aria-label="Verbindungen – zu den Plugins"></a>
+    <span class="cp-greet"><span class="eyebrow">${greeting()}</span><b>${panelDate()}${HO.demoTitle()}</b></span>`
+  // Switch the home to "Zuhause" (PRESENT) or "Abwesend" (AWAY): the state shows at once, then the command goes out.
+  async function setHome(state) {
+    const ov = HO.state.overview
+    if (ov.home.state === state) return
+    ov.home.state = state
+    partial()
+    try {
+      const r = await HO.api('home', { method: 'POST', body: { state } })
+      HO.syncToast(r.sync, state === 'AWAY' ? 'Abwesend' : 'Zuhause')
+    } catch (err) { HO.toast(err.message, 'bad') }
+    return refresh(true)
+  }
+  // Write greeting, date and clock – only when they changed (runs every few seconds).
+  function drawStatus() {
+    const box = document.getElementById('cpStatus'), clock = document.getElementById('cpClock')
+    if (!box || !clock || !HO.state.overview || homeView !== 'plan') return
+    HO.setHTML(box, statusHTML())
+    if (clock.textContent !== clockText()) clock.textContent = clockText()
+  }
+  /* Key figures of the home, in the order of the panel: {id, icon, value, unit, label, tone, level, title}. level: 0…1, the share
+     the ring shows; bar: true = it matters right now and stands in the capsule on the plan. tone: 'lit' =
+     something is on, 'warn' = needs a look. Only what the home has is listed (no lamps: no figure for them). */
+  function panelFacts(ov) {
+    const d = ov.devices || [], out = []
+    const lamps = d.filter(x => x.kind === 'light'), lit = lamps.filter(x => x.on && x.online)
+    if (lamps.length) out.push({ id: 'lights', icon: 'light', value: String(lit.length), unit: 'von ' + lamps.length, label: 'Licht an', tone: lit.length ? 'lit' : '', level: lit.length / lamps.length, bar: true, title: 'Lampen anzeigen und schalten' })
+    const st = ov.scenes || { scenes: [], active: {} }
+    if (lamps.length && (st.scenes || []).length) {
+      const ids = Object.keys(st.active || {}).map(k => st.active[k].scene), first = st.scenes.find(x => x.id === ids[0])
+      const one = ids.length && ids.every(id => id === ids[0])
+      out.push({ id: 'scenes', icon: 'palette', value: !ids.length ? 'Keine' : one && first ? first.name : 'Mehrere', unit: '', label: 'Szene', tone: ids.length ? 'lit' : '', level: ids.length ? 1 : 0, title: 'Szene fürs ganze Haus wählen' })
+    }
+    const contacts = d.filter(x => x.kind === 'contact' && x.online), open = contacts.filter(x => x.open)
+    if (contacts.length) out.push({ id: 'open', icon: 'contact', value: String(open.length), unit: 'von ' + contacts.length, label: 'Fenster offen', tone: open.length ? 'warn' : '', level: open.length / contacts.length, bar: open.length > 0, title: 'Fenster- und Türkontakte anzeigen' })
+    const temps = (ov.rooms || []).map(r => r.temperature).filter(v => v != null)
+    if (temps.length) out.push({ id: 'climate', icon: 'thermostat', value: HO.temp(temps.reduce((a, b) => a + b, 0) / temps.length), unit: 'Ø', label: 'Raumtemperatur', tone: 'lit', level: (temps.reduce((a, b) => a + b, 0) / temps.length - 14) / 12, title: 'Temperaturen der Räume' })
+    const meters = d.filter(measuring), live = meters.filter(x => x.online && x.power_w != null)
+    if (meters.length) {
+      const total = live.length ? Math.round(live.reduce((a, x) => a + x.power_w, 0) * 10) / 10 : null
+      const today = ov.power && ov.power.kwh_today != null ? ov.power.kwh_today : null
+      out.push({ id: 'power', icon: 'bolt', value: watt(total), unit: today != null ? 'heute ' + kwhText(today) : '', label: 'Leistung', tone: total >= 1 ? 'lit' : '', level: (total || 0) / 2000, bar: total != null, title: 'Stromverbrauch im Detail' })
+    }
+    const speakers = HO.caps.devices(d, 'playing'), playing = speakers.filter(HO.playingNow)
+    if (speakers.length) out.push({ id: 'media', icon: 'media', value: String(playing.length), unit: 'von ' + speakers.length, label: 'Wiedergabe', tone: playing.length ? 'lit' : '', level: playing.length / speakers.length, bar: playing.length > 0, title: 'Lautsprecher anzeigen' })
+    const bad = d.filter(x => HO.devIssues(x).length), online = d.filter(x => x.online).length
+    out.push({ id: 'issues', icon: bad.length ? 'warn' : 'check', value: bad.length ? String(bad.length) : 'OK', unit: online + '/' + d.length + ' online',
+      label: bad.length ? 'Probleme' : 'Geräte', tone: bad.length ? 'warn' : 'lit', level: d.length ? online / d.length : 0, bar: bad.length > 0, title: bad.length ? 'Geräte mit Problemen anzeigen' : 'Alle Geräte arbeiten' })
+    return out
+  }
+  const factClass = f => 'cp-fact ' + f.tone
+  // One key figure: a ring gauge around its icon (`level` 0…1 of the circle, 106.8 = its circumference), label and value.
+  const factInner = f => {
+    const arc = (Math.max(0, Math.min(1, f.level || 0)) * 106.8).toFixed(1)
+    return `<span class="cp-gauge"><svg class="cp-ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="17"/>
+        ${arc > 0 ? `<circle class="ar" cx="20" cy="20" r="17" stroke-dasharray="${arc} 107" transform="rotate(-90 20 20)"/>` : ''}</svg>${HO.icon(f.icon, 'sm')}</span>
+      <span class="cp-fact-txt"><span class="cp-fact-lbl">${HO.esc(f.label)}</span>
+        <span class="cp-fact-val"><b>${HO.esc(f.value)}</b>${f.unit ? `<small>${HO.esc(f.unit)}</small>` : ''}</span></span>`
+  }
+  // The capsule at the lower edge of the plan: home/away, the figures that matter right now as symbol and number, "Mehr".
+  function barHTML(ov) {
+    const away = (ov.home || {}).state === 'AWAY'
+    const glyph = f => `<button type="button" class="cp-glyph ${f.tone}" data-act="cpFact" data-fact="${f.id}" title="${HO.esc(f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''))}"
+      aria-label="${HO.esc(f.label + ': ' + f.value)}">${HO.icon(f.icon, 'sm')}<b>${HO.esc(f.value)}</b></button>`
+    return `<button type="button" class="cp-glyph cp-glyph-home ${away ? 'away' : ''}" data-act="cpHub" title="${away ? 'Abwesend' : 'Zuhause'} – Schaltzentrale öffnen"
+        aria-label="${away ? 'Abwesend' : 'Zuhause'}">${HO.icon(away ? 'away' : 'home', 'sm')}</button>
+      ${panelFacts(ov).filter(f => f.bar).map(glyph).join('')}
+      <button type="button" class="cp-glyph cp-glyph-more" data-act="cpHub" title="Schaltzentrale: alle Kennzahlen, Ansicht, Vollbild" aria-label="Schaltzentrale">${HO.icon('more', 'sm')}</button>`
+  }
+  // The floors, bottom right on the stage – nothing if the home has one floor only.
+  const panelToolsHTML = ov => floorSwitchHTML(ov, 'pv-btn')
+  // Give the panel the height the window has left below it (phone: down to the navigation, wide screen: to the lower
+  // edge). On the phone the height keeps changing a little while the address bar folds in and out – that does not count.
+  function sizePanel() {
+    const box = document.getElementById('cp')
+    if (!box) return
+    const w = window.innerWidth, h = window.innerHeight, touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+    if (panelBasis && panelBasis.w === w && (h === panelBasis.h || (touch && Math.abs(h - panelBasis.h) < 0.2 * panelBasis.h))) return
+    panelBasis = { w, h }
+    const nav = document.querySelector('.bottomnav'), below = nav && nav.offsetHeight ? nav.offsetHeight : 0
+    const top = box.getBoundingClientRect().top + (window.pageYOffset || 0)
+    box.style.height = Math.max(380, Math.round(h - top - below)) + 'px'
+  }
+  // Write the frame of the view "Grundriss" and mount the floor plan with a camera; drawPanel() keeps it up to date.
+  function renderPanel(page) {
+    const ov = HO.state.overview, hasPlan = HO.floorplan.hasWalls(ov.floorplan)
+    if (heat === null) heat = !!ov.floorplan.heatmap
+    if (board) { board.destroy(); board = null }
+    if (rgrid) { rgrid.destroy(); rgrid = null }
+    if (fp) { fp.destroy(); fp = null }
+    applyNav()
+    setTitle()
+    planTurn = 0; panelBasis = null
+    // #heroBox stays as the mark "the home page is drawn" (refresh); the greeting itself gives its room to the plan
+    page.innerHTML = `${viewBarHTML(true, true)}<div id="heroBox" hidden></div>
+      <div class="cp" id="cp">
+        <div class="cp-stage">
+          <div class="cp-plan" id="cpStage"></div>
+          <i class="cp-corner tl"></i><i class="cp-corner tr"></i><i class="cp-corner bl"></i><i class="cp-corner br"></i>
+          ${hasPlan ? '' : `<div class="pv-empty">${HO.icon('map', 'lg')}<div>Noch kein Grundriss gezeichnet.</div>
+            <button class="btn primary" data-act="cpEdit">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
+          <div class="pv-bar cp-top"><div class="cp-status" id="cpStatus">${statusHTML()}</div>
+            <div class="cp-sub"><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div></div></div>
+          ${hasPlan ? `<div class="pv-bar pv-tools cp-tools" id="cpTools">${panelToolsHTML(ov)}</div>` : ''}
+          <div class="pv-peek cp-peek hidden" id="pvPeek"></div>
+          <div class="cp-bar" id="cpFacts">${barHTML(ov)}</div>
+        </div>
+      </div>`
+    sizePanel()
+    if (!hasPlan) return
+    fp = HO.floorplan.mount(page.querySelector('#cpStage'), {
+      camera: true, fitContent: true, pad: PANEL_PAD, autoTurn, onTurn: turn => { planTurn = turn; syncTurn() },
+      plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, heat, heatRange: ov.heat_range, weather: wxFx(), onSave: savePlan,
+      floor: planFloor, onFloor: id => { showPeek(null); floorChanged(id) },
+      onDeviceClick: d => deviceSheet(d), onRoomClick: r => showPeek(r), onBackgroundClick: () => showPeek(null),
+      onGroupClick: g => groupSheet(g)
+    })
+    syncFloorSwitch()
+    syncTurn()
+  }
+  // Bring the view "Grundriss" up to date: the plan, the clock, the capsule and the room card.
+  function drawPanel(page, ov) {
+    if (fp) fp.update({ devices: ov.devices, rooms: ov.rooms, plan: ov.floorplan, heatRange: ov.heat_range })
+    drawStatus()
+    HO.setHTML(page.querySelector('#cpFacts'), barHTML(ov))
+    renderPeek()
+    setTitle()
+    if (HO.lights.onData) HO.lights.onData()
+  }
+  // The panel carries whether the plan stands turned right now (class `turned`).
+  function syncTurn() {
+    const box = document.getElementById('cp')
+    if (box) box.classList.toggle('turned', !!planTurn)
+  }
+  // Switch the auto turn on or off and remember it on this device.
+  function setAutoTurn(on) {
+    autoTurn = !!on
+    try { localStorage.setItem('ho.fpTurn', autoTurn ? '1' : '0') } catch (e) { }
+    if (!autoTurn) planTurn = 0
+    if (fp) fp.setAutoTurn(autoTurn)
+    syncTurn()
+  }
+  /* Dialog "Schaltzentrale" of the view "Grundriss": what does not need to stand on the plan all the time – home/away,
+     every key figure with its gauge (tapping opens its list), "Ansicht", fit and full screen. Follows the live state. */
+  function hubSheet(page) {
+    // HTML of the dialog from the state right now.
+    const body = () => {
+      const ov = HO.state.overview, home = ov.home || {}, away = home.state === 'AWAY'
+      return `<div class="seg lg ${home.pending ? 'pending' : ''}" role="group" aria-label="Zuhause oder abwesend">
+          <button type="button" data-home="PRESENT" class="${away ? '' : 'active'}" aria-pressed="${!away}">${HO.icon('home')} Zuhause</button>
+          <button type="button" data-home="AWAY" class="${away ? 'active' : ''}" aria-pressed="${away}">${HO.icon('away')} Abwesend</button></div>
+        <div class="cp-facts">${panelFacts(ov).map(f => `<button type="button" class="${factClass(f)}" data-fact="${f.id}" title="${HO.esc(f.title)}">${factInner(f)}</button>`).join('')}</div>
+        <div class="cp-hub-go"><button type="button" class="btn" data-hub="view">${HO.icon('layers', 'sm')} Ansicht</button>
+          <button type="button" class="btn" data-hub="fit">${HO.icon('fit', 'sm')} Ganz zeigen</button>
+          <button type="button" class="btn" data-hub="full">${HO.icon('maximize', 'sm')} Vollbild</button></div>`
+    }
+    const s = HO.sheet({ title: 'Schaltzentrale', body: body() })
+    watchSheet(s, body)
+    s.el.addEventListener('click', e => {
+      const t = e.target.closest('[data-home],[data-fact],[data-hub]')
+      if (!t) return
+      if (t.dataset.home) return setHome(t.dataset.home)
+      s.close()
+      if (t.dataset.fact) return factSheet(t.dataset.fact)
+      if (t.dataset.hub === 'view') return layersSheet(page)
+      if (t.dataset.hub === 'fit') return fp && fp.fit()
+      HO.state.planHeat = fp ? fp.heat : heat
+      location.hash = 'plan'
+    })
+  }
+  // From the view "Grundriss" into the editor: the classic view with the editor open (the chosen view stays stored).
+  function editFromPanel(page) {
+    homeView = 'classic'; editing = true; peek = null
+    render(page)
+    window.scrollTo(0, 0)
+  }
+  // Dialog "Ansicht" of the view "Grundriss": what the plan shows (heat map, names, weather, effects), the auto turn
+  // and the ways to the editor and to the list of rooms.
+  function layersSheet(page) {
+    const ov = HO.state.overview
+    const row = (id, title, text, on, tag) => `<div class="li"><div class="grow"><b>${title}</b>${tag || ''}<div class="small muted">${text}</div></div>
+      <button type="button" class="room-switch ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-layer="${id}" aria-label="${title}"></button></div>`
+    const s = HO.sheet({ title: 'Ansicht', body: `<div class="list">
+        ${row('turn', 'Automatisch drehen', 'Dreht den Grundriss um 90°, wenn er so größer auf den Bildschirm passt – etwa hochkant am Handy. Norden, Sonne und Wind drehen mit.', autoTurn)}
+        ${row('heat', 'Heatmap', 'Die Temperaturen der Räume als Wärmebild.', heat)}
+        ${row('names', 'Gerätenamen', 'Namen an den Geräten im Plan.', !!(fp && fp.plan.show_names))}
+        ${HO.weatherFx ? row('fx', 'Wetter', 'Regen, Schnee, Wind, Sonne und das Licht durch die Fenster.', fxOn(ov), HO.proTag('floorplan_weather')) : ''}
+        ${HO.weatherFx ? row('effects', 'Effekte', 'Licht der Lampen in ihrer Farbe, Schallwellen der Lautsprecher.', HO.floorplan.effectsOn()) : ''}</div>
+      <div class="row wrap g8" style="margin-top:14px"><button type="button" class="btn sm" data-layer-go="edit">${HO.icon('edit', 'sm')} Grundriss bearbeiten</button>
+        <button type="button" class="btn sm" data-layer-go="rooms">${HO.icon('layers', 'sm')} Räume</button></div>` })
+    s.el.addEventListener('click', e => {
+      const go = e.target.closest('[data-layer-go]'), t = e.target.closest('[data-layer]')
+      if (go) { s.close(); return go.dataset.layerGo === 'rooms' ? roomManagerSheet() : editFromPanel(page) }
+      if (!t || !fp) return
+      const id = t.dataset.layer
+      if (id === 'turn') { setAutoTurn(!autoTurn); t.classList.toggle('on', autoTurn) }
+      else if (id === 'heat') { heat = !heat; fp.setHeat(heat); t.classList.toggle('on', heat) }
+      else if (id === 'names') { fp.toggleNames(); t.classList.toggle('on', !!fp.plan.show_names) }
+      else if (id === 'fx') toggleFx(t, 'on')
+      else if (id === 'effects') toggleEffects(t, 'on')
+      t.setAttribute('aria-checked', t.classList.contains('on'))
+    })
+  }
+  // A key figure was tapped: open its list – the devices behind the number, with their controls.
+  function factSheet(id) {
+    const named = (a, b) => HO.byName(a.name, b.name)
+    if (id === 'power') return powerSheet()
+    if (id === 'scenes') return houseSheet()
+    if (id === 'climate') return climateSheet()
+    if (id === 'lights') {
+      return listSheet('Licht', ov => ov.devices.filter(d => d.kind === 'light').sort(named), { empty: 'Keine Lampen.',
+        head: () => `<div class="lights-bar" style="margin-bottom:14px"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle an</button>
+          <button type="button" class="btn" data-lights="0">${HO.icon('power', 'sm')} Alle aus</button></div>` })
+    }
+    if (id === 'open') {
+      return listSheet('Fenster und Türen', ov => ov.devices.filter(d => d.kind === 'contact').sort((a, b) => (b.open ? 1 : 0) - (a.open ? 1 : 0) || named(a, b)),
+        { empty: 'Keine Fenster- oder Türkontakte.' })
+    }
+    if (id === 'media') return listSheet('Wiedergabe', ov => HO.caps.devices(ov.devices, 'playing').sort(named), { empty: 'Keine Lautsprecher.' })
+    return listSheet('Geräte', ov => ov.devices.filter(d => HO.devIssues(d).length).sort(named), { empty: 'Alle Geräte arbeiten – nichts zu tun.',
+      head: () => { const list = issuesOf(HO.state.overview); return list.length ? `<p class="small muted" style="margin-top:0">${list.map(HO.esc).join(' · ')}</p>` : '' } })
+  }
+  // Dialog "Licht & Szenen" for the whole house: the house scenes and all lights on or off.
+  function houseSheet() {
+    const body = () => `${houseScenesHTML(HO.state.overview) || '<p class="muted" style="margin-top:0">Noch keine Szene für mehrere Räume – auf der Seite „Szenen“ anlegen.</p>'}
+      <div class="lights-bar" style="margin-top:14px"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle Lichter an</button>
+        <button type="button" class="btn" data-lights="0">${HO.icon('power', 'sm')} Alle Lichter aus</button></div>`
+    const s = HO.sheet({ title: 'Licht & Szenen', body: body() })
+    const redraw = watchSheet(s, body)
+    s.el.addEventListener('click', e => {
+      const t = e.target.closest('[data-house],[data-house-off],[data-lights]')
+      if (!t) return
+      if (t.dataset.lights) switchLights(t.dataset.lights === '1', null, 'Alle Lichter')
+      else houseScene(t.dataset.house || null)
+      redraw()
+    })
+  }
+  // Dialog "Raumtemperaturen": every room that reports a temperature, with its target; tapping opens the room.
+  function climateSheet() {
+    const rooms = () => (HO.state.overview.rooms || []).filter(r => r.room_id && (r.temperature != null || r.target != null)).sort((a, b) => HO.byName(a.name, b.name))
+    const body = () => rooms().length ? `<div class="list">${rooms().map(r => `<div class="dev-row" data-climate="${HO.esc(r.room_id)}">
+        <div class="dev-ic">${HO.icon('thermostat')}</div>
+        <div class="r-main"><div class="r-name">${HO.esc(r.name)}</div><div class="r-state">${r.target != null ? 'Soll ' + HO.esc(HO.temp(r.target)) : 'ohne Sollwert'}</div></div>
+        <b class="pw-val">${HO.esc(HO.temp(r.temperature))}</b></div>`).join('')}</div>` : '<p class="muted">Kein Raum meldet eine Temperatur.</p>'
+    const s = HO.sheet({ title: 'Raumtemperaturen', body: body() })
+    watchSheet(s, body)
+    s.el.addEventListener('click', e => {
+      const row = e.target.closest('[data-climate]'), info = row && rooms().find(r => r.room_id === row.dataset.climate)
+      if (!info) return
+      s.close()
+      roomSheet({ key: info.room_id, name: info.name }, info)
+    })
+  }
+
   HO.pages.home = {
     title: 'ComfyOS',
     // Open the home page: draw at once from the last state, then refresh; set up live stream, controls and regular
     // reloading.
     async render(page) {
-      editing = false; mode = 'home'; alive = true; fxFromHash()
+      editing = false; mode = 'home'; alive = true; peek = null; wxOpen = false; fxFromHash()
+      window.addEventListener('resize', sizePanel)
+      clockTimer = setInterval(drawStatus, 5000)     // the clock of the view "Grundriss" (written only when the minute changes)
       widgetDoc = null     // the widget view fresh from /api/widgets on every visit (it may have been changed on another device)
       const my = ++gen
       if (HO.state.overview) {
@@ -1552,15 +1901,16 @@
         if (t.dataset.act === 'arrangeAuto') { if (rgrid) rgrid.reset(); return }
         if (t.dataset.view) { view = t.dataset.view; try { localStorage.setItem('ho.view', view) } catch (err) { } render(page); return }
         if (t.dataset.filter) { filter = t.dataset.filter; render(page); return }
-        if (t.dataset.home) {
-          if (HO.state.overview.home.state === t.dataset.home) return
-          HO.state.overview.home.state = t.dataset.home
-          partial()
-          try {
-            const r = await HO.api('home', { method: 'POST', body: { state: t.dataset.home } })
-            HO.syncToast(r.sync, t.dataset.home === 'AWAY' ? 'Abwesend' : 'Zuhause')
-          } catch (err) { HO.toast(err.message, 'bad') }
-          return refresh(true)
+        if (t.dataset.home) return setHome(t.dataset.home)
+        if (t.dataset.act === 'cpFact') return factSheet(t.dataset.fact)
+        if (t.dataset.act === 'cpHub') return hubSheet(page)
+        if (t.dataset.act === 'cpRefresh') { const b = document.querySelector('.topbar [data-act=refresh]'); return b && b.click() }
+        if (t.dataset.act === 'cpEdit') return editFromPanel(page)
+        if (t.dataset.act === 'pvPeekClose') return showPeek(null)
+        if (t.dataset.act === 'pvWx') { wxOpen = !wxOpen; return updateWeather() }
+        if (t.dataset.act === 'pvRoom') {
+          if (!peek) return
+          return roomSheet(peek, (HO.state.overview.rooms || []).find(x => x.room_id === peek.key))
         }
         if (t.dataset.act === 'fpEdit') {
           if (editing && fp) heat = fp.heat
@@ -1603,6 +1953,8 @@
     // Leave the home page: end reloading and live stream, tear down floor plan and tile grid.
     destroy() {
       alive = false; heat = null; gen++; clearInterval(timer); closeStream(); document.removeEventListener('visibilitychange', onVisible)
+      clearInterval(clockTimer); window.removeEventListener('resize', sizePanel)
+      peek = null; panelBasis = null
       HO.lights.onScenes = null
       if (board) board.destroy()           // a change not saved yet still goes out
       board = null

@@ -148,7 +148,7 @@
     const lights = devices(ctx).filter(d => d.room_id === rid && d.kind === 'light' && HO.canControl(d))
     if (!lights.length) return ''
     const on = lights.some(d => d.on)
-    return `<button class="room-switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-room-lights="${HO.esc(JSON.stringify([rid]))}" data-on="${on ? 0 : 1}"
+    return `<button class="room-switch ${on ? 'on' : ''} ${lights.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${on}" data-room-lights="${HO.esc(JSON.stringify([rid]))}" data-on="${on ? 0 : 1}"
       data-name="${HO.esc(name)}" title="${on ? 'Alle Lampen im Raum ausschalten' : 'Alle Lampen im Raum einschalten'}" aria-label="Licht ${HO.esc(name)}"></button>`
   }
   W.register('room', {

@@ -127,6 +127,8 @@
     const items = st.items || [], bad = items.some(i => i.state === 'bad' || i.state === 'error')
     const connecting = !bad && items.some(i => i.state === 'connecting')
     el.className = 'conn-pill ' + (bad ? 'bad' : connecting ? 'wait' : st.configured ? 'ok' : '')
+    // the view "Grundriss" of the home page has no head: its dot shows the same state (app.css `.cp-live`)
+    document.body.setAttribute('data-conn', bad ? 'bad' : connecting ? 'wait' : st.configured ? 'ok' : 'none')
     el.title = (items.length ? items.map(i => `${i.name}: ${CONN_TEXT[i.state] || i.state}`).join(' · ') : (st.message || '')) + ' – zu den Plugins'
     el.innerHTML = `<span class="statusdot ${bad ? 'bad' : connecting ? 'spin' : st.configured ? 'ok' : ''}"></span><b>${!st.configured ? 'Nichts verbunden' : bad ? 'Fehler' : connecting ? 'Verbindet' : 'Online'}</b>`
     clearTimeout(connTimer)

@@ -106,7 +106,7 @@
    Heat (fx.heat, since 0.27.1): the walls in the sun give their heat off – gently waving lines detach from them,
    drift away and dissolve (hotWalls).
 
-   Performance: at most 30 frames/s, calm images (only clouds, fog, stars, hoarfrost, sun rays) 12 frames/s,
+   Performance (the tier "Voll" chosen by hand lifts all limits on the pace, see `full`): at most 30 frames/s, calm images (only clouds, fog, stars, hoarfrost, sun rays) 12 frames/s,
    devicePixelRatio ≤ 2, particles by area; if a device cannot keep up, the view regulates itself down (STEPS: first
    pixels, then frame rate and amount). Clouds, fog, puddles, hoarfrost and light shafts as pre-drawn images, the
    flow field is only recomputed if section or wind direction change (never per frame), pause with a
@@ -135,6 +135,12 @@
      is loaded again) as soon as the frames arrive late or cost more than that. fastOk: null = not yet known, true =
      proven on this device (later views start fast), false = too dear. More frames only where they cost little. */
   const FAST = { fps: 60, calm: 30 }
+  /* No limit at all (since 0.31, wish of the operator): with the tier "Voll" chosen by hand under System → Diagnose
+     (HO.perf.unlimited) every view draws with every frame the screen offers – at rest, for a calm image and during a
+     gesture – and never regulates itself down. Read live, so the choice applies at once. FULL_FPS only stands in
+     where a pace is needed as a number (the time step of a first frame). Reduced motion still wins. */
+  const FULL_FPS = 120
+  const full = () => !REDUCED && !!(HO.perf && HO.perf.unlimited)
   let fastOk = OLD || REDUCED ? false : null
   /* During a gesture a frame is dearer than at rest (the plan lies moved below the canvas and has to be put together
      with it anew): the animation keeps running, at most as fast as lets the frames take GESTURE_SHARE of the time –
@@ -2267,7 +2273,9 @@
     // (since 0.30.3: a lamp whose light changes right now eases at the quick pace – the plan answers the colour wheel
     // at once –, and a device that draws cheaply runs at the fast pace, see FAST)
     const paceOf = () => fast && step === 0 ? FAST : STEPS[step]
+    // Frames per second to draw right now (level "Voll": every frame the display offers).
     const fpsNow = () => {
+      if (full()) return FULL_FPS
       const pace = paceOf()
       return quick() || (!REDUCED && lampsEasing()) ? pace.fps : sounding() ? Math.min(pace.fps, Math.max(pace.calm, SOUND_FPS)) : pace.calm
     }
@@ -2277,6 +2285,7 @@
     const running = () => alive && animated() && visible && !document.hidden
     // after every frame: average delay and cost; every CHECK_EVERY frames decide whether a step back is needed
     function govern(gap, interval, spent) {
+      if (full()) return     // no limit chosen: nothing is measured against a pace, nothing steps back
       if (gap) lag = lag * 0.9 + (gap / interval) * 0.1
       cost = cost * 0.9 + (spent / interval) * 0.1
       whole = whole * 0.9 + ((spent + shownMs) / interval) * 0.1
@@ -2326,6 +2335,7 @@
     // step (the plan moves, the image should follow closely), but never more frames than the device brings to the
     // screen in GESTURE_SHARE of the time.
     function intervalNow() {
+      if (full()) return 0   // every frame of the screen, also during a gesture
       if (!moving) return 1000 / fpsNow()
       const wanted = Math.max(fpsNow(), paceOf().fps)
       const dear = movingMs || restMs * GESTURE_GUESS

@@ -21,7 +21,8 @@
      18  Flow: editor (full screen, infinite surface)
      19  Light & scenes
      20  Widget view of the home page (grid, widgets, editor)
-     21  Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
+     21  View "Grundriss" of the home page (control panel)
+     22  Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
 
    Rules for this file:
      * Runs from Safari 13: no `inset`, no `:is()`, no `dvh` – tests/core/test_compat.py names everything forbidden.
@@ -310,6 +311,10 @@ input[type=time] { color-scheme: dark; }
   .sheet-head::before { display: none; }
   .sheet-foot .btn { flex: none; }
 }
+/* pull the sheet down by its head to close it (phone, since 0.31; pullToClose in core.js) */
+@media (max-width: 699px) { .sheet-head { touch-action: none; } }
+.sheet.pulling { transition: none; animation: none; }
+.sheet.settling { transition: transform .17s ease-out; animation: none; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(30px); opacity: .4; } }
 .menu-list { display: flex; flex-direction: column; gap: 4px; }
@@ -480,7 +485,23 @@ button.stat[disabled] { cursor: default; }
 .room-switch:disabled { opacity: .6; cursor: progress; }
 /* Switches in tiles: immediate state, lock while the command is running */
 .btn-icon.on { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
-.btn-icon.busy { opacity: .55; pointer-events: none; animation: pulse 1s infinite; }
+/* Feedback at once (since 0.31): a control whose command is under way shows a turning ring instead of its content –
+   `.tap-busy` on whatever was tapped (HO.busy in core.js), `.busy` where the page itself knows it (lamps: `_busy`). */
+.tap-rel { position: relative; }
+.tap-busy, .btn-icon.busy, .wg-power.busy { pointer-events: none; }
+.tap-busy:not(.room-switch) { color: transparent !important; }
+.tap-busy:not(.room-switch) > * { opacity: 0; }
+.btn-icon.busy > *, .wg-power.busy > * { display: none; }
+.tap-busy:not(.room-switch)::after, .btn-icon.busy::after, .wg-power.busy::after { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--text); border-top-color: transparent; background: none; animation: spin .7s linear infinite; }
+.tap-busy:not(.room-switch)::after { position: absolute; top: 50%; left: 50%; margin: -8px 0 0 -8px; transform: none; }
+/* the room switch keeps its place: its knob becomes the ring */
+.room-switch.busy, .room-switch.tap-busy { pointer-events: none; }
+.room-switch.busy::after, .room-switch.tap-busy::after { background: none; border: 2px solid var(--text); border-top-color: transparent;
+  transition: none; animation: sw-spin .7s linear infinite; }
+.room-switch.on.busy::after, .room-switch.on.tap-busy::after { background: none; animation-name: sw-spin-on; }
+@keyframes sw-spin { to { transform: rotate(360deg); } }
+@keyframes sw-spin-on { from { transform: translateX(20px); } to { transform: translateX(20px) rotate(360deg); } }
 /* Device administration (System): collapsible groups and rows */
 .mgroups { display: grid; gap: 8px; margin-top: 14px; }
 .mgroup { border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
@@ -1376,14 +1397,14 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 @media (max-width: 899px) {
   /* phone, both views: the switch sits to the right of the greeting instead of taking a line of its own */
   .view-bar { margin-bottom: -54px; }
-  .view-bar + #heroBox .home-head { min-height: 38px; padding-right: 104px; }
+  .view-bar + #heroBox .home-head { min-height: 38px; padding-right: 148px; }   /* three buttons since 0.31 */
 }
 @media (min-width: 900px) {
   /* wide screen, widget view: the switch shares its line with the bar of the board (the greeting is in the top bar there) */
   .view-bar.with-bar { margin-bottom: -54px; }
   /* classic view: the main tile starts as far below the switch as the first widgets do (the greeting is hidden here) */
   .view-bar.solo + #heroBox + #warnBox { margin-top: 16px; }
-  .view-bar.with-bar ~ .wg-bar { min-height: 38px; padding-right: 280px; }
+  .view-bar.with-bar ~ .wg-bar { min-height: 38px; padding-right: 396px; }
 }
 @media (max-width: 560px) { .view-seg .lbl, .wg-bar .lbl { display: none; } }
 
@@ -1564,7 +1585,6 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 .wg-power .ic { width: 44%; height: 44%; }
 .wg-power.on, .wg-power.play { border-color: transparent; background: var(--wg-lamp, var(--accent)); color: var(--on-accent); }
 .wg-power.on[style], .wg-tinted .wg-power.on, .wg-tinted .wg-power.play { background: var(--wg-lamp, var(--wg-tint)); color: var(--bg); }
-.wg-power.busy { opacity: .55; pointer-events: none; }
 .wg-power[disabled] { opacity: .4; cursor: default; }
 /* the light widget fills its tile and keeps switch and figure in the middle of it (alignment "Unten": at the bottom) */
 .wg-lights { display: flex; flex: 1 0 auto; flex-direction: column; justify-content: center; }
@@ -1703,6 +1723,97 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 .wg-tint.active { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--bg); }
 .wg-icons { display: grid; grid-template-columns: repeat(auto-fill, 32px); gap: 6px; }
 
+/* ---------- View "Grundriss" of the home page (control panel, since 0.31; renderPanel in overview.js).
+   The plan is the interface: the stage with its dotted surface fills everything but the head, the sidebar and the
+   navigation (sizePanel sets the height), the plan stands in its middle as large as it fits. On it only a line of
+   text top left (clock, weather), the view switch top right, the floors and one capsule at the lower edge (.cp-bar).
+   The rest is one tap away in the dialog "Schaltzentrale" (.cp-facts, .cp-hub-go). PANEL_PAD (overview.js) knows
+   the edges. */
+body.cp-on .page { padding: 0; max-width: none; }
+body.cp-on .main { padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
+body.cp-on .topbar { display: none; }   /* no head in this view: greeting, date and the connection dot stand on the surface */
+body.cp-on .view-bar { z-index: 6; height: calc(48px + var(--safe-t)); margin-bottom: calc(-48px - var(--safe-t)); padding: calc(10px + var(--safe-t)) 12px 0; }
+.cp-refresh { width: 38px; height: 38px; background: rgba(24, 24, 28, .82); }
+.cp { position: relative; min-height: 380px; }
+body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * + *) */
+.cp-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden;
+  background: radial-gradient(120% 70% at 50% 0%, var(--accent-soft), transparent 62%), var(--bg-2); }
+.cp-plan, .cp-plan .fp-wrap.cam { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.cp-plan .fp-wrap.view.cam { background-image: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px); }
+/* corner brackets of the stage */
+.cp-corner { position: absolute; z-index: 2; width: 18px; height: 18px; border: 0 solid var(--accent-line); pointer-events: none; opacity: .9; }
+.cp-corner.tl { top: 5px; left: 5px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 6px; }
+.cp-corner.tr { top: 5px; right: 5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
+.cp-corner.bl { bottom: 5px; left: 5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
+.cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
+.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 208px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
+.cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: 100%; min-height: 38px; }
+.cp-greet { display: grid; min-width: 0; text-shadow: 0 1px 6px var(--bg); }
+.cp-greet b { font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-sub { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; align-items: start; gap: 6px; padding-left: 17px; }
+.cp-clock { display: inline-grid; align-items: center; min-height: 38px; color: var(--text-2);
+  font-size: 15px; font-weight: 600; letter-spacing: .08em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px var(--bg); }
+.cp-live { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+body[data-conn=ok] .cp-live { background: var(--ok); box-shadow: 0 0 0 3px rgba(69, 232, 90, .18); animation: pulse 2.4s infinite; }
+body[data-conn=wait] .cp-live { background: var(--warn); animation: pulse 1s infinite; }
+body[data-conn=bad] .cp-live { background: var(--bad); }
+/* weather and warnings as text on the surface, not as pills (the opened details keep their card) */
+.cp-top .pv-wx { align-items: flex-start; }
+.cp .pv-chip { min-height: 38px; max-width: 100%; padding: 0 6px; border-color: transparent; background: none; box-shadow: none; color: var(--text-2);
+  backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: 0 1px 6px var(--bg); }
+.cp .pv-chip.warn { color: var(--warn); }
+.cp .pv-chip.warn.severe { color: var(--bad); }
+/* the plan speaks for itself here: no title, wind and legend pills */
+.cp .fp-wrap.cam .fp-title, .cp .fp-wrap.cam .fp-wind, .cp .fp-wrap.cam .fp-legend { display: none; }
+.cp-tools { right: 12px; bottom: 78px; }
+.cp-peek { left: 12px; right: 12px; bottom: 78px; }
+@media (max-width: 699px) { .cp .pv-chip .muted { display: none; } }
+/* the capsule: home/away, the figures that matter right now, "Mehr" */
+.cp-bar { position: absolute; z-index: 4; left: 50%; bottom: 14px; display: grid; grid-auto-flow: column; grid-auto-columns: max-content; align-items: center;
+  gap: 2px; max-width: calc(100% - 24px); padding: 5px; overflow-x: auto; scrollbar-width: none; border-radius: 999px; border: 1px solid var(--line-2);
+  background: linear-gradient(180deg, rgba(30, 30, 35, .86), rgba(19, 19, 22, .86)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .45), inset 0 1px 0 var(--accent-line); -webkit-transform: translateX(-50%); transform: translateX(-50%); }
+.cp-bar::-webkit-scrollbar { display: none; }
+.cp-glyph { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 7px; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: none; color: var(--text-2); font: inherit; cursor: pointer; justify-content: center; }
+.cp-glyph b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+.cp-glyph.lit { color: var(--accent-text); }
+.cp-glyph.warn, .cp-glyph.warn b { color: var(--warn); }
+.cp-glyph-home { padding: 0; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.cp-glyph-home.away { background: var(--card-3); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.cp-glyph-more { padding: 0; color: var(--muted); }
+@media (hover: hover) { .cp-glyph:hover { background: var(--card-3); } .cp-glyph-home:hover { background: var(--accent-soft); } }
+.cp-glyph:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+/* dialog "Schaltzentrale": every key figure with a ring gauge around its symbol (20 ticks, the arc shows the share –
+   lamps on, windows open, devices online …) */
+.cp-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 14px; }
+.cp-fact { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 10px; min-width: 0; padding: 9px 12px;
+  border-radius: var(--r); border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.cp-gauge { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text-2); }
+.cp-gauge .ic { width: 16px; height: 16px; }
+.cp-ring { position: absolute; top: 0; left: 0; width: 100%; height: 100%; fill: none; }
+.cp-ring .tr { stroke: var(--line-2); stroke-width: 2.5; stroke-dasharray: 1.5 3.84; }
+.cp-ring .ar { stroke: var(--accent-text); stroke-width: 3; stroke-linecap: round; }
+.cp-fact-txt { display: grid; min-width: 0; }
+.cp-fact-lbl { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-fact-val { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; white-space: nowrap; }
+.cp-fact-val b { font-size: 19px; font-weight: 600; letter-spacing: .01em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.cp-fact-val small { margin-right: -6px; padding-left: 6px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.cp-fact.lit .cp-gauge { color: var(--accent-text); }
+.cp-fact.warn .cp-gauge, .cp-fact.warn .cp-fact-val b { color: var(--warn); }
+.cp-fact.warn .cp-ring .ar { stroke: var(--warn); }
+@media (hover: hover) { .cp-fact:hover { border-color: var(--accent-line); } }
+.cp-fact:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.cp-hub-go { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.cp-hub-go .btn { min-width: 0; padding-left: 8px; padding-right: 8px; }
+@media (min-width: 900px) { body.cp-on .main { padding-bottom: 0; } }
+@media (min-width: 700px) {
+  .cp-top { right: 400px; grid-template-columns: max-content max-content; align-items: center; gap: 14px; }
+  .cp-greet b { font-size: 20px; }
+  .cp-sub { padding-left: 0; }
+  .cp-peek { right: auto; width: 440px; }
+}
+
 /* ---------- Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
    Only what makes painting expensive is dropped: blur behind surfaces, large blurry halos and shadows by
    filter. Structure and controls stay the same. */
@@ -1711,3 +1822,5 @@ html.perf-low .wg-tinted > .wg-body::before { content: none; }
 html.perf-low * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.perf-low .rc-glow, html.perf-low .rg-glow, html.perf-low .pv-glow, html.perf-low .sc-preview span { display: none; }
 html.perf-low .fp-badge circle { filter: none; }
+html.perf-low .cp-live { animation: none; }
+html.perf-low .cp-stage { background: var(--bg-2); }

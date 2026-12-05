@@ -347,7 +347,7 @@
       return `<div class="rs-hero ${glow || HO.lights.sceneImg(sc) ? 'lit' : ''}">${glow ? `<div class="rc-glow" style="background:${glow}"></div>` : ''}${HO.lights.imgTag(sc, 'rc-img')}
           <div class="rc-title"><b>${on.length ? `${on.length} von ${ls.length} an` : 'Alles aus'}</b>
             <div class="rc-sub">${sc ? `${HO.icon('palette', 'sm')}${HO.esc(sc.name)}` : 'Keine Szene aktiv'}</div></div>
-          ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''}" role="switch" aria-checked="${!!on.length}" data-rs-all="${on.length ? 0 : 1}" aria-label="Licht ${HO.esc(name)}"></button>` : ''}</div>
+          ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''} ${sw.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${!!on.length}" data-rs-all="${on.length ? 0 : 1}" aria-label="Licht ${HO.esc(name)}"></button>` : ''}</div>
         ${ls.some(d => d.light && d.online && !d.locked) ? `<input type="range" class="lt-bri" min="1" max="100" value="${avgBri(ls)}" data-rs-bri aria-label="Helligkeit ${HO.esc(name)}">` : ''}
         ${scenesState().scenes.length ? `<div class="eyebrow" style="margin-top:16px">Szenen</div>${HO.lights.sceneRowHTML({ room: roomId }) || '<p class="tiny muted" style="margin:6px 0 0">Diesem Raum ist noch keine Szene zugeordnet – auf der Seite „Szenen“ zuordnen oder unten den aktuellen Zustand als neue Szene speichern.</p>'}` : ''}
         ${sw.length ? saveHTML(sc) : ''}
@@ -356,7 +356,7 @@
         <div class="rs-lamps">${ls.map(d => `<div class="rs-lamp ${d.online ? '' : 'off'}">
           <div class="row"><button type="button" class="lt-lamp-main" data-rs-open="${HO.esc(d.id)}"><span class="lt-dot" style="${dotStyle(d)}"></span>
             <span class="lt-name">${HO.esc(d.name)}</span><span class="tiny muted">${HO.esc(HO.devState(d))}</span></button>
-            ${d.online && d.control_item ? (d.locked ? HO.lockedBtn(d) : `<button type="button" class="btn-icon sm ${d.on ? 'on' : ''}" data-rs-toggle="${HO.esc(d.id)}" aria-pressed="${!!d.on}" aria-label="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>`) : ''}</div>
+            ${d.online && d.control_item ? (d.locked ? HO.lockedBtn(d) : `<button type="button" class="btn-icon sm ${d.on ? 'on' : ''} ${d._busy ? 'busy' : ''}" data-rs-toggle="${HO.esc(d.id)}" aria-pressed="${!!d.on}" aria-label="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>`) : ''}</div>
           ${HO.lights.controllable(d) && d.on ? `<input type="range" class="lt-bri sm" min="1" max="100" value="${d.brightness || 100}" data-rs-lbri="${HO.esc(d.id)}" aria-label="Helligkeit ${HO.esc(d.name)}">` : ''}</div>`).join('')}</div>`
     }
     const s = HO.sheet({ title: `Licht · ${name}`, body: body() })
@@ -452,8 +452,10 @@
       if (e.target.matches('[data-fx-speed]')) { fx.speed = v; return sendFxSoon() }
       if (e.target.matches('[data-rs-bri]')) {
         if (ops.bri) return ops.bri(v)
-        lamps().filter(d => d.light && d.online).forEach(d => { d.on = true; d.brightness = v })
-        return post('lights', { on: true, room_ids: [roomId], brightness: v }).then(redraw)
+        // since 0.31: the slider dims the lamps that are on; only if none is on it switches the room on
+        const dimmable = lamps().filter(d => d.light && d.online), lit = dimmable.filter(d => d.on)
+        ;(lit.length ? lit : dimmable).forEach(d => { d.on = true; d.brightness = v })
+        return post('lights', { on: true, room_ids: [roomId], brightness: v, only_on: lit.length > 0 }).then(redraw)
       }
       const id = e.target.dataset.rsLbri, d = id && devOf(id)
       if (!d) return

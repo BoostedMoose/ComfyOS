@@ -189,10 +189,12 @@ def _lamp(d: dict) -> bool:
 
 
 async def apply_lights(on: bool, room_ids: list[str] | None, source: str = "command",
-                       brightness: float | None = None) -> dict:
+                       brightness: float | None = None, only_on: bool = False) -> dict:
     """Switch all lamps (optionally only of certain rooms) on/off or dim them. Sockets stay untouched.
-    Switching off ends active scenes of these rooms (without restoring)."""
-    targets = [d for d in await core.all_devices() if _lamp(d) and (room_ids is None or d.get("room_id") in room_ids)]
+    Switching off ends active scenes of these rooms (without restoring). `only_on` (since 0.31) leaves lamps
+    that are off untouched – the brightness slider of a room dims what shines and switches nothing on."""
+    targets = [d for d in await core.all_devices() if _lamp(d) and (room_ids is None or d.get("room_id") in room_ids)
+               and (not only_on or d.get("on"))]
     switched, failed = 0, []
     for d in targets:
         st = {"on": True, "brightness": brightness} if on and brightness is not None and d.get("light") else {"on": on}

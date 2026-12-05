@@ -4,6 +4,13 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.31 – turned view, fit to content
+
+- **Quarter turns** (`turnPlan(plan, quarters)`, exported as `HO.floorplan.turnPlan`): the view draws a turned *copy* of the plan – points `[x, y] → [H − y, x]`, symbols `rot + 90`, `north + 90`, width and height swapped, on every floor. Labels therefore stay upright, and sun, wind and shadows stay true. The stored plan never changes: `planOut()` turns back before `onSave` and for `controller.plan`, `turnIn()` turns what `update()` brings. **No format change.** The editor always works unturned (`setEditing(true)` → `applyTurn(0)`); a turn clears undo/redo and the selection.
+- **Auto turn** (`opts.autoTurn`, `controller.setAutoTurn`, `opts.onTurn`): on every `size()` in camera mode the fit of the drawn content (`contentBox`) is compared for both orientations; the plan turns when the other one is more than 8 % larger (`TURN_GAIN`).
+- **Fit** (`fitBox`, `sizeCam`): `opts.fitContent` fits the walls and decks instead of the sheet, `opts.pad` (object or function → `{top, right, bottom, left}` px) keeps the overall view clear of controls lying on the plan.
+- `PULSE_FPS` is 60 in the level "Voll" (`HO.perf.unlimited`).
+
 ## Since 0.30.3 – a pass for speed: gestures without a pause, pace by cost, less work per frame
 
 Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing looks different – except that it moves.

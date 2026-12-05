@@ -1,6 +1,6 @@
 # Startseite und Widgets
 
-Die Startseite gibt es in zwei Ansichten. Oben schaltest du zwischen **Klassisch** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy klassisch bleibt.
+Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Klassisch**, **Widgets** und **Grundriss** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy klassisch bleibt.
 
 ## Klassische Ansicht
 
@@ -13,6 +13,22 @@ Von oben nach unten:
 5. **Raumkarten:** je Raum Temperatur, Lichtschalter, Helligkeit, Szenen, jede Lampe als Zeile und die übrigen Geräte als kleine Kacheln. Im Hintergrund leuchtet das aktuelle Licht des Raums.
 
 Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Raums (siehe [Licht und Szenen](06-licht-und-szenen.md)). Raumkarten stehen am großen Bildschirm in 1, 2 oder 3 Spalten. Mit **Anordnen** ziehst du sie an ihren Platz – die Reihenfolge gilt dann auf allen Geräten.
+
+## Ansicht „Grundriss“
+
+Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr und Wetter als Text, die Ansichten mit „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
+
+- **Antippen** eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten; Antippen eines Geräts öffnet sein Menü.
+- **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.
+- **Schaltzentrale** (das Haus-Symbol oder „Mehr“ in der Leiste): Zuhause/Abwesend, alle Kennzahlen, Ansicht, Ganz zeigen und Vollbild.
+- **Automatisch drehen** (*Schaltzentrale → Ansicht*): dreht den Plan um 90°, wenn er so größer auf den Bildschirm passt – praktisch am Handy. Norden, Sonne und Wind drehen mit; jedes Gerät merkt sich die Wahl.
+- **Ansicht** (in der Schaltzentrale) blendet Heatmap, Gerätenamen, Wetter und Effekte ein und aus und führt zum Editor.
+
+## Bedienung überall
+
+- Jede Taste, die schaltet oder speichert, zeigt einen drehenden Ring, bis der Befehl durch ist.
+- Am Handy schließt du einen Dialog, indem du ihn am Griff oben nach unten ziehst.
+- Der Helligkeitsregler eines Raums ändert nur die Lampen, die an sind. Ist keine an, schaltet er den Raum ein.
 
 ## Widget-Ansicht
 

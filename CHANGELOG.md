@@ -1,0 +1,64 @@
+# Änderungen
+
+Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
+
+## 0.31.0 – 2026-12-05
+
+### Neu
+
+- **Ansicht „Grundriss“ auf der Startseite.** Neben „Klassisch“ und „Widgets“ gibt es eine dritte Ansicht: der Grundriss als Schaltzentrale. Der Plan steht groß in der Mitte und füllt mit seinem Raster die ganze Fläche; geschaltet wird direkt darauf. Antippen eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten, Antippen eines Geräts sein Menü. Drumherum bleibt es ruhig: Die Kopfzeile entfällt in dieser Ansicht – Gruß, Datum, Uhr und Wetter stehen als Text auf dem Raster, ein Punkt davor zeigt den Verbindungsstatus, rechts stehen die Ansichten und „Aktualisieren“, unten eine einzige Leiste.
+- **Leiste und Schaltzentrale.** Die Leiste unten zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, laufende Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte. „Mehr“ öffnet die Schaltzentrale mit allen Kennzahlen, Zuhause/Abwesend, Ansicht und Vollbild.
+- **Automatisch drehen.** Der Grundriss dreht sich in 90°-Schritten, wenn er so größer auf den Bildschirm passt – ein breiter Plan steht am Handy hochkant. Beschriftungen bleiben lesbar, Norden, Sonne und Wind drehen mit. Der Schalter steht unter *Schaltzentrale → Ansicht*; jedes Gerät merkt sich seine Wahl.
+- **Dialoge herunterziehen.** Am Handy schließt du jeden Dialog, indem du ihn am Griff oben nach unten ziehst.
+- **Rückmeldung sofort.** Jede Taste, die etwas schaltet oder speichert – Lampen, Raumschalter, Szenen, Zuhause/Abwesend, Wiedergabe, Flows, Einstellungen –, zeigt einen drehenden Ring, bis der Befehl durch ist.
+
+### Verbessert
+
+- **Leistungsstufe „Voll“ ohne Bremse.** Wettereffekte, Lampenschein und Schallwellen laufen in dieser Stufe so flüssig, wie das Gerät es schafft; der Bildtakt wird nicht mehr begrenzt und nicht mehr heruntergeregelt. „Automatisch“ und „Sparsam“ arbeiten wie bisher.
+- **Raumhelligkeit regelt nur, was leuchtet.** Der Helligkeitsregler eines Raums ändert nur noch die Lampen, die an sind. Ist keine an, schaltet er den Raum mit der gewählten Helligkeit ein.
+- **Offene Dialoge bleiben aktuell.** Raum- und Listendialoge zeigen Änderungen sofort, auch wenn jemand anderes schaltet.
+
+### Hinweise
+
+- „Voll“ braucht mehr Strom und Rechenleistung. Für ein Wand-Tablet im Dauerbetrieb bleibt „Automatisch“ die bessere Wahl (*System → Einstellungen → Diagnose dieses Geräts*).
+- Die Ansicht „Grundriss“ braucht einen gezeichneten Grundriss; ohne ihn führt sie direkt zum Editor. Beim Bearbeiten steht der Plan immer so, wie er gezeichnet wurde.
+- Nach dem Update die Seite einmal neu laden, damit der Browser die neue Oberfläche holt.
+
+## 0.30.3
+
+### Verbessert
+
+- Bedienung antwortet sofort: Schalten, Farbrad und Helligkeit zeigen ihren Zustand ohne Wartezeit.
+- Verschieben und Zoomen im Grundriss halten die Effekte nicht mehr an; der Bildtakt richtet sich nach dem Aufwand.
+- Der Gerätedialog nennt den Raum nur noch – zugeordnet wird allein im Grundriss.
+
+## 0.30.2
+
+### Behoben
+
+- Eine Szene, die im Lampen-Dialog gewählt wurde, sprang in der Anzeige zurück.
+
+### Verbessert
+
+- Hue-Effekte laufen über die einzelnen Abschnitte eines Lichtstreifens; Strahler haben ein eigenes Symbol.
+
+## 0.30.1
+
+### Verbessert
+
+- Lampenschein im Grundriss neu abgestimmt: schwächerer Hof an der Lampe, kräftigeres Licht im Raum.
+- Neue Bilder in README und Wiki.
+
+## 0.30.0
+
+### Neu
+
+- Antippen eines Raums im Grundriss zeigt ihn wie die Raumkarte der Übersicht – mit Raumlicht, Helligkeit, Szenen und allen Geräten.
+- Mehrfarbige Lampen und Lichtstreifen zeigen ihre Farben im Grundriss.
+- Tasmota-Steckdosen: Zähler am Gerät zurücksetzen.
+
+### Behoben
+
+- Die Zuordnung von Geräten zu Räumen ging in einzelnen Fällen verloren.
+
+Ältere Versionen: siehe die Releases auf GitHub.

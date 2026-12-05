@@ -78,4 +78,18 @@ if shutil.which("git") and (ROOT / ".git").exists():
 else:
     print("5 skipped: not a Git working directory")
 
+# 6) The changelog has a section for the current version with at least one entry – the release workflow publishes
+#    exactly this section as the release notes (.github/workflows/release.yml).
+version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+section, inside = [], False
+for line in changelog.splitlines():
+    if line.startswith("## "):
+        inside = line.split()[1] == version
+    elif inside:
+        section.append(line)
+assert any(line.startswith("- ") for line in section), f"CHANGELOG.md has no section with entries for {version}"
+assert all(line.startswith(("### Neu", "### Verbessert", "### Behoben", "### Hinweise")) for line in section if line.startswith("### ")), "unknown heading in the changelog"
+print(f"6 CHANGELOG.md describes {version} ({sum(line.startswith('- ') for line in section)} entries)")
+
 print("OK test_structure")

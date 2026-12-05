@@ -196,10 +196,22 @@ with TestClient(main.app) as client:
     puts.clear()
     r = ok(client.post("/api/lights", json={"on": False}))
     assert r["ok"] and r["switched"] == 2 and {n for n, _ in puts} == {2, 3} and LIGHTS[1]["on"] is True, (r, puts)
+    # only_on (since 0.31): the brightness slider of a room dims what shines and switches nothing on
+    fresh()
     puts.clear()
+    r = ok(client.post("/api/lights", json={"on": True, "room_ids": ["wohnen"], "brightness": 40, "only_on": True}))
+    assert r["switched"] == 0 and puts == [], (r, puts)
     r = ok(client.post("/api/lights", json={"on": True, "room_ids": ["wohnen"], "brightness": 70}))
     assert r["switched"] == 2 and 1 not in {n for n, _ in puts}
-    print("3 all lights off / room on: locked lamp skipped (no error), the others switch")
+    LIGHTS[3]["on"] = False
+    fresh()
+    puts.clear()
+    r = ok(client.post("/api/lights", json={"on": True, "room_ids": ["wohnen"], "brightness": 40, "only_on": True}))
+    assert r["switched"] == 1 and {n for n, _ in puts} == {2} and LIGHTS[3]["on"] is False, (r, puts)
+    LIGHTS[3]["on"] = True
+    LIGHTS[2]["bri"] = 70.0
+    fresh()
+    print("3 all lights off / room on: locked lamp skipped (no error), the others switch; only_on dims what shines")
 
     # 4) Scene in the room: the locked lamp drops out, ending does not "restore" it
     LIGHTS[1].update(xy=(0.4, 0.4), bri=50.0)

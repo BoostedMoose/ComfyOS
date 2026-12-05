@@ -1,0 +1,172 @@
+"""UI test of the view "Grundriss" of the home page (since 0.31): the floor plan as a control panel.
+
+    1  phone, upright: the third button of the view switch opens the panel, the head of the page is gone (greeting,
+       connection dot and "Aktualisieren" stand on the surface); the wide plan of the test world stands
+       turned by a quarter (auto turn), the stage reaches from edge to edge, the capsule shows what matters right now
+    2  the plan stored on the server stays as drawn although the view shows it turned
+    3  "Automatisch drehen" (Schaltzentrale → Ansicht) puts the plan back as drawn and turns it again
+    4  a figure of the capsule opens its list; the sheet can be pulled down by its head and closes
+    5  feedback at once: a tapped control that sends a command (home/away in the dialog "Schaltzentrale") carries the
+       mark `tap-busy` until it is through
+    6  wide screen: the plan stands as drawn (it fits better that way) in the middle of the stage that fills the
+       window below the head, the capsule below it
+
+    python tests/ui/ui_panel.py [path-to-comfyos]
+
+Screenshots: tests/shots/panel_phone.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png.
+"""
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent))        # tests/ – shared scaffolding (support)
+from support import ui  # noqa: E402
+from support import world_demo as demo  # noqa: E402
+from support.world_demo import MockHB, auth, httpx, install_homebase, main  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+server, PORT = ui.serve(main.app)
+install_homebase(MockHB("https://qivicon", "", "x"))
+token = auth.create_session("ui")
+BASE = f"http://127.0.0.1:{PORT}"
+api = httpx.Client(base_url=BASE, cookies={auth.COOKIE: token}, timeout=15)
+demo.steady(api)
+SHOTS = ui.shots_dir("panel_")
+problems = []
+
+TURNED = "() => document.getElementById('cp').classList.contains('turned')"
+# width and height of the drawn plan in the window (the sheet of the plan, `.fp-plane`)
+PLANE = "() => { const r = document.querySelector('#cpStage .fp-plane').getBoundingClientRect(); return [r.width, r.height] }"
+# pull the open sheet down by its head with a finger: `dy` pixels in ten steps of 20 ms (slow enough not to be a flick)
+PULL = """async dy => {
+  const head = document.querySelector('.sheet-bg .sheet-head'), r = head.getBoundingClientRect()
+  const fire = (type, y) => head.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: r.left + 40, clientY: y, bubbles: true }))
+  fire('pointerdown', r.top + 8)
+  for (let i = 1; i <= 10; i++) { await new Promise(done => setTimeout(done, 20)); fire('pointermove', r.top + 8 + dy * i / 10) }
+  fire('pointerup', r.top + 8 + dy)
+}"""
+
+
+def check(ok, text):
+    """Check: on failure into the list of problems."""
+    if not ok:
+        problems.append(text)
+
+
+def open_panel(browser, **ctx_args):
+    """Open the home page in a new context and switch to the view "Grundriss"; console errors are collected."""
+    ctx = browser.new_context(**ctx_args)
+    ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
+    page = ctx.new_page()
+    errs = []
+    page.on("console", lambda m: errs.append(m.text) if m.type == "error" and "/api/scenes/image/" not in (m.location or {}).get("url", "") else None)
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/")
+    page.wait_for_selector("#viewBar [data-homeview=plan]")
+    page.click("#viewBar [data-homeview=plan]")
+    page.wait_for_selector("#cpStage .fp-svg")
+    page.wait_for_selector("#cpFacts [data-fact]")
+    page.wait_for_timeout(800)
+    return ctx, page, errs
+
+
+def switch_turn(page):
+    """Flip "Automatisch drehen" through the dialogs "Schaltzentrale" → "Ansicht" and close them again."""
+    page.click("#cpFacts .cp-glyph-more")
+    page.click(".sheet [data-hub=view]")
+    page.click(".sheet [data-layer=turn]")
+    page.click(".sheet [data-close]")
+    page.wait_for_selector(".sheet-bg", state="detached")
+
+
+def phone(p):
+    """Sections 1–5 on an upright phone with a finger."""
+    browser = p.chromium.launch()
+    ctx, page, errs = open_panel(browser, viewport={"width": 390, "height": 760}, device_scale_factor=2, has_touch=True, is_mobile=True)
+    # 1
+    check(page.evaluate("() => document.body.classList.contains('cp-on')"), "1 the page does not carry cp-on")
+    head = page.evaluate("""() => ({ bar: document.querySelector('.topbar').offsetHeight, top: document.querySelector('.cp-stage').getBoundingClientRect().top,
+      greet: document.querySelector('.cp-greet b').textContent, dot: getComputedStyle(document.querySelector('.cp-live')).backgroundColor,
+      ok: getComputedStyle(document.documentElement).getPropertyValue('--ok').trim(), conn: document.body.getAttribute('data-conn'),
+      reload: !!document.querySelector('#viewBar [data-act=cpRefresh]') })""")
+    check(head["bar"] == 0 and head["top"] <= 1, f"1 the head of the page still shows or leaves a gap: {head}")
+    check(len(head["greet"]) > 5 and head["reload"] and head["conn"] in ("ok", "wait", "bad", "none"), f"1 greeting, connection dot or refresh button missing: {head}")
+    check(page.evaluate(TURNED), "1 the wide plan is not turned on the upright phone")
+    w, h = page.evaluate(PLANE)
+    check(h > w, f"1 the turned plan is not upright: {w:.0f} x {h:.0f}")
+    over = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+    check(over <= 0, f"1 the page reaches {over} px over the right edge")
+    facts = page.evaluate("() => Array.prototype.map.call(document.querySelectorAll('#cpFacts [data-fact]'), b => b.dataset.fact)")
+    check("lights" in facts and "issues" in facts and "climate" not in facts, f"1 the capsule does not show what matters: {facts}")
+    clutter = page.evaluate("() => Array.prototype.filter.call(document.querySelectorAll('.cp .fp-title, .cp .fp-wind, .cp .fp-legend'), el => el.offsetWidth).length")
+    check(clutter == 0, f"1 {clutter} pills of the floor plan show on the panel")
+    stage = page.evaluate("() => { const r = document.querySelector('.cp-stage').getBoundingClientRect(); return [r.width, r.height, r.bottom, window.innerHeight] }")
+    check(stage[0] >= 388 and stage[1] > 380 and abs(stage[2] - (stage[3] - 64)) <= 2, f"1 the stage does not reach from edge to edge down to the navigation: {stage}")
+    outside = page.evaluate("""() => Array.prototype.filter.call(document.querySelectorAll('.cp-top > *, #cpTools > *, #cpFacts'), el => {
+      const r = el.getBoundingClientRect(), s = document.querySelector('.cp-stage').getBoundingClientRect()
+      return r.width && (r.left < s.left - 1 || r.right > s.right + 1 || r.top < s.top - 1 || r.bottom > s.bottom + 1) }).length""")
+    check(outside == 0, f"1 {outside} controls reach out of the stage")
+    page.screenshot(path=str(SHOTS / "panel_phone.png"))
+    # 2
+    stored = api.get("/api/overview").json()["floorplan"]
+    check(stored["width"] > stored["height"] and stored.get("north", 0) == 0, f"2 the stored plan changed: {stored['width']} x {stored['height']}, north {stored.get('north')}")
+    # 3
+    switch_turn(page)
+    page.wait_for_function("() => !document.getElementById('cp').classList.contains('turned')")
+    w2, h2 = page.evaluate(PLANE)
+    check(w2 > h2, f"3 without auto turn the plan is not as drawn: {w2:.0f} x {h2:.0f}")
+    check(h > h2 * 1.2, f"3 turning does not make the plan larger: {h:.0f} against {h2:.0f}")
+    switch_turn(page)
+    page.wait_for_function(TURNED)
+    # 4
+    page.click("#cpFacts [data-fact=lights]")
+    page.wait_for_selector(".sheet-bg .sheet")
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(SHOTS / "panel_phone_sheet.png"))
+    page.evaluate(PULL, 30)
+    page.wait_for_timeout(400)
+    check(page.query_selector(".sheet-bg") is not None, "4 a short pull closes the sheet")
+    page.evaluate(PULL, 260)
+    page.wait_for_selector(".sheet-bg", state="detached", timeout=3000)
+    # 5
+    page.click("#cpFacts .cp-glyph-home")
+    page.wait_for_selector(".sheet .cp-facts .cp-fact")
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(SHOTS / "panel_phone_hub.png"))
+    page.click(".sheet [data-home=AWAY]")
+    try:
+        page.wait_for_selector(".tap-busy", state="attached", timeout=2000)
+    except Exception:  # noqa: BLE001 – the check below names the problem
+        check(False, "5 the tapped control shows no mark while its command runs")
+    page.wait_for_function("() => !document.querySelector('.tap-busy')", timeout=8000)
+    page.wait_for_selector("#cpFacts .cp-glyph-home.away")
+    page.click(".sheet [data-close]")
+    problems.extend(f"phone console: {e}" for e in errs)
+    print(f"phone: plan {w:.0f} x {h:.0f} turned ({w2:.0f} x {h2:.0f} as drawn), {len(facts)} figures in the capsule, console errors: {len(errs)}")
+    browser.close()
+
+
+def wide(p):
+    """Section 6 on a wide screen with a mouse."""
+    browser = p.chromium.launch()
+    ctx, page, errs = open_panel(browser, viewport={"width": 1440, "height": 900})
+    check(not page.evaluate(TURNED), "6 the plan is turned on the wide screen")
+    box = page.evaluate("""() => { const s = document.querySelector('.cp-stage').getBoundingClientRect(), f = document.querySelector('#cpFacts').getBoundingClientRect()
+      const plane = document.querySelector('#cpStage .fp-plane').getBoundingClientRect()
+      return [plane.right, f.top, s.bottom, window.innerHeight, document.documentElement.scrollHeight, s.right, window.innerWidth, plane.bottom, plane.left, s.left] }""")
+    check(box[1] >= box[7] - 1 and abs((box[8] + box[0]) / 2 - (box[9] + box[5]) / 2) < 40, f"6 the plan is not centred above the capsule: {box}")
+    check(abs(box[2] - box[3]) <= 1 and abs(box[5] - box[6]) <= 1 and box[4] <= box[3] + 1, f"6 the stage does not fill the window: {box}")
+    page.screenshot(path=str(SHOTS / "panel_wide.png"))
+    problems.extend(f"wide console: {e}" for e in errs)
+    print(f"wide: plan {box[8]:.0f}–{box[0]:.0f} px, capsule from {box[1]:.0f} px down, console errors: {len(errs)}")
+    browser.close()
+
+
+with sync_playwright() as p:
+    phone(p)
+    wide(p)
+
+server.should_exit = True
+time.sleep(0.2)
+print("\n".join(problems) if problems else "UI OK – no problems, no console errors")

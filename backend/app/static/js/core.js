@@ -8,7 +8,8 @@ window.HO = window.HO || {};
   /* ---------- Performance tier of this device: full or economical (since 0.20)
      Economical means: no blur behind surfaces, shadows in the floor plan without filters, weather effects with fewer
      pixels. Nothing is dropped, it is only painted more cheaply. The tier is determined like this:
-       1. chosen under System → Diagnose ("voll" or "sparsam") – always applies;
+       1. chosen under System → Diagnose ("voll" or "sparsam") – always applies; "voll" chosen by hand also lifts every
+          limit on the pace of the animations (`unlimited`, since 0.31): they draw with every frame of the screen;
        2. otherwise measured: if the weather effects cannot keep up, the device remembers "economical"
           (weather_fx.js calls learnLow) – on the next start it applies from the beginning;
        3. otherwise assumed: a browser without `gap` in flex containers (Safari up to 14.0) runs on an old device.
@@ -23,6 +24,8 @@ window.HO = window.HO || {};
       // 'auto' | 'high' | 'low' – what the user has chosen
       get mode() { return stored === 'high' || stored === 'low' ? stored : 'auto' },
       get low() { return api.mode === 'auto' ? (stored === 'learned-low' || old) : api.mode === 'low' },
+      // "Voll" chosen by hand (since 0.31): animations run without a limit on their pace – every frame the screen offers
+      get unlimited() { return api.mode === 'high' },
       // why the tier applies (for the diagnosis page)
       get reason() { return api.mode !== 'auto' ? 'gewählt' : stored === 'learned-low' ? 'gemessen' : old ? 'älterer Browser' : 'Standard' },
       set(mode) { stored = mode === 'high' || mode === 'low' ? mode : null; write(stored); apply() },
@@ -42,7 +45,10 @@ window.HO = window.HO || {};
       if (opts.raw) { init.body = opts.body; init.headers['Content-Type'] = opts.raw }
       else { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json' }
     }
-    const r = await fetch('/api/' + path, init)
+    // a request that changes something shows on the control that was just tapped until it is through (HO.busy)
+    const done = init.method !== 'GET' && opts.busy !== false ? HO.busy.begin() : null
+    let r
+    try { r = await fetch('/api/' + path, init) } finally { if (done) done() }
     const fail = (msg, detail) => Object.assign(new Error(msg), { status: r.status, detail })
     if (r.status === 401 && !path.startsWith('auth/')) {
       if (HO.onUnauthorized) HO.onUnauthorized()
@@ -57,6 +63,68 @@ window.HO = window.HO || {};
     }
     return data
   }
+
+  /* ---------- Feedback at once (since 0.31, wish of the operator): a tapped control that sends something – a lamp, a
+     room switch, a scene, home/away, playback, a cover, a flow, a plugin, "Speichern" – shows a turning ring until the
+     request is through, on every page. One place does it for all of them: a click remembers the control it hit
+     (button, switch, chip); a request that changes something (HO.api, every method but GET) and starts within
+     TAP_WINDOW ms of that click belongs to it. Pages rewrite their HTML while the request runs (the tapped state shows
+     at once), so the control is found again by what it is – its id or its data attributes without the state
+     (`data-on`) – and every copy of it on the page and in dialogs carries the mark (class `tap-busy`, app.css) for at
+     least MIN_SHOW ms. Navigation is left out, and so is a request that passes `busy: false` (background work). */
+  HO.busy = (function () {
+    const TAP_WINDOW = 150, MIN_SHOW = 350
+    const CONTROL = 'button, [role=switch], [role=button], .chip, a.btn'
+    const live = []       // {el, selector, pending, since}
+    let tap = null, raf = 0
+    // CSS selector that finds the control again after the page rewrote it – '' if nothing tells it apart.
+    function selectorOf(el) {
+      const quote = v => '"' + String(v).replace(/["\\]/g, '\\$&') + '"'
+      if (el.id) return '[id=' + quote(el.id) + ']'
+      const parts = []
+      for (const a of Array.prototype.slice.call(el.attributes)) {
+        if (a.name.indexOf('data-') === 0 && a.name !== 'data-on') parts.push('[' + a.name + '=' + quote(a.value) + ']')
+      }
+      return parts.length ? el.tagName.toLowerCase() + parts.join('') : ''
+    }
+    const found = item => item.selector ? Array.prototype.slice.call(document.querySelectorAll(item.selector)) : document.body.contains(item.el) ? [item.el] : []
+    // Put the mark on every control with a request under way – again in every frame, the page may have rewritten it.
+    function mark() {
+      raf = 0
+      for (const item of live) {
+        for (const el of found(item)) {
+          if (el.classList.contains('tap-busy')) continue
+          if (getComputedStyle(el).position === 'static') el.classList.add('tap-rel')
+          el.classList.add('tap-busy')
+          el.setAttribute('aria-busy', 'true')
+        }
+      }
+      if (live.length) raf = requestAnimationFrame(mark)
+    }
+    // The last request of a control is through: take the mark off.
+    function clear(item) {
+      const at = live.indexOf(item)
+      if (at >= 0) live.splice(at, 1)
+      for (const el of found(item)) { el.classList.remove('tap-busy', 'tap-rel'); el.removeAttribute('aria-busy') }
+    }
+    document.addEventListener('click', e => {
+      const el = e.target.closest ? e.target.closest(CONTROL) : null
+      tap = el && !el.closest('.nav, .bottomnav, .sidebar') ? { el, at: performance.now() } : null
+    }, true)
+    return {
+      // A request starts: if a control was tapped just now, mark it. Returns the function to call when the request
+      // is through (null if no control belongs to it).
+      begin() {
+        if (!tap || performance.now() - tap.at > TAP_WINDOW) return null
+        const el = tap.el
+        let item = live.find(x => x.el === el)
+        if (!item) { item = { el, selector: selectorOf(el), pending: 0, since: performance.now() }; live.push(item) }
+        item.pending++
+        if (!raf) mark()
+        return () => setTimeout(() => { if (--item.pending <= 0) clear(item) }, Math.max(0, MIN_SHOW - (performance.now() - item.since)))
+      }
+    }
+  })()
 
   /* ---------- Plan & Pro (display only – enforcement happens in the backend) */
   HO.ents = { enforce: false, plan: 'basic', features: {}, limits: {} }
@@ -219,6 +287,7 @@ window.HO = window.HO || {};
     move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
     grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
     map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+    turn: '<rect x="8" y="10" width="12" height="9" rx="1.5"/><path d="M4 13V9a4 4 0 0 1 4-4h4"/><path d="M10 2.5 12.5 5 10 7.5"/>',
     pointer: '<path d="M5 3l14 8-6 2-2 6z"/>',
     square: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9h16" stroke-dasharray="2 2"/>',
     wand: '<path d="M4 20 15 9"/><path d="M14 4v2M20 10h-2M18 5l-1.4 1.4M18 15l-1.4-1.4M13 9l2 2"/>',
@@ -821,7 +890,7 @@ window.HO = window.HO || {};
   HO.kickSync = () => {
     if (HO.demo && HO.demo.active) return Promise.resolve({})   // the demo has no heating sync – the server refuses the request (403)
     if (!syncKick) {
-      syncKick = HO.api('sync', { method: 'POST' })
+      syncKick = HO.api('sync', { method: 'POST', busy: false })     // background work: no mark on a tapped control
       const done = () => { syncKick = null }
       syncKick.then(done, done)
     }
@@ -839,6 +908,53 @@ window.HO = window.HO || {};
     if (sync.synced) HO.toast(okText + ' · in Magenta-App übernommen')
     else if (sync.reason && sync.reason.includes('nicht aktiv')) HO.toast(okText)
     else HO.toast(okText + ' · Abgleich: ' + (sync.reason || 'ausstehend'), 'warn', 5200)
+  }
+
+  /* Pull a bottom sheet down to close it (since 0.31): on the phone the sheet carries a grip at its top – a finger that
+     drags the head downwards takes the sheet along; let go beyond PULL_CLOSE of its height (or PULL_MIN pixels, or with
+     a quick flick) it slides out and closes, otherwise it springs back. Closing goes through the close button, so
+     every dialog ends the way its "X" ends it. Only as a bottom sheet (narrow screens) and only for finger and pen;
+     the head has `touch-action: none` there (app.css), so the page behind neither scrolls nor reloads. */
+  const PULL_CLOSE = 0.28, PULL_MIN = 110, PULL_FLICK = 0.6     // share of the height, pixels, pixels per millisecond
+  // Let the sheet in `bg` be pulled down by its head (see above).
+  function pullToClose(bg) {
+    const sheet = bg.querySelector('.sheet'), head = bg.querySelector('.sheet-head')
+    let drag = null
+    const narrow = () => !window.matchMedia('(min-width: 700px)').matches
+    const place = dy => {
+      sheet.style.transform = dy ? `translateY(${dy.toFixed(1)}px)` : ''
+      bg.style.backgroundColor = dy ? `rgba(5, 6, 9, ${(0.62 * Math.max(0.25, 1 - dy / sheet.offsetHeight)).toFixed(3)})` : ''
+    }
+    head.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' || !narrow() || e.target.closest('button, a, input, select')) return
+      drag = { id: e.pointerId, y: e.clientY, dy: 0, at: e.timeStamp, speed: 0 }
+      sheet.classList.remove('settling')
+      sheet.classList.add('pulling')
+    })
+    head.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return
+      const dy = Math.max(0, e.clientY - drag.y), dt = e.timeStamp - drag.at
+      if (dt > 0) drag.speed = drag.speed * 0.6 + ((dy - drag.dy) / dt) * 0.4
+      drag.dy = dy; drag.at = e.timeStamp
+      place(dy)
+    })
+    // The finger lifts: far or fast enough closes, otherwise the sheet springs back.
+    const release = e => {
+      if (!drag || e.pointerId !== drag.id) return
+      const was = drag
+      drag = null
+      sheet.classList.remove('pulling')
+      sheet.classList.add('settling')
+      const far = was.dy > Math.min(PULL_MIN, sheet.offsetHeight * PULL_CLOSE) || (was.dy > 24 && was.speed > PULL_FLICK)
+      if (e.type !== 'pointerup' || !far) return place(0)
+      place(sheet.offsetHeight)
+      setTimeout(() => {
+        const x = bg.querySelector('[data-close]')
+        if (bg.parentNode && x) x.click()
+      }, 170)
+    }
+    head.addEventListener('pointerup', release)
+    head.addEventListener('pointercancel', release)
   }
 
   /* ---------- Sheet (Bottom-Sheet am Handy, Dialog am Desktop) */
@@ -868,6 +984,7 @@ window.HO = window.HO || {};
         finally { b.disabled = false }
       }
     })
+    pullToClose(bg)
     document.body.appendChild(bg)
     if (onMount) onMount(api)
     const first = bg.querySelector('input:not([type=hidden])')

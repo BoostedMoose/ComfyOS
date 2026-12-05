@@ -33,7 +33,7 @@ Du zeichnest nur Wände, gerade, schräg oder als Bogen. Jede geschlossene Fläc
 
 ### Startseite nach Wunsch
 
-Die klassische Startseite zeigt Grundriss, Szenen, Kennzahlen und Raumkarten. In der **Widget-Ansicht** stellst du sie dir aus 21 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+Die klassische Startseite zeigt Grundriss, Szenen, Kennzahlen und Raumkarten. In der **Widget-Ansicht** stellst du sie dir aus 21 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung. Die dritte Ansicht **Grundriss** macht den Plan zur Schaltzentrale: bildschirmfüllend, mit Kennzahlen zum Antippen, und am Handy dreht er sich von selbst so, dass er den Platz ausnutzt.
 
 ![Widget-Ansicht mit Grundriss, Wetter, Licht, Stromverbrauch, Heizung und Wiedergabe](docs/widgets.png)
 

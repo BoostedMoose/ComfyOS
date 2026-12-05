@@ -58,9 +58,14 @@ jobs:
           # comfyos.zip is the same package under a fixed name: the installation guide links to
           # releases/latest/download/comfyos.zip. The updater only takes the versioned name.
           cp "dist/comfyos-$VERSION.zip" dist/comfyos.zip
+          # the release notes are this version's section of CHANGELOG.md (tests/core/test_structure.py makes sure it exists)
+          awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > dist/notes.md
+          if ! grep -q '[^[:space:]]' dist/notes.md; then
+            echo "::error::CHANGELOG.md hat keinen Abschnitt fuer $VERSION"; exit 1
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "dist/comfyos-$VERSION.zip" dist/comfyos.zip --clobber
           else
             gh release create "$GITHUB_REF_NAME" "dist/comfyos-$VERSION.zip" dist/comfyos.zip \
-              --title "ComfyOS $VERSION" --generate-notes
+              --title "ComfyOS $VERSION" --notes-file dist/notes.md
           fi

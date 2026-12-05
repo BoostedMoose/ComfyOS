@@ -4,6 +4,10 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.31
+
+- **Room brightness reaches only lamps that are on:** `POST /api/lights` takes `only_on` (`LightsBody`), `control.apply_lights(…, only_on=True)` leaves out lamps that are off. The slider of a room (`overview.js` `roomBrightness`, `lights.js` room sheet) sends it when at least one lamp is on; with none on it switches the room on at that level. Guard: `core/test_device_lock` section 3.
+
 ## Since 0.20
 
 - **`control.py` (split off from `core.py`):** device commands, lights, scenes, effects and the lock check now live there

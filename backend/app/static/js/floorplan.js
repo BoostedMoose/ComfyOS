@@ -363,6 +363,43 @@
     return list.map(f => Object.assign({}, f, { label: floorLabel(f), short: floorShort(f) }))
   }
 
+  /* ---------- Turned view (since 0.31): a view can show the plan turned by quarter turns – the view "Grundriss" of the
+     home page turns a wide home upright on a phone, so that it fills the screen. The plan is never stored turned: the
+     view draws a turned copy (every point, the plan symbols and north move along – text stays upright; sun, wind and
+     shadows stay true) and turns it back before anything is handed out or saved (mount: turnIn, planOut). */
+  // One point turned a quarter clockwise in a plan of height H: [x, y] -> [H − y, x].
+  const turnPoint = (p, H) => [r3(H - p[1]), r3(p[0])]
+  // Turn what one floor holds a quarter clockwise, in place (the floor is in the form normContent returns).
+  function turnContent(c, H) {
+    const pts = list => list.map(p => p ? turnPoint(p, H) : null)
+    const move = o => { const p = turnPoint([+o.x || 0, +o.y || 0], H); o.x = p[0]; o.y = p[1] }
+    // a plan symbol turns with the plan; a bubble has no direction
+    const spin = o => {
+      if (!o.furniture) return
+      const rot = (((Math.round(+o.rot || 0) + 90) % 360) + 360) % 360
+      if (rot) o.rot = rot; else delete o.rot
+    }
+    for (const w of (c.walls || []).concat(c.decks || [])) { w.pts = pts(w.pts); w.bend = pts(w.bend || []) }
+    for (const r of c.rooms || []) move(r)
+    for (const o of c.openings || []) { if (o.a && o.b) { o.a = turnPoint(o.a, H); o.b = turnPoint(o.b, H) } }
+    for (const id of Object.keys(c.devices || {})) { move(c.devices[id]); spin(c.devices[id]) }
+    for (const g of c.groups || []) move(g)
+    for (const t of c.stairs || []) { t.a = turnPoint(t.a, H); t.b = turnPoint(t.b, H) }
+    for (const l of c.loads || []) { move(l); spin(l) }
+  }
+  // A plan turned by `quarters` quarter turns clockwise (negative = back) – always a fresh copy in the stored form.
+  function turnPlan(plan, quarters) {
+    const out = clone(normPlan(plan))
+    for (let n = ((quarters % 4) + 4) % 4; n > 0; n--) {
+      const H = out.height
+      turnContent(out, H)
+      for (const f of out.floors || []) turnContent(f, H)
+      out.height = out.width; out.width = H
+      out.north = (out.north + 90) % 360
+    }
+    return out
+  }
+
   /* ---------- Device symbols */
   // The plan symbol of a stored device (`furniture` = key, `size`, `rot` in degrees, `stretch`) – or null for the
   // standard bubble. Since 0.28 a symbol scales freely: `size` is its height, `stretch` its width against the drawn
@@ -476,7 +513,7 @@
   const HOME_DEFAULT = 'Wohnung', MAX_MEMBERS = 24
 
   HO.floorplan = {
-    computeFaces, assign, heatScale, floorsOf,
+    computeFaces, assign, heatScale, floorsOf, turnPlan,
     // Are the effects of the devices (lamp light, sound waves – button "Effekte") switched on in this browser?
     effectsOn: () => readPref(EFFECTS_PREF, true),
     // Is anything drawn on any floor of this stored plan?
@@ -489,10 +526,13 @@
     loadsOf: plan => [].concat.apply([], floorsOf(plan).map(f => (f.loads || []).map(l =>
       Object.assign({}, l, { kind_label: (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label, floor_label: f.label })))),
     // Mount the floor plan into an element. opts: plan, devices, rooms, heat/heatRange, weather, camera (full screen with
-    // a free camera; with it `embed` and `still` for the floor plan widget), floor (id of the floor shown first),
-    // floorNav (buttons in the frame to change the floor) and callbacks (onSave, onDeviceClick, onRoomClick,
-    // onGroupClick, onBackgroundClick, onAssign, onNewRoom, onRoomsRenamed, onFloor). Returns the controller: update,
-    // setEditing, setHeat, zoomBy, fit, highlight, ungroup, floors, setFloor, stepFloor, destroy.
+    // a free camera; with it `embed` and `still` for the floor plan widget, `fitContent` = the overall view shows what is
+    // drawn instead of the whole area, `pad` = pixels {top, right, bottom, left} that controls cover at the edges – an
+    // object or a function –, `autoTurn` = turn the plan by a quarter when it fills the frame better that way), floor
+    // (id of the floor shown first), floorNav (buttons in the frame to change the floor) and callbacks (onSave,
+    // onDeviceClick, onRoomClick, onGroupClick, onBackgroundClick, onAssign, onNewRoom, onRoomsRenamed, onFloor,
+    // onTurn). Returns the controller: update, setEditing, setHeat, zoomBy, fit, highlight, ungroup, floors, setFloor,
+    // stepFloor, turn, setTurn, autoTurn, setAutoTurn, destroy.
     mount(el, opts) {
       const st = {
         plan: normPlan(opts.plan, opts.floor), floorId: null, newFloor: null, devices: opts.devices || [], rooms: opts.rooms || [],
@@ -500,6 +540,7 @@
         heat: opts.heat != null ? !!opts.heat : !!(opts.plan && opts.plan.heatmap), hm: { key: null, url: null },
         heatRange: opts.heatRange || null,
         hl: null, tap: null, focus: null,
+        turn: 0, autoTurn: !!opts.autoTurn,      // turned view (since 0.31): quarter turns clockwise, chosen by itself
         wx: opts.weather || null, fxView: null,  // weather effects: fx from /api/weather (home page), canvas view
         effects: readPref(EFFECTS_PREF, true)    // effects of the devices – lamp light, sound waves (since 0.28)
       }
@@ -516,7 +557,10 @@
       const roomById = () => Object.fromEntries(st.rooms.filter(r => r.room_id).map(r => [r.room_id, r]))
       const undoStack = [], redoStack = []
       let lastSnap = clone(st.plan), snapped = true
-      const _flush = HO.debounce(() => { lastSnap = clone(st.plan); snapped = true; opts.onSave && opts.onSave(st.plan) }, 500)
+      // the plan as it is stored and handed out: a turned view turns it back first (since 0.31); and a plan that comes in
+      const planOut = () => st.turn ? turnPlan(st.plan, -st.turn) : st.plan
+      const turnIn = stored => st.turn ? turnPlan(stored, st.turn) : stored
+      const _flush = HO.debounce(() => { lastSnap = clone(st.plan); snapped = true; opts.onSave && opts.onSave(planOut()) }, 500)
       const save = () => {
         if (snapped) { undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift(); redoStack.length = 0; snapped = false }
         _flush()
@@ -526,14 +570,14 @@
         if (!undoStack.length) return
         redoStack.push(clone(st.plan)); openPlan(undoStack.pop())
         lastSnap = clone(st.plan); snapped = true; syncRooms(); st.sel = null; st.msel = []
-        if (opts.onSave) opts.onSave(st.plan); render()
+        if (opts.onSave) opts.onSave(planOut()); render()
       }
       // Redo the undone step and save.
       function doRedo() {
         if (!redoStack.length) return
         undoStack.push(clone(st.plan)); openPlan(redoStack.pop())
         lastSnap = clone(st.plan); snapped = true; syncRooms(); st.sel = null; st.msel = []
-        if (opts.onSave) opts.onSave(st.plan); render()
+        if (opts.onSave) opts.onSave(planOut()); render()
       }
       const listOf = type => type === 'room' ? st.plan.rooms : type === 'wall' ? st.plan.walls : type === 'open' ? st.plan.openings
         : type === 'group' ? st.plan.groups : type === 'deck' ? st.plan.decks : type === 'stair' ? st.plan.stairs
@@ -551,8 +595,30 @@
         st.plan = normPlan(stored, st.floorId)
         st.floorId = st.plan.floor.id
       }
+      // Show the plan turned by `quarters` quarter turns clockwise (0 = as drawn). The history of the editor belongs to
+      // the plan as drawn and is dropped; the overall view is fitted anew. Does not draw. True if the turn changed.
+      function applyTurn(quarters) {
+        const next = ((quarters % 4) + 4) % 4
+        if (next === st.turn) return false
+        const stored = planOut()
+        st.turn = next
+        openPlan(turnIn(stored))
+        undoStack.length = 0; redoStack.length = 0; lastSnap = clone(st.plan); snapped = true
+        st.sel = null; st.msel = []; st.draft = null
+        if (cam) cam.s = 0; else { st.zoom = 1; st.zc = null }
+        if (opts.onTurn) opts.onTurn(next)
+        return true
+      }
       const levels = () => st.plan.levels
-      const floorAtLevel = level => levels().find(f => f.level === level) || null
+      // Outline of everything drawn on any floor (walls and decks with their bends) – the whole area if nothing is drawn.
+      function contentBox() {
+        const pts = []
+        for (const f of levels()) for (const w of f.walls.concat(f.decks)) for (const p of flatten(w)) pts.push(p)
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (const p of pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]) }
+        return pts.length ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: st.plan.width, h: st.plan.height }
+      }
+      const floorAtLevel =level => levels().find(f => f.level === level) || null
       const allRooms = () => [].concat.apply([], levels().map(f => f.rooms))
       // the floor that shines through in the editor and whose walls points snap to: the one below, for the lowest
       // floor the one above
@@ -1028,6 +1094,7 @@
       // Set the size of the drawing surface. View: as wide as the frame, at most a good half of the screen height; the
       // zoom only changes the section. Full screen: see sizeCam.
       function size() {
+        if (cam && st.autoTurn && !st.editing && !live) autoTurn()   // before anything reads the plan: it may turn
         const { width: W, height: H } = st.plan
         if (cam) return sizeCam()
         // before measuring: in the view the frame reaches the edge of the tile (CSS)
@@ -1063,13 +1130,39 @@
       }
 
       /* ---------- Camera: zoom 0.8× to 8× of the overall view; at most a quarter of the screen may be empty next to the plan */
-      function sizeCam() {
-        const { width: W, height: H } = st.plan
+      const FIT_MARGIN = 0.9, TURN_GAIN = 1.08
+      // What the overall view has to show and where (since 0.31): the whole area, or with `fitContent` what is drawn plus
+      // FIT_MARGIN cells – inside the frame without the edges that controls cover (`pad`). Returns the box in plan
+      // units, the free width and height in pixels and the pad.
+      function fitBox() {
+        const at = frameOf(), raw = typeof opts.pad === 'function' ? opts.pad() : opts.pad
+        const pad = Object.assign({ top: 0, right: 0, bottom: 0, left: 0 }, raw || {})
+        const cw = Math.max(200, at.w || window.innerWidth), ch = Math.max(200, at.h || window.innerHeight)
+        const box = opts.fitContent ? contentBox() : { x: 0, y: 0, w: st.plan.width, h: st.plan.height }
+        const m = opts.fitContent ? FIT_MARGIN : 0
+        return { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m, pad, cw, ch,
+          fw: Math.max(80, cw - pad.left - pad.right), fh: Math.max(80, ch - pad.top - pad.bottom) }
+      }
+      // Auto turn: if the plan would be clearly larger in the frame turned by a quarter, turn it (and back again when
+      // the frame changes its shape – a phone held the other way). TURN_GAIN keeps it from flipping at a near tie.
+      function autoTurn() {
         const at = frameOf()
-        cam.cw = Math.max(200, at.w || window.innerWidth)
-        cam.ch = Math.max(200, at.h || window.innerHeight)
-        const fit = Math.min(cam.cw / W, cam.ch / H) * 0.9
-        if (!cam.s) { cam.s = fit; cam.cx = W / 2; cam.cy = H / 2 }
+        if (!at.w || !at.h) return
+        const b = fitBox(), now = Math.min(b.fw / b.w, b.fh / b.h), turned = Math.min(b.fw / b.h, b.fh / b.w)
+        if (turned > now * TURN_GAIN) applyTurn(st.turn ? 0 : 1)
+      }
+      // Size the camera view: measure the frame, fit the overall view and keep the zoom level when the frame changes.
+      function sizeCam() {
+        const b = fitBox()
+        cam.cw = b.cw
+        cam.ch = b.ch
+        const fit = Math.min(b.fw / b.w, b.fh / b.h) * (opts.fitContent ? 1 : 0.9)
+        if (!cam.s) {
+          // the middle of what is shown lies in the middle of the free part of the frame
+          cam.s = fit
+          cam.cx = b.x + b.w / 2 + (b.pad.right - b.pad.left) / 2 / fit
+          cam.cy = b.y + b.h / 2 + (b.pad.bottom - b.pad.top) / 2 / fit
+        }
         else if (cam.fit && Math.abs(fit - cam.fit) > 1e-6) cam.s *= fit / cam.fit   // rotating/resizing: keep the zoom level
         cam.fit = fit
         clampCam()
@@ -1107,7 +1200,8 @@
          of the shadows each of these frames costs as much as a complete rebuild. But the pulse only breathes once
          every three seconds: PULSE_FPS frames per second look just the same. Therefore the clock of the SVG is paused and
          a tick of our own advances it. During a gesture and with a hidden tab the pulse stands still entirely. */
-      const PULSE_FPS = HO.perf.low ? 4 : 8
+      // (tier "Voll" chosen by hand, since 0.31: no limit – every frame of the screen)
+      const PULSE_FPS = HO.perf.low ? 4 : HO.perf.unlimited ? 60 : 8
       const pulse = {
         timer: 0,
         step() { if (!live && !document.hidden) { try { svg.setCurrentTime(performance.now() / 1000) } catch (err) { } } },
@@ -3585,22 +3679,36 @@
           if (data.devices) st.devices = data.devices
           if (data.rooms) st.rooms = data.rooms
           if (data.heatRange !== undefined) st.heatRange = data.heatRange || null
-          if (data.plan && !st.editing) openPlan(data.plan)
+          if (data.plan && !st.editing) openPlan(turnIn(data.plan))
           st.effects = readPref(EFFECTS_PREF, true)   // another view may have switched the effects (since 0.30)
           if (!st.drag) render()
         },
         // Switch the editor on or off: selection and tool start fresh, the sizes are measured anew.
         setEditing(on) {
+          if (on) applyTurn(0)     // the editor works on the plan as drawn
           st.editing = on; st.sel = null; st.msel = []; st.armed = null; st.tool = 'select'; st.draft = null; st.newFloor = null
           frame = null; place = null
           tip.classList.add('hidden'); render()
         },
-        get plan() { return st.plan },
+        // the plan as stored – a turned view hands it out turned back
+        get plan() { return planOut() },
         // the floors bottom to top ({id, level, name, short, active}), the id of the floor shown, and changing it
         get floors() { return levels().map(f => ({ id: f.id, level: f.level, name: floorLabel(f), short: floorShort(f), active: f === st.plan.floor })) },
         get floor() { return st.plan.floor.id },
         setFloor(id) { return setFloor(id) },
         stepFloor(direction) { return stepFloor(direction) },
+        // turned view (since 0.31): quarter turns clockwise the plan is shown with; set by hand or chosen by itself
+        // (`autoTurn`: whichever of "as drawn" and "a quarter turned" fills the frame better)
+        get turn() { return st.turn },
+        setTurn(quarters) { if (st.editing) return false; settleLive(); const changed = applyTurn(quarters); if (changed) render(); return changed },
+        get autoTurn() { return st.autoTurn },
+        // Switch the auto turn on or off; off puts the plan back as drawn.
+        setAutoTurn(on) {
+          st.autoTurn = !!on
+          settleLive()
+          if (!st.autoTurn && !st.editing) applyTurn(0)
+          render()
+        },
         get heat() { return st.heat },
         setHeat(on) { st.heat = !!on; render() },
         // Zoom in or out by the factor (buttons + and −), around the centre of the section.
@@ -3617,7 +3725,7 @@
         get moving() { return !!live },
         highlight(id) { if (st.hl !== (id || null)) { st.hl = id || null; if (!id) st.focus = null; renderSVG() } },
         // take a device out of a group (view): save at once, so that a reload does not overwrite the change
-        ungroup(gid, id) { ungroup(gid, id); render(); if (opts.onSave) opts.onSave(st.plan) },
+        ungroup(gid, id) { ungroup(gid, id); render(); if (opts.onSave) opts.onSave(planOut()) },
         // undo the last editor step from outside (since 0.30: "Abbrechen" in the naming dialog of a freshly
         // drawn room removes it again – the step that created it is taken back)
         undo() { doUndo() },
@@ -3625,7 +3733,7 @@
         toggleNames() { st.plan.show_names = !st.plan.show_names; save(); render() },
         // weather effects on/off (button "Wetter" above the floor plan) – the same setting as in the editor; saved at once,
         // so that a reload does not overwrite the change
-        toggleFx() { st.plan.fx = st.plan.fx === false; render(); if (opts.onSave) opts.onSave(st.plan); return st.plan.fx },
+        toggleFx() { st.plan.fx = st.plan.fx === false; render(); if (opts.onSave) opts.onSave(planOut()); return st.plan.fx },
         // effects of the devices on/off (button "Effekte", since 0.28): light of the lamps and sound waves of the
         // speakers – remembered per browser (`ho.fpEffects`), nothing is saved in the plan
         get effects() { return st.effects },

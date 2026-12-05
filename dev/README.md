@@ -490,7 +490,7 @@ Checks Hue light control and scenes against mock Home Base + mock bridge (mock l
 17. Effect per room: scene colour + speed through `effects_v2`, a scene change keeps it running (new
     colour), single lamps, own colour, off, "Raum aus" forgets it
 
-### core/test_device_lock.py *(10 sections, since 0.15)*
+### core/test_device_lock.py *(10 sections, since 0.15; section 3 since 0.31 also `only_on`: room brightness reaches only lamps that are on)*
 Checks the device lock (`device_store.py`, `core.check_lock`) against mock Home Base + mock bridge:
 1. Locking through the API: `devices.json`, device list (`locked`), event log, live message
 2. User command → 423 with "… ist gesperrt – im Gerätemenü entsperren", nothing sent
@@ -511,7 +511,7 @@ Checks the device lock (`device_store.py`, `core.check_lock`) against mock Home 
 
 Commands to plugin devices and `context.switch` are checked by `plugins/test_plugins.py` (section 5).
 
-### core/test_structure.py *(5 sections)*
+### core/test_structure.py *(6 sections; 6 since 0.31: `CHANGELOG.md` has a section with entries for `VERSION`)*
 Checks package structure and route completeness:
 1. All routes present in `tests/routes.json` (snapshot)
 2. No shadowed routes (placeholder conflicts)
@@ -660,6 +660,7 @@ browser. Screenshots land in `tests/shots/`. The tests are in `tests/ui/`, one p
 | `ui_matter` | *(since 0.21)* Tile of the plugin Matter, without Node (helper as `FakeHelper`, "Einrichten" loads a stand-in archive from the cut-off network): without Node the tile names helper, rights and the download (target, version, size); after "Einrichten" it becomes "Online"; share per device with the counter "x freigegeben", search, "Alle"/"Keine", overview at the top (since 0.21.1); "Kopplung öffnen" shows the numeric code and the QR code as SVG, then the paired controller; device of the controller under "Neu über Matter" (the name is not output as HTML); on the phone nothing sticks out over the edge; desktop + iPhone/WebKit. Screenshots `matter-*.png` |
 | `ui_pairing` | Tile of the plugin Home Base: add a device (the assistant is loaded on demand), reconnect, delete from the Home Base – in the list and in the device menu (actions of the plugin); desktop + iPhone |
 | `ui_camera` | *(since 0.20, 7 sections)* Floor plan camera in view and full screen: + and −, Ctrl+mouse wheel zooms around the pointer (the mouse wheel alone scrolls the page), dragging pans, "Ansicht zurücksetzen"; **panning does not repaint** (the `viewBox` stays put during the gesture; since 0.30.3: afterwards the effect canvas carries no transform either); tapping in the enlarged plan still opens the device; full screen with mouse wheel, dragging, "Ganzen Grundriss zeigen"; two-finger zoom (touch through the DevTools protocol, therefore Chromium only); no rebuild when idle despite fresh data; toolbar on the phone one line and scrollable sideways |
+| `ui_panel` | *(since 0.31, 6 sections)* View "Grundriss" of the home page: the wide plan stands turned on an upright phone and nothing reaches over the edge, the stored plan stays as drawn, the capsule shows only what matters and no pill of the floor plan shows, "Automatisch drehen" through "Schaltzentrale" → "Ansicht", a figure opens its list, the sheet closes when pulled down (a short pull does not), the tapped control carries `tap-busy` while its command runs, on a wide screen the unturned plan stands centred above the capsule. Screenshots `panel_*.png`. |
 | `ui_compat` | *(since 0.20)* Old browsers: every page once normally and once as if the browser knew no `gap` in flex containers (`?compat=nogap`, then `compat.css` takes effect). Compared is the position of all visible elements relative to their parent element; more than 16 px deviation is an error, smaller ones are counted (known cases in the header of the test). Plus the diagnosis page `#diag`. `--list` shows every deviation individually |
 | `ui_visual` | *(since 0.20)* Image comparison: every page on the desktop (Chromium) and on the iPhone (WebKit) against reference pictures in `tests/shots/ref/` (never in the repo; if they are missing, the test skips itself). `--save-ref` creates them from the current state; for the comparison with an older version see "Tools". Fixed clock, fixed weather, no weather effects, animations paused; what depends on the point in time or on the machine (times of the events, system load, focus in the dialog) is fixed in the picture; more than 0.1 % deviating pixels is an error, the picture for it is in `tests/shots/diff/`. **Create reference pictures before a rebuild of the interface, compare afterwards** |
 

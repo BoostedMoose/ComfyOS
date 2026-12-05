@@ -37,7 +37,7 @@ Die Kachel **Systemauslastung** zeigt CPU (Auslastung aller Kerne, daneben die S
 
 ComfyOS läuft in aktuellen Browsern und ab Safari 13 (iPadOS 13). Kommt ein Gerät mit der Darstellung nicht mit, zeichnet ComfyOS dort sparsamer: einfachere Schatten, keine Unschärfe, ruhigere Wettereffekte.
 
-Ganz unten unter *System → Einstellungen* führt **Diagnose dieses Geräts** zu einer Seite, die zeigt, was der Browser kann und wie flüssig er zeichnet. Dort wählst du die Leistungsstufe je Gerät: automatisch, voll oder sparsam. Ist im Betriebssystem „Bewegung reduzieren“ an, zeigt ComfyOS ruhige Bilder statt Animationen.
+Ganz unten unter *System → Einstellungen* führt **Diagnose dieses Geräts** zu einer Seite, die zeigt, was der Browser kann und wie flüssig er zeichnet. Dort wählst du die Leistungsstufe je Gerät: automatisch, voll oder sparsam. „Voll“ hebt jede Begrenzung des Bildtakts auf – Animationen laufen so flüssig, wie das Gerät es schafft, bei höherem Stromverbrauch. Ist im Betriebssystem „Bewegung reduzieren“ an, zeigt ComfyOS ruhige Bilder statt Animationen.
 
 ## Raspberry Pi als Dienst
 
