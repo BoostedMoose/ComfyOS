@@ -66,8 +66,7 @@ def open_panel(browser, **ctx_args):
     page.on("console", lambda m: errs.append(m.text) if m.type == "error" and "/api/scenes/image/" not in (m.location or {}).get("url", "") else None)
     page.on("pageerror", lambda e: errs.append(str(e)))
     page.goto(BASE + "/")
-    page.wait_for_selector("#viewBar [data-homeview=plan]")
-    page.click("#viewBar [data-homeview=plan]")
+    page.wait_for_selector("#viewBar [data-homeview=plan]")   # nothing chosen: the home page opens with this view
     page.wait_for_selector("#cpStage .fp-svg")
     page.wait_for_selector("#cpFacts [data-fact]")
     page.wait_for_timeout(800)
@@ -90,11 +89,23 @@ def phone(p):
     # 1
     check(page.evaluate("() => document.body.classList.contains('cp-on')"), "1 the page does not carry cp-on")
     head = page.evaluate("""() => ({ bar: document.querySelector('.topbar').offsetHeight, top: document.querySelector('.cp-stage').getBoundingClientRect().top,
-      greet: document.querySelector('.cp-greet b').textContent, dot: getComputedStyle(document.querySelector('.cp-live')).backgroundColor,
+      greet: document.querySelector('.cp-greet').textContent, dot: getComputedStyle(document.querySelector('.cp-live')).backgroundColor,
       ok: getComputedStyle(document.documentElement).getPropertyValue('--ok').trim(), conn: document.body.getAttribute('data-conn'),
       reload: !!document.querySelector('#viewBar [data-act=cpRefresh]') })""")
     check(head["bar"] == 0 and head["top"] <= 1, f"1 the head of the page still shows or leaves a gap: {head}")
     check(len(head["greet"]) > 5 and head["reload"] and head["conn"] in ("ok", "wait", "bad", "none"), f"1 greeting, connection dot or refresh button missing: {head}")
+    views = page.evaluate("""() => ({ order: Array.prototype.map.call(document.querySelectorAll('#viewBar [data-homeview]'), b => b.dataset.homeview),
+      now: document.querySelector('#viewBar [data-homeview].active').dataset.homeview, stored: localStorage.getItem('ho.homeView') })""")
+    check(views == {"order": ["plan", "classic", "widgets"], "now": "plan", "stored": None},
+          f"1 the plan is not the first view or not the one a fresh device opens with: {views}")
+    line = page.evaluate("""() => { const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
+      const q = s => document.querySelector(s), chips = document.querySelectorAll('#pvWx .pv-chip')
+      return { greet: mid(q('.cp-greet')), tabs: mid(q('#viewBar .view-seg')), date: mid(q('#cpDate')), text: q('#cpDate').textContent,
+        clear: q('.cp-greet').getBoundingClientRect().right < q('#viewBar .view-switch').getBoundingClientRect().left,
+        chips: Array.prototype.map.call(chips, mid) } }""")
+    check(abs(line["greet"] - line["tabs"]) <= 3 and line["clear"], f"1 the greeting does not stand beside the view switch at its height: {line}")
+    check(len(line["text"]) > 5 and line["date"] > line["greet"] + 20 and all(abs(c - line["date"]) <= 3 for c in line["chips"]),
+          f"1 date, weather and warnings do not share the line below the greeting: {line}")
     check(page.evaluate(TURNED), "1 the wide plan is not turned on the upright phone")
     w, h = page.evaluate(PLANE)
     check(h > w, f"1 the turned plan is not upright: {w:.0f} x {h:.0f}")

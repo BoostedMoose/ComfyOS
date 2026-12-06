@@ -255,3 +255,20 @@ Looked for and not found: a cost of the view "Grundriss" itself. With single sus
 `backdrop-filter`, the glow of the stage, capsule and line of text) and with live data arriving five times a second
 it measures like the full screen (47–60 frames/s in every variant, no rebuild of the SVG). What a phone's graphics
 chip makes of it is not measured here.
+
+## 0.32.0 – weather image with overscan
+
+The canvas of the weather effects is larger than the frame under the camera (`dev/docs/floorplan.md`, "Since 0.32"):
+1352 × 1000 px frame → 1712 × 1360 px canvas (+72 % pixels). Measured on Windows in a visible Chromium with the
+graphics card (not headless), demo world, all lamps on, level "Voll", view "Home" at 1600 × 1000, five zoom levels,
+2.5 s at rest and 2 s dragging each:
+
+| weather | frames/s at rest | frames/s dragging | frames over 25 ms | weather frame at rest | weather frame in a gesture |
+|---|---|---|---|---|---|
+| storm by day | 60 | 60 | 0 | 0.5–0.9 ms | 0.9–1.4 ms |
+| rain at night | 60 | 60 | 0 | 0.3–0.8 ms | 0.7–1.1 ms |
+
+The same as before the change (59–60 frames/s): in the demo world the larger canvas costs nothing that shows. Not
+measured: a home with many lamps and effects, where the operator reports stutter on the desktop – the demo world is
+too cheap to reproduce it (a weather frame takes under 1 ms there). The gain of the overscan is the missing empty edge,
+not time.

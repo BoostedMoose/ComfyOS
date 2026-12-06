@@ -139,7 +139,7 @@
         destroy() { fp.destroy() }
       }
     },
-    render: () => none('map', 'Noch kein Grundriss – in der klassischen Ansicht zeichnen')
+    render: () => none('map', 'Noch kein Grundriss – in der Ansicht „Details“ zeichnen')
   })
 
   /* ---------- Room */

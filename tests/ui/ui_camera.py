@@ -55,6 +55,7 @@ def check(ok, text):
 def open_page(browser, **ctx_args):
     """Open the home page in a new context; console errors are collected."""
     ctx = browser.new_context(**ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     errs = []

@@ -114,6 +114,7 @@ def run(p, engine, name, **ctx_args):
     """One pass of the tab "Plugins" in one browser: tiles, settings, MQTT and network plugin."""
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(**ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     external = []

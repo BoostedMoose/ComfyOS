@@ -1280,7 +1280,9 @@
         }
         svg.style.transform = `translate(${t.tx.toFixed(1)}px, ${t.ty.toFixed(1)}px) scale(${t.k.toFixed(4)})`
         // the weather image covers the whole frame, the SVG can lie offset in it – hold on to the same point
-        live.shift = { k: t.k, x: t.tx + svgOffset[0] * (1 - t.k), y: t.ty + svgOffset[1] * (1 - t.k) }
+        // (the canvas begins fxOver pixels outside the frame, its own origin moves with the scale too)
+        const over = st.fxOver || 0
+        live.shift = { k: t.k, x: t.tx + (svgOffset[0] + over) * (1 - t.k), y: t.ty + (svgOffset[1] + over) * (1 - t.k) }
         if (st.fxView) st.fxView.follow()      // the weather moves with the plan in the same frame
         if (cam) moveDots()
       }
@@ -2275,7 +2277,10 @@
         renderWind(fx)
         if (!fx && st.indoor && (st.indoor.speakers.length || st.indoor.lamps.length)) fx = INDOOR_ONLY
         if (!fx) { if (st.fxView) { st.fxView.destroy(); st.fxView = null } return }
-        if (!st.fxView) st.fxView = HO.weatherFx.mount(wrap, { after: svg, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
+        if (!st.fxView) {
+          st.fxOver = fxOverscan()
+          st.fxView = HO.weatherFx.mount(wrap, { after: svg, overscan: st.fxOver, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
+        }
         st.fxView.update(fx, { level: st.plan.fx_level })
       }
       /* Wind arrow top right in the floor plan (since 0.20.1, only with weather effects): shows where the wind blows to –
@@ -2319,8 +2324,17 @@
         }
         return groundCache.polys
       }
-      // Outline of the building in pixels of the frame (for the weather effects, which only draw outside); remembered
-      // per section.
+      /* Under the camera the weather image is drawn larger than the frame, by this many pixels on every side (since
+         0.32): during a gesture the image drawn last is moved with the plan (weather_fx.js `follow`) – what comes into
+         view at the edge is then already painted instead of standing empty until the next image. Frugal devices
+         (HO.perf.low) keep the exact size, the larger image costs memory and time. */
+      function fxOverscan() {
+        const share = 0.18, least = 64, most = 200   // share of the shorter side of the frame; limits in pixels
+        if (!cam || HO.perf.low) return 0
+        return Math.round(clamp(Math.min(wrap.clientWidth, wrap.clientHeight) * share, least, most))
+      }
+      // Outline of the building in pixels of the weather image (for the weather effects, which only draw outside);
+      // remembered per section. The image begins fxOver pixels outside the frame (over).
       function fxMask() {
         if (live && live.mask) return live.mask      // in the middle of a gesture: the outline of the painted image
         const m = svg.getScreenCTM()
@@ -2328,7 +2342,8 @@
         const base = wrap.getBoundingClientRect(), sr = svg.getBoundingClientRect()
         // position in the frame, not on the screen: otherwise the outline would count as new on every scroll of the page –
         // the weather effects would then keep recomputing their flow field and the wind lines jumped
-        const ox = m.e - base.left, oy = m.f - base.top, bx = sr.left - base.left, by = sr.top - base.top
+        const over = st.fxOver || 0
+        const ox = m.e - base.left + over, oy = m.f - base.top + over, bx = sr.left - base.left, by = sr.top - base.top
         const fine = v => Math.round(v * 64)
         // the building is the floor shown: its walls, its decks – and what the other floors build over
         const covered = builtOver()
@@ -2340,7 +2355,7 @@
         // shape = id of the building (stays the same during camera moves);
         // decks = balconies and terraces of this floor (outside: the weather passes over them), covered = areas of the
         // other floors – on neither of them a puddle of the ground may lie
-        const val = { box: { x: bx, y: by, w: sr.width, h: sr.height },
+        const val = { box: { x: bx, y: by, w: sr.width + 2 * over, h: sr.height + 2 * over },
           polys: faces().map(f => f.poly.map(T)), walls: st.plan.walls.map(w => flatten(w).map(T)),
           decks: st.plan.decks.map(d => flatten(d).map(T)), covered: covered.map(poly => poly.map(T)),
           wall: 4.5 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape }

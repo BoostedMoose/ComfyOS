@@ -17,6 +17,9 @@ from pathlib import Path
 SHOTS = Path(__file__).resolve().parents[1] / "shots"      # tests/shots/ (gitignored)
 DESKTOP = {"viewport": {"width": 1366, "height": 900}}
 PHONE = "iPhone 13"
+# the home page opens with the view "Home" (the floor plan as a control panel) – a test of the detail view chooses it
+# for its context the way a user does (localStorage ho.homeView); a choice made during the test stays
+DETAILS_JS = "if (!localStorage.getItem('ho.homeView')) localStorage.setItem('ho.homeView', 'classic')"
 
 
 def free_port() -> int:
@@ -37,6 +40,12 @@ def serve(app):
     while not server.started:
         time.sleep(0.1)
     return server, port
+
+
+def detail_view(ctx):
+    """Let the home page open with the detail view in this browser context (default: the view "Home")."""
+    ctx.add_init_script(DETAILS_JS)
+    return ctx
 
 
 def runs(playwright, only: str | None = None):

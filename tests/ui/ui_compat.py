@@ -34,6 +34,7 @@ FIXED = datetime(2026, 11, 18, 12, 0, 0)
 # elements whose size says nothing – with the reason
 ERLAUBT = {
     "mz-col": "column of the tile grid: its height depends on which tiles gather in it",
+    "fp-fx": "weather canvas: a browser without flex gap is an old device (tier 'Sparsam') and gets no overscan (since 0.32)",
 }
 
 # This is how the browser pretends not to know `gap` in flex containers: every flex container gets gap: 0.
@@ -107,6 +108,7 @@ problems, notes = [], []
 def open_page(browser, emulate, **ctx_args):
     """Open a page of the app in a context of its own – normally or without flex gap."""
     ctx = browser.new_context(reduced_motion="reduce", **ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     page.clock.set_fixed_time(FIXED)

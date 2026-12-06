@@ -51,6 +51,7 @@ def run(p, engine, name, **ctx_args):
     reset()
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(**ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     # catalogue images come through ComfyOS (/api/plugins/qivicon/pairing/image); the browser must never go outside itself

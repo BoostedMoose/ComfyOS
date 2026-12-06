@@ -181,6 +181,7 @@ def frontend() -> None:
         """All measurements in one browser. Returns {measurement: value as text}."""
         browser = playwright.chromium.launch(args=GPU_ARGS if MODE == "frontend-gpu" else [])
         ctx = browser.new_context(**ctx_args)
+        ui.detail_view(ctx)
         ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": base}])
         page = ctx.new_page()
         page.goto(base + "/")

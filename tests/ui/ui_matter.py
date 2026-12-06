@@ -117,6 +117,7 @@ def run(p, engine, name, first: bool, **ctx_args):
     the second checks the running tile on the phone."""
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(**ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     external = []

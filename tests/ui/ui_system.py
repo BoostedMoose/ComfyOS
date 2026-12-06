@@ -87,6 +87,7 @@ def run(p, engine, name, **ctx_args):
     """One pass of the System page in one browser: plugins, settings, arranging tiles, backup, licence."""
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(**ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     ctx.grant_permissions(["clipboard-read", "clipboard-write"]) if engine == "chromium" else None
     page = ctx.new_page()

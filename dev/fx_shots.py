@@ -219,6 +219,7 @@ def phone_shots(browser, playwright, base: str, token: str) -> None:
     if not any(wanted(name) for name, *_ in scenes):
         return
     ctx = browser.new_context(**playwright.devices[ui.PHONE])
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": base}])
     page = ctx.new_page()
     page.goto(base + "/#home")
@@ -251,6 +252,7 @@ def run() -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 1366, "height": 900}, device_scale_factor=2)
+        ui.detail_view(ctx)
         ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": base}])
         page = ctx.new_page()
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)

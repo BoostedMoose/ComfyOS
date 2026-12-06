@@ -286,6 +286,15 @@ html.no-flexgap .sc-pal { margin-right: -10px; margin-bottom: -10px; }
 html.no-flexgap .sc-pal > .fg-b { margin-left: 10px; }
 html.no-flexgap .wg-device > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 10px; }
 html.no-flexgap .wg-device > .fg-a { margin-bottom: 10px; } html.no-flexgap .wg-device > .fg-b { margin-top: 10px; }
+html.no-flexgap .cp-sub > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 0; }
+html.no-flexgap .cp-sub > * { margin-right: 8px; margin-bottom: 0; }
+html.no-flexgap .cp-sub { margin-right: -8px; margin-bottom: -0; }
+html.no-flexgap .cp-sub > .fg-b { margin-left: 8px; }
+html.no-flexgap .cp-top .pv-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 0; } html.no-flexgap .cp-top .pv-wx > .fg-a { margin-bottom: 0; } html.no-flexgap .cp-top .pv-wx > .fg-b { margin-top: 0; }
+html.no-flexgap .cp-top .pv-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 0; }
+html.no-flexgap .cp-top .pv-wx > * { margin-right: 4px; margin-bottom: 0; }
+html.no-flexgap .cp-top .pv-wx { margin-right: -4px; margin-bottom: -0; }
+html.no-flexgap .cp-top .pv-wx > .fg-b { margin-left: 4px; }
 @media (max-width: 520px) {
   html.no-flexgap .wx-warn > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
   html.no-flexgap .wx-warn > .fg-a { margin-right: 12px; } html.no-flexgap .wx-warn > .fg-b { margin-left: 12px; }

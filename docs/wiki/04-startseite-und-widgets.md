@@ -1,8 +1,8 @@
 # Startseite und Widgets
 
-Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Klassisch**, **Widgets** und **Grundriss** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy klassisch bleibt.
+Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Home**, **Details** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy bei Home bleibt. Ohne eigene Wahl öffnet die Startseite mit Home – solange noch kein Grundriss gezeichnet ist, mit den Details.
 
-## Klassische Ansicht
+## Ansicht „Details“
 
 Von oben nach unten:
 
@@ -14,9 +14,9 @@ Von oben nach unten:
 
 Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Raums (siehe [Licht und Szenen](06-licht-und-szenen.md)). Raumkarten stehen am großen Bildschirm in 1, 2 oder 3 Spalten. Mit **Anordnen** ziehst du sie an ihren Platz – die Reihenfolge gilt dann auf allen Geräten.
 
-## Ansicht „Grundriss“
+## Ansicht „Home“
 
-Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr und Wetter als Text, die Ansichten mit „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
+Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr, Wetter und Wetterwarnung als Text (am Handy der Gruß neben den Ansichten, der Rest in einer Zeile darunter), die Ansichten mit „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
 
 - **Antippen** eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten; Antippen eines Geräts öffnet sein Menü.
 - **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.
@@ -52,7 +52,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 **Handy und großer Bildschirm** haben je eine eigene Anordnung. Ohne eigene Handy-Anordnung leitet ComfyOS sie von der breiten ab. Am großen Bildschirm blendet der Knopf links neben dem Umschalter die Seitenleiste aus.
 
-Widgets finden ihre Geräte über das, was diese können. Ein neu eingerichtetes Plugin taucht deshalb von selbst in den passenden Widgets auf. Das Grundriss-Widget trägt unten links einen Schalter für die **Effekte** (Lampenschein und Schallwellen) – dieselbe Einstellung wie der Knopf der klassischen Ansicht.
+Widgets finden ihre Geräte über das, was diese können. Ein neu eingerichtetes Plugin taucht deshalb von selbst in den passenden Widgets auf. Das Grundriss-Widget trägt unten links einen Schalter für die **Effekte** (Lampenschein und Schallwellen) – dieselbe Einstellung wie der Knopf der Ansicht „Details“.
 
 ## Kopfzeile auf jeder Seite
 

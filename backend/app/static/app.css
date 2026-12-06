@@ -1746,20 +1746,23 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
 .cp-corner.tr { top: 5px; right: 5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
 .cp-corner.bl { bottom: 5px; left: 5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
 .cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
-.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 252px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
-.cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: 100%; min-height: 38px; }
-.cp-greet { display: grid; min-width: 0; text-shadow: 0 1px 6px var(--bg); }
-.cp-greet b { font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cp-sub { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; align-items: start; gap: 6px; padding-left: 17px; }
-.cp-clock { display: inline-grid; align-items: center; min-height: 38px; color: var(--text-2);
-  font-size: 15px; font-weight: 600; letter-spacing: .08em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px var(--bg); }
+/* phone: the greeting stands at the height of the view switch (same 38 px line, kept clear of it), the line below
+   it – date, clock, weather, warnings – has the whole width */
+.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 12px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; }
+.cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: calc(100% - 216px); min-height: 38px; }
+.cp-greet { min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px var(--bg); }
+.cp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; max-width: 100%; }
+.cp-date, .cp-clock { display: inline-grid; align-items: center; min-height: 32px; white-space: nowrap; font-size: 14px; font-weight: 600;
+  font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px var(--bg); }
+.cp-clock { color: var(--text-2); letter-spacing: .08em; }
 .cp-live { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 body[data-conn=ok] .cp-live { background: var(--ok); box-shadow: 0 0 0 3px rgba(69, 232, 90, .18); animation: pulse 2.4s infinite; }
 body[data-conn=wait] .cp-live { background: var(--warn); animation: pulse 1s infinite; }
 body[data-conn=bad] .cp-live { background: var(--bad); }
 /* weather and warnings as text on the surface, not as pills (the opened details keep their card) */
-.cp-top .pv-wx { align-items: flex-start; }
-.cp .pv-chip { min-height: 38px; max-width: 100%; padding: 0 6px; border-color: transparent; background: none; box-shadow: none; color: var(--text-2);
+.cp-top .pv-wx { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.cp-top .pv-wx-more { flex-basis: 100%; }
+.cp .pv-chip { min-height: 32px; max-width: 100%; padding: 0 4px; border-color: transparent; background: none; box-shadow: none; color: var(--text-2);
   backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: 0 1px 6px var(--bg); }
 .cp .pv-chip.warn { color: var(--warn); }
 .cp .pv-chip.warn.severe { color: var(--bad); }
@@ -1808,9 +1811,10 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .cp-hub-go .btn { min-width: 0; padding-left: 8px; padding-right: 8px; }
 @media (min-width: 900px) { body.cp-on .main { padding-bottom: 0; } }
 @media (min-width: 700px) {
-  .cp-top { right: 446px; grid-template-columns: max-content max-content; align-items: center; gap: 14px; }
-  .cp-greet b { font-size: 20px; }
-  .cp-sub { padding-left: 0; }
+  .cp-top { right: 446px; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 14px; }
+  .cp-status { max-width: none; }
+  .cp-greet { font-size: 20px; }
+  .cp-sub { min-height: 38px; }
   .cp-peek { right: auto; width: 440px; }
 }
 

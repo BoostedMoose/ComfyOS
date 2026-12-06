@@ -115,6 +115,7 @@ with sync_playwright() as p:
 
     # ---------------------------------------------------------------- demo home, wide screen
     ctx = b.new_context(viewport=WIDE, device_scale_factor=2)
+    ctx.add_init_script("localStorage.setItem('ho.homeView', localStorage.getItem('ho.homeView') || 'classic')")
     ctx.add_cookies([{"name": auth.COOKIE, "value": demo_token, "url": BASE}])
     page = ctx.new_page()
     classic_home(page)
@@ -182,6 +183,7 @@ with sync_playwright() as p:
     plan = demo_api.get("/api/floorplan").json()
     assert demo_api.put("/api/floorplan", json={**plan, "show_names": False}).status_code == 200
     phone = b.new_context(viewport=PHONE, device_scale_factor=3, is_mobile=True, has_touch=True)
+    phone.add_init_script("localStorage.setItem('ho.homeView', localStorage.getItem('ho.homeView') || 'classic')")
     phone.add_cookies([{"name": auth.COOKIE, "value": demo_token, "url": BASE}])
     page = phone.new_page()
     classic_home(page)
@@ -191,6 +193,7 @@ with sync_playwright() as p:
 
     # ---------------------------------------------------------------- test world: plugins and the flow editor
     ctx = b.new_context(viewport=WIDE, device_scale_factor=2)
+    ctx.add_init_script("localStorage.setItem('ho.homeView', localStorage.getItem('ho.homeView') || 'classic')")
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     page.goto(BASE + "/#home")

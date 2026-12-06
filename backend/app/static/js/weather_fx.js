@@ -13,11 +13,14 @@
      in the puddles and in the ice – no longer in the sky above the plan (since 0.30).
    Day and night blend smoothly into each other (sun elevation from getSun); at night everything is dampened.
 
-   HO.weatherFx.mount(container, {after, getMask, getSun, getShift, getIndoor})
+   HO.weatherFx.mount(container, {after, overscan, getMask, getSun, getShift, getIndoor})
        -> {update(fx, {level}), redraw(), gesture(on), follow(), destroy(), animating}
      getMask()  = {box: {x, y, w, h}, polys: [[[x, y], …]], walls: [[[x, y], …]], wall: px,
                    view: {x, y, s} (plan unit -> pixel), shape: id of the building,
-                   decks: [[[x, y], …]], covered: [[[x, y], …]]}   (CSS pixels in the container)
+                   decks: [[[x, y], …]], covered: [[[x, y], …]]}   (CSS pixels of the canvas)
+     overscan   = pixels the canvas reaches beyond the container on every side (since 0.32, default 0): mask and
+                  shift then count from the corner of the canvas, `box` is the larger area. A moved image
+                  (follow) so has no empty edge.
                   decks = balconies and terraces of the floor shown, covered = what other floors build over. Both are
                   outside for the weather – rain, snow, light and wind pass over them, they are not punched out. Only
                   the puddles keep off them: a puddle lies on the ground, never on a balcony above it or under a roof.
@@ -585,6 +588,12 @@
     canvas.className = 'fp-fx'
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.opacity = '0'   // fades in softly after the first frame
+    // overscan: the image reaches this many pixels beyond the container on every side (the caller's mask counts from there)
+    const over = Math.max(0, Math.round(opts.overscan || 0))
+    if (over) {
+      canvas.style.left = canvas.style.top = -over + 'px'
+      canvas.style.width = canvas.style.height = 'calc(100% + ' + 2 * over + 'px)'
+    }
     if (opts.after && opts.after.parentNode === container) container.insertBefore(canvas, opts.after.nextSibling)
     else container.appendChild(canvas)
     const mainCtx = canvas.getContext('2d')

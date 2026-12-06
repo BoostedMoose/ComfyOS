@@ -4,6 +4,23 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.32 – the plan is "Home", the classic view is "Details"
+
+- **Order and names of the views** (`overview.js`, `HOME_VIEWS = plan | classic | widgets`; wish of the operator): the
+  view "Grundriss" is the first tab and carries the label **Home**, the classic view is the detail view (**Details**),
+  "Widgets" stays third. The ids (`plan`, `classic`, `widgets`) and the stored value `ho.homeView` are unchanged – no
+  stored choice is touched. **Without a stored choice** (`viewChosen`) the home page opens with the plan if one is
+  drawn, otherwise with the details (`defaultView`, decided at every `render`, nothing is stored for it); the first
+  tap on a tab stores the choice as before.
+- **Head of the view on the phone** (`statusHTML`, `.cp-top`, `.cp-status`, `.cp-sub`): line 1 = connection dot and
+  greeting, 38 px high like the view switch and kept clear of it (`max-width`), so it stands below notch and Dynamic
+  Island. Line 2 (`.cp-sub`) = date (`#cpDate`), clock, weather and warning chips in one wrapping row – the warning no
+  longer takes a line of its own; the opened weather details take the full width below. Wide screens show both
+  lines side by side. `PANEL_PAD` top is 92 px on the phone.
+- **Tests and tools that mean the detail view** choose it for their browser context: `ui.detail_view(ctx)`
+  (`tests/support/ui.py`; an init script that sets `ho.homeView = classic` only while nothing is stored).
+  `ui_panel` stays without it and checks the default.
+
 ## Since 0.31 – view "Grundriss", feedback at once, sheets to pull down, "Voll" without a limit
 
 - **Third view of the home page** (`overview.js`, `HOME_VIEWS = classic | widgets | plan`, stored per device in `ho.homeView`): `renderPanel` writes the frame (`.cp`, app.css section 21) and mounts the floor plan with a camera (`fitContent`, `pad: PANEL_PAD`, `autoTurn`); `drawPanel` keeps it current from `partial()`. The plan is the interface (wish of the operator: as little around it as possible): the stage fills everything but head, sidebar and navigation, the plan stands centred in it. The head of the page is hidden (`body.cp-on .topbar`): the stage carries what it showed – the connection dot (`.cp-live`, colour by `body[data-conn]` which `HO.setConn` sets; link to the plugins), greeting and date (`statusHTML`, short date on the phone), and beside the view switch the round buttons "Ganzen Grundriss zeigen" (`fpFit`, since 0.31.1) and "Aktualisieren" (`viewBarHTML(solo, refresh)`, `cpRefresh` clicks the hidden head's button). Besides that only the clock (`#cpClock`, redrawn every 5 s) and weather/warnings as a line of text (`#pvWx`), the floor switch (`panelToolsHTML`, several floors only), the room card (`#pvPeek`, `showPeek`) and one capsule (`barHTML`, `.cp-bar`): home/away, the figures of `panelFacts` flagged `bar` (what matters right now), "Mehr". A figure opens its list with the devices' controls (`factSheet` → `listSheet`, `houseSheet`, `climateSheet`, `powerSheet`); home symbol and "Mehr" open the dialog "Schaltzentrale" (`hubSheet`): home/away (`setHome`), every key figure with a ring gauge (`factInner`, `level`), "Ansicht" (`layersSheet`: layers, auto turn, editor, rooms), fit, full screen. The title, wind and legend pills of the floor plan are hidden here. `body.cp-on` removes the page margins; `sizePanel` gives the panel the height the window has left (ignores the small changes while a phone folds its address bar). Nothing is stored on the server, no route was added; switching runs through the data attributes of the classic view.

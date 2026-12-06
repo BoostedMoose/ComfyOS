@@ -5,12 +5,20 @@
   let mode = 'home', peek = null, wxOpen = false   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
   let alive = false                                // home or full-screen page currently open
   let view = (() => { try { return localStorage.getItem('ho.view') || 'tiles' } catch (e) { return 'tiles' } })()
-  /* Three views of the home page: 'classic' (floor plan, key figures, room tiles), 'widgets' (since 0.24: the freely
-     arranged widget view, widgets.js) and 'plan' (since 0.31: the floor plan as a control panel, see "View Grundriss").
+  /* Three views of the home page: 'plan' (since 0.31: the floor plan as a control panel, see "View Grundriss";
+     since 0.32 the first one, "Home"), 'classic' (the detail view: floor plan, key figures, room tiles) and 'widgets'
+     (since 0.24: the freely arranged widget view, widgets.js).
      The choice belongs to the device (localStorage ho.homeView) – a wall tablet can show widgets while the phone stays
-     classic – and is still there after leaving the page or the app. */
-  const HOME_VIEWS = ['classic', 'widgets', 'plan']
-  let homeView = (() => { try { const v = localStorage.getItem('ho.homeView'); return HOME_VIEWS.indexOf(v) >= 0 ? v : 'classic' } catch (e) { return 'classic' } })()
+     on the plan – and is still there after leaving the page or the app. Without a choice the home page opens with the
+     plan, as long as one is drawn, otherwise with the details (defaultView). */
+  const HOME_VIEWS = ['plan', 'classic', 'widgets']
+  let viewChosen = (() => { try { return HOME_VIEWS.indexOf(localStorage.getItem('ho.homeView')) >= 0 } catch (e) { return false } })()
+  let homeView = (() => { try { return viewChosen ? localStorage.getItem('ho.homeView') : 'classic' } catch (e) { return 'classic' } })()
+  // nothing chosen on this device: the plan if there is one, else the details (nothing is stored for it)
+  const defaultView = () => {
+    const ov = HO.state.overview
+    if (!viewChosen && ov && ov.floorplan) homeView = HO.floorplan.hasWalls(ov.floorplan) ? 'plan' : 'classic'
+  }
   /* Floor of the floor plan this device shows (since 0.25, localStorage ho.fpFloor): home page and full screen open on
      the floor shown last – a tablet on the upper floor stays there. An id that no longer exists shows the ground floor. */
   let planFloor = (() => { try { return localStorage.getItem('ho.fpFloor') || '' } catch (e) { return '' } })()
@@ -561,7 +569,7 @@
   // the right of the greeting – so that switching never moves it. `solo` = the classic view; in the widget view the bar
   // of the board (#wgBar: pages, tools) follows as a line of its own and shares that line with the switch on wide screens.
   function viewBarHTML(solo, refresh) {
-    const titles = { classic: 'Klassische Ansicht', widgets: 'Widget-Ansicht', plan: 'Grundriss als Leitstand' }
+    const titles = { plan: 'Home – der Grundriss als Leitstand', classic: 'Details – Kennzahlen, Räume und Geräte', widgets: 'Widget-Ansicht' }
     const button = (id, icon, label) => `<button type="button" data-homeview="${id}" class="${homeView === id ? 'active' : ''}" role="tab" aria-selected="${homeView === id}"
       title="${titles[id]}">${HO.icon(icon, 'sm')}<span class="lbl">${label}</span></button>`
     // widget view on a wide screen: a button hides the sidebar, so that the widgets get the whole width
@@ -571,7 +579,7 @@
     // page is hidden there – its button "Aktualisieren"
     const reload = refresh ? `<button type="button" class="btn-icon round cp-refresh" data-act="fpFit" title="Ganzen Grundriss zeigen" aria-label="Ganzen Grundriss zeigen">${HO.icon('fit')}</button><button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
     return `<div class="view-bar ${solo ? 'solo' : 'with-bar'}" id="viewBar"><div class="row g6 view-switch">${nav}<div class="seg view-seg" role="tablist" aria-label="Ansicht der Startseite">
-      ${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}${button('plan', 'map', 'Grundriss')}</div>${reload}</div></div>`
+      ${button('plan', 'home', 'Home')}${button('classic', 'list', 'Details')}${button('widgets', 'grid', 'Widgets')}</div>${reload}</div></div>`
   }
   /* Sidebar in the widget view (since 0.24): it can be hidden on a wide screen – remembered on this device
      (localStorage ho.navHidden). It only applies while the widget view is shown; every other page keeps its sidebar. */
@@ -596,6 +604,7 @@
   function setHomeView(next, page) {
     if (next === homeView || HOME_VIEWS.indexOf(next) < 0) return
     homeView = next
+    viewChosen = true
     peek = null
     try { localStorage.setItem('ho.homeView', next) } catch (e) { }
     if (board) { board.destroy(); board = null }
@@ -655,6 +664,7 @@
         <button class="btn primary" data-goto="settings?tab=plugins">Zu den Plugins</button></div></section>`
       return
     }
+    defaultView()
     if (homeView === 'widgets') return renderWidgets(page)
     if (homeView === 'plan') return renderPanel(page)
     if (board) { board.destroy(); board = null }
@@ -1562,14 +1572,15 @@
   let planTurn = 0, clockTimer = 0, panelBasis = null
   // pixels the controls cover at the edges of the stage (line of text at the top, capsule at the bottom; app.css
   // section 21) – the overall view of the plan stays clear of them
-  const PANEL_PAD = () => ({ top: window.innerWidth >= 700 ? 62 : 100, right: 12, bottom: 84, left: 12 })
+  const PANEL_PAD = () => ({ top: window.innerWidth >= 700 ? 62 : 92, right: 12, bottom: 84, left: 12 })
   const clockText = () => new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
   // What the head of the page shows elsewhere, here on the surface (the view has no head): the dot is the state of
-  // the connections (colour by body[data-conn], HO.setConn; leads to the plugins), beside it greeting and date.
-  // (the phone has room for the short date only: "So., 6. Dez.")
+  // the connections (colour by body[data-conn], HO.setConn; leads to the plugins), beside it the greeting – on the
+  // phone at the height of the view switch. Date, clock, weather and warnings follow as one line (.cp-sub): below
+  // the greeting on the phone, beside it on a wide screen. (the phone has room for the short date only: "So., 6. Dez.")
   const panelDate = () => window.innerWidth >= 700 ? dateLong() : new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
   const statusHTML = () => `<a class="cp-live" href="#settings?tab=plugins" title="Verbindungen – zu den Plugins" aria-label="Verbindungen – zu den Plugins"></a>
-    <span class="cp-greet"><span class="eyebrow">${greeting()}</span><b>${panelDate()}${HO.demoTitle()}</b></span>`
+    <b class="cp-greet">${greeting()}${HO.demoTitle()}</b>`
   // Switch the home to "Zuhause" (PRESENT) or "Abwesend" (AWAY): the state shows at once, then the command goes out.
   async function setHome(state) {
     const ov = HO.state.overview
@@ -1584,9 +1595,10 @@
   }
   // Write greeting, date and clock – only when they changed (runs every few seconds).
   function drawStatus() {
-    const box = document.getElementById('cpStatus'), clock = document.getElementById('cpClock')
-    if (!box || !clock || !HO.state.overview || homeView !== 'plan') return
+    const box = document.getElementById('cpStatus'), clock = document.getElementById('cpClock'), date = document.getElementById('cpDate')
+    if (!box || !clock || !date || !HO.state.overview || homeView !== 'plan') return
     HO.setHTML(box, statusHTML())
+    if (date.textContent !== panelDate()) date.textContent = panelDate()
     if (clock.textContent !== clockText()) clock.textContent = clockText()
   }
   /* Key figures of the home, in the order of the panel: {id, icon, value, unit, label, tone, level, title}. level: 0…1, the share
@@ -1671,7 +1683,7 @@
           ${hasPlan ? '' : `<div class="pv-empty">${HO.icon('map', 'lg')}<div>Noch kein Grundriss gezeichnet.</div>
             <button class="btn primary" data-act="cpEdit">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
           <div class="pv-bar cp-top"><div class="cp-status" id="cpStatus">${statusHTML()}</div>
-            <div class="cp-sub"><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div></div></div>
+            <div class="cp-sub"><span class="cp-date" id="cpDate">${panelDate()}</span><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div></div></div>
           ${hasPlan ? `<div class="pv-bar pv-tools cp-tools" id="cpTools">${panelToolsHTML(ov)}</div>` : ''}
           <div class="pv-peek cp-peek hidden" id="pvPeek"></div>
           <div class="cp-bar" id="cpFacts">${barHTML(ov)}</div>

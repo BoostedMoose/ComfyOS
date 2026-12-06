@@ -2,6 +2,22 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.32.0 – 2026-12-06
+
+### Neu
+
+- **Der Grundriss ist jetzt „Home“.** Die Ansicht mit dem Grundriss als Schaltzentrale steht an erster Stelle und heißt **Home**; mit ihr öffnet die Startseite, sobald ein Grundriss gezeichnet ist. Die bisherige Startseite mit Kennzahlen, Raumkarten und allen Geräten ist die Ansicht **Details** gleich daneben, **Widgets** bleibt an dritter Stelle.
+
+### Verbessert
+
+- **Home am Handy aufgeräumt.** Die Begrüßung steht auf Höhe der Ansichten-Umschaltung und damit frei unter Notch und Dynamic Island. Darunter folgt eine Zeile mit Datum, Uhrzeit, Wetter und Wetterwarnung – die Warnung steht nicht mehr in einer eigenen Zeile weiter unten, der Grundriss hat etwas mehr Platz.
+- **Wetter und Lichteffekte ohne leere Ränder beim Verschieben.** Die Effekte werden ein Stück über den sichtbaren Ausschnitt hinaus vorbereitet. Ziehst oder zoomst du den Grundriss, ist am Rand schon Bild da, statt dass Regen, Wolken oder Wind dort erst nachträglich auftauchen. Gilt überall, wo sich der Grundriss frei bewegen lässt; sparsame Geräte behalten die bisherige Größe.
+
+### Hinweise
+
+- Eine Ansicht, die du auf einem Gerät schon gewählt hast, bleibt dort eingestellt. Ohne Grundriss öffnet die Startseite weiterhin mit den Details.
+- Nach dem Update die Seite einmal neu laden.
+
 ## 0.31.2 – 2026-12-06
 
 ### Behoben

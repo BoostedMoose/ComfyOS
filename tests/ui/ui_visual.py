@@ -110,6 +110,7 @@ def run(p, engine, name, **ctx_args):
     """Photograph all pages in one browser."""
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(reduced_motion="reduce", **ctx_args)
+    ui.detail_view(ctx)
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     page.clock.set_fixed_time(FIXED)

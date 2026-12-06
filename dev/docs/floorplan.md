@@ -4,6 +4,18 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.32 – weather image larger than the frame (overscan)
+
+- **Why:** during a gesture the painted SVG shows beyond its box (`.fp-moving .fp-svg { overflow: visible }`), the
+  weather canvas was exactly the frame and clipped to it – between two of its frames the moved image had empty edges
+  and the effects popped in there (report of the operator, who proposed to prerender a larger area).
+- **How** (`floorplan.js` `fxOverscan`, `st.fxOver`; `weather_fx.js` option `overscan`): under the camera the canvas
+  reaches 18 % of the shorter side of the frame (64…200 px) beyond the frame on every side (inline `left/top/width/
+  height`; `.fp-wrap.view.cam` clips). `fxMask()` counts from the corner of the canvas (`ox/oy + over`) and gives the
+  larger area as `box`, so every effect fills it; `live.shift` adds `over · (1 − k)` because the origin of the canvas
+  moves with the scale. Nothing else in `weather_fx.js` knows about it. `HO.perf.low` and plans without a camera keep
+  the exact size. Cost: `dev/perf.md`, "0.32.0".
+
 ## Since 0.31 – turned view, fit to content
 
 - **Quarter turns** (`turnPlan(plan, quarters)`, exported as `HO.floorplan.turnPlan`): the view draws a turned *copy* of the plan – points `[x, y] → [H − y, x]`, symbols `rot + 90`, `north + 90`, width and height swapped, on every floor. Labels therefore stay upright, and sun, wind and shadows stay true. The stored plan never changes: `planOut()` turns back before `onSave` and for `controller.plan`, `turnIn()` turns what `update()` brings. **No format change.** The editor always works unturned (`setEditing(true)` → `applyTurn(0)`); a turn clears undo/redo and the selection.

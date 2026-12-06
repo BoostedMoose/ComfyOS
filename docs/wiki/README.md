@@ -11,7 +11,7 @@ Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst. Jede Seite steht f
 | [Erste Schritte](01-erste-schritte.md) | Passwort festlegen, erstes Plugin, Grundriss, Räume – in dieser Reihenfolge |
 | [Grundbegriffe](02-grundbegriffe.md) | Plugin, Raum, Szene, Flow, Heizroutine … kurz erklärt |
 | [Plugins einrichten](03-plugins.md) | Home Base, FRITZ!Box, Hue, MQTT, Matter, Sonos, Netzwerk |
-| [Startseite und Widgets](04-startseite-und-widgets.md) | Klassische Ansicht, Widget-Ansicht, Raumkarten |
+| [Startseite und Widgets](04-startseite-und-widgets.md) | Home (Grundriss als Schaltzentrale), Details, Widget-Ansicht, Raumkarten |
 | [Grundriss](05-grundriss.md) | Wände zeichnen, Geräte platzieren, Heatmap, Wetter |
 | [Licht und Szenen](06-licht-und-szenen.md) | Lampen, Szenen, Raumvarianten, Effekte, Gerätesperre |
 | [Flow](07-flow.md) | Automationen bauen, testen und verstehen |
