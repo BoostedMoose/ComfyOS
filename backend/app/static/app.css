@@ -1746,7 +1746,7 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
 .cp-corner.tr { top: 5px; right: 5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
 .cp-corner.bl { bottom: 5px; left: 5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
 .cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
-.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 208px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
+.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 252px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
 .cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: 100%; min-height: 38px; }
 .cp-greet { display: grid; min-width: 0; text-shadow: 0 1px 6px var(--bg); }
 .cp-greet b { font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1808,7 +1808,7 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .cp-hub-go .btn { min-width: 0; padding-left: 8px; padding-right: 8px; }
 @media (min-width: 900px) { body.cp-on .main { padding-bottom: 0; } }
 @media (min-width: 700px) {
-  .cp-top { right: 400px; grid-template-columns: max-content max-content; align-items: center; gap: 14px; }
+  .cp-top { right: 446px; grid-template-columns: max-content max-content; align-items: center; gap: 14px; }
   .cp-greet b { font-size: 20px; }
   .cp-sub { padding-left: 0; }
   .cp-peek { right: auto; width: 440px; }

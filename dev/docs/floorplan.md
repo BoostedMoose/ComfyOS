@@ -10,6 +10,7 @@ when something was added.
 - **Auto turn** (`opts.autoTurn`, `controller.setAutoTurn`, `opts.onTurn`): on every `size()` in camera mode the fit of the drawn content (`contentBox`) is compared for both orientations; the plan turns when the other one is more than 8 % larger (`TURN_GAIN`).
 - **Fit** (`fitBox`, `sizeCam`): `opts.fitContent` fits the walls and decks instead of the sheet, `opts.pad` (object or function → `{top, right, bottom, left}` px) keeps the overall view clear of controls lying on the plan.
 - `PULSE_FPS` is 60 in the level "Voll" (`HO.perf.unlimited`).
+- **Double tap as in map apps** (since 0.31.1, `floorplan_camera.js`; finger, pen and mouse): a second tap within `DOUBLE_MS` and `DOUBLE_MOVE` of the first starts the mode `zoom` – dragging scales by a factor of two per `DRAG_DOUBLE` pixels (down in, up out) around the place tapped; lifting without dragging calls `hooks.fit` (whole plan, centred). The first tap still acts as a tap at once (no waiting for a second one). This replaces the double click that zoomed in (full screen, mouse only; `hooks.doubleClick` is gone).
 
 ## Since 0.30.3 – a pass for speed: gestures without a pause, pace by cost, less work per frame
 

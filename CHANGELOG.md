@@ -2,6 +2,17 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.31.1 – 2026-12-06
+
+### Neu
+
+- **Zoomen wie in Karten-Apps.** Im Grundriss zweimal tippen und den Finger liegen lassen, dann ziehen: nach unten vergrößert, nach oben verkleinert – um die getippte Stelle. Zweimal tippen ohne Ziehen zeigt wieder den ganzen Grundriss, zentriert. Mit der Maus genauso per Doppelklick. Gilt überall, wo der Grundriss zu sehen ist.
+- **„Ganzen Grundriss zeigen“ in der Ansicht „Grundriss“.** Ein runder Knopf oben rechts neben „Aktualisieren“ zentriert den Plan und zeigt ihn wieder in voller Größe.
+
+### Hinweise
+
+- Ein Doppelklick mit der Maus im Vollbild vergrößert nicht mehr, sondern zeigt den ganzen Grundriss. Vergrößert wird mit Doppelklick und Ziehen, dem Mausrad oder den Tasten.
+
 ## 0.31.0 – 2026-12-05
 
 ### Neu

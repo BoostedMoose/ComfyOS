@@ -3652,7 +3652,6 @@
         enabled: () => !st.editing && !still,
         canPan: () => !!cam || st.zoom > 1.001,
         wheel: e => !!cam || !!e.ctrlKey,
-        doubleClick: () => !!cam,
         local: pointerAt,
         get: look,
         set: moveLive,
@@ -3660,7 +3659,8 @@
         begin: beginLive,
         end: settleLive,
         multi: () => { st.tap = null },
-        tap: target => { st.tap = null; armTap(target) }
+        tap: target => { st.tap = null; armTap(target) },
+        fit: () => { st.tap = null; settleLive(); if (cam) cam.s = 0; else { st.zoom = 1; st.zc = null } render() }
       })
 
       /* ---------- Size */

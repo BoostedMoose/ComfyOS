@@ -71,7 +71,7 @@ Für Wetter, Warnungen und Sonnenstand trägst du im Editor eine **Adresse** ein
 ## Bedienen
 
 - Antippen eines Geräts öffnet sein Menü, Antippen eines Raums seine Details – mit allen Schaltern wie in der Übersicht: Raumlicht, Helligkeit, Szenen und die Bedienung jedes Geräts.
-- Plus/Minus, zwei Finger oder Strg+Mausrad zoomen. **Ansicht zurücksetzen** zeigt wieder alles.
+- Plus/Minus, zwei Finger oder Strg+Mausrad zoomen. Wie in Karten-Apps: zweimal tippen (oder klicken), halten und ziehen zoomt – nach unten größer, nach oben kleiner. Zweimal tippen ohne Ziehen oder **Ansicht zurücksetzen** zeigt wieder alles.
 - **Vollbild** zeigt den Plan bildschirmfüllend mit Wetterdetails. Die Ansicht **Grundriss** der Startseite macht ihn zur Schaltzentrale und dreht ihn auf Wunsch automatisch passend zum Bildschirm ([Startseite](04-startseite-und-widgets.md)).
 - **Namen** blendet die Gerätenamen ein und aus, **Heatmap** die Wärme, **Wetter** die Wettereffekte und **Effekte** Lampenschein und Schallwellen. „Effekte“ merkt sich jedes Gerät selbst und gehört zu Basic.
 

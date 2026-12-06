@@ -16,7 +16,7 @@ Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Ra
 
 ## Ansicht „Grundriss“
 
-Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr und Wetter als Text, die Ansichten mit „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
+Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr und Wetter als Text, die Ansichten mit „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
 
 - **Antippen** eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten; Antippen eines Geräts öffnet sein Menü.
 - **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.

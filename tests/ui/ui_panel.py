@@ -11,6 +11,9 @@
     6  wide screen: the plan stands as drawn (it fits better that way) in the middle of the stage that fills the
        window below the head, the capsule below it
 
+    7  as in map apps: click twice and drag down with the button held zooms in around that place; click twice without
+       dragging shows the whole plan again
+
     python tests/ui/ui_panel.py [path-to-comfyos]
 
 Screenshots: tests/shots/panel_phone.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png.
@@ -158,8 +161,40 @@ def wide(p):
     check(box[1] >= box[7] - 1 and abs((box[8] + box[0]) / 2 - (box[9] + box[5]) / 2) < 40, f"6 the plan is not centred above the capsule: {box}")
     check(abs(box[2] - box[3]) <= 1 and abs(box[5] - box[6]) <= 1 and box[4] <= box[3] + 1, f"6 the stage does not fill the window: {box}")
     page.screenshot(path=str(SHOTS / "panel_wide.png"))
+    # 7
+    fitted = page.evaluate(PLANE)
+    spot = page.evaluate("() => { const r = document.querySelector('#cpStage .fp-plane').getBoundingClientRect(); return [r.left + r.width * 0.52, r.top + r.height * 0.3] }")
+    page.mouse.move(*spot)
+    page.mouse.down()
+    page.mouse.up()
+    page.wait_for_timeout(80)
+    page.mouse.down()
+    for i in range(1, 12):
+        page.mouse.move(spot[0], spot[1] + i * 10)
+        page.wait_for_timeout(16)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    zoomed = page.evaluate(PLANE)
+    check(1.7 < zoomed[0] / fitted[0] < 2.4, f"7 double click and drag does not zoom in: {fitted[0]:.0f} -> {zoomed[0]:.0f} px")
+    page.mouse.move(*spot)
+    for _ in range(2):
+        page.mouse.down()
+        page.mouse.up()
+        page.wait_for_timeout(80)
+    page.wait_for_timeout(500)
+    again = page.evaluate(PLANE)
+    check(abs(again[0] - fitted[0]) < 2, f"7 a double click does not show the whole plan again: {fitted[0]:.0f} -> {again[0]:.0f} px")
+    # … and so does the round button beside "Aktualisieren"
+    page.mouse.move(*spot)
+    page.mouse.wheel(0, -400)
+    page.wait_for_timeout(500)
+    wheel = page.evaluate(PLANE)
+    page.click("#viewBar [data-act=fpFit]")
+    page.wait_for_timeout(500)
+    again = page.evaluate(PLANE)
+    check(wheel[0] > fitted[0] * 1.2 and abs(again[0] - fitted[0]) < 2, f"7 the button does not show the whole plan: {fitted[0]:.0f} -> {wheel[0]:.0f} -> {again[0]:.0f} px")
     problems.extend(f"wide console: {e}" for e in errs)
-    print(f"wide: plan {box[8]:.0f}–{box[0]:.0f} px, capsule from {box[1]:.0f} px down, console errors: {len(errs)}")
+    print(f"wide: plan {box[8]:.0f}–{box[0]:.0f} px ({zoomed[0]:.0f} px wide after double click and drag), capsule from {box[1]:.0f} px down, console errors: {len(errs)}")
     browser.close()
 
 

@@ -567,8 +567,9 @@
     // widget view on a wide screen: a button hides the sidebar, so that the widgets get the whole width
     const nav = solo ? '' : `<button type="button" class="btn-icon sm nav-toggle ${navHidden ? 'on' : ''}" data-act="navToggle" aria-pressed="${navHidden}"
       title="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}" aria-label="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}">${HO.icon('sidebar', 'sm')}</button>`
-    // view "Grundriss": the head of the page is hidden there, its button "Aktualisieren" stands beside the switch
-    const reload = refresh ? `<button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
+    // view "Grundriss": beside the switch stand "Ganzen Grundriss zeigen" (whole plan, centred) and – the head of the
+    // page is hidden there – its button "Aktualisieren"
+    const reload = refresh ? `<button type="button" class="btn-icon round cp-refresh" data-act="fpFit" title="Ganzen Grundriss zeigen" aria-label="Ganzen Grundriss zeigen">${HO.icon('fit')}</button><button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
     return `<div class="view-bar ${solo ? 'solo' : 'with-bar'}" id="viewBar"><div class="row g6 view-switch">${nav}<div class="seg view-seg" role="tablist" aria-label="Ansicht der Startseite">
       ${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}${button('plan', 'map', 'Grundriss')}</div>${reload}</div></div>`
   }
