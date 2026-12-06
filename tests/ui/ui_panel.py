@@ -6,7 +6,8 @@
     2  the plan stored on the server stays as drawn although the view shows it turned
     3  "Automatisch drehen" (Schaltzentrale → Ansicht) puts the plan back as drawn and turns it again
     4  a figure of the capsule opens its list; the sheet can be pulled down by its head and closes
-       (since 0.33.3 also in section 6: the dialog of the wide screen shows the grip and the mouse pulls it away)
+       (since 0.33.3 also in section 6: the dialog of the wide screen shows the grip and the mouse pulls it away);
+       since 0.33.4 the capsule carries the switches of the plan (heat map, effects, weather) and they switch
     5  feedback at once: a tapped control that sends a command (home/away in the dialog "Schaltzentrale") carries the
        mark `tap-busy` until it is through
     6  wide screen: the plan stands as drawn (it fits better that way) in the middle of the stage that fills the
@@ -20,7 +21,7 @@
 
     python tests/ui/ui_panel.py [path-to-comfyos]
 
-Screenshots: tests/shots/panel_phone.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png, panel_wide_sheet.png.
+Screenshots: tests/shots/panel_phone.png, panel_phone_heat.png, panel_phone_bar.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png, panel_wide_sheet.png.
 """
 import sys
 import time
@@ -159,6 +160,26 @@ def phone(p):
     check(page.query_selector(".sheet-bg") is not None, "4 a short pull closes the sheet")
     page.evaluate(PULL, 260)
     page.wait_for_selector(".sheet-bg", state="detached", timeout=3000)
+    # since 0.33.4: the capsule switches what the plan shows – heat map, effects of the devices, weather
+    layers = page.evaluate("() => Array.prototype.map.call(document.querySelectorAll('#cpFacts [data-act=cpLayer]'), b => b.dataset.layer)")
+    check(layers == ["heat", "effects", "fx"], f"4 the capsule does not carry the switches of the plan: {layers}")
+    for name in ("heat", "effects"):
+        was = page.get_attribute(f"#cpFacts [data-layer={name}]", "aria-pressed")
+        page.click(f"#cpFacts [data-layer={name}]")
+        page.wait_for_function("([n, was]) => document.querySelector('#cpFacts [data-layer=' + n + ']').getAttribute('aria-pressed') !== was", arg=[name, was], timeout=3000)
+        if name == "heat":
+            check(page.evaluate("() => !!document.querySelector('#cpStage .fp-heat')") == (was == "false"), "4 the switch of the capsule does not show or hide the heat map")
+            page.screenshot(path=str(SHOTS / "panel_phone_heat.png"))
+        page.click(f"#cpFacts [data-layer={name}]")
+        page.wait_for_function("([n, was]) => document.querySelector('#cpFacts [data-layer=' + n + ']').getAttribute('aria-pressed') === was", arg=[name, was], timeout=3000)
+    # … and a capsule that is wider than the screen fades out on the side that holds more
+    bar = page.evaluate("""async () => { const b = document.querySelector('#cpFacts'), over = b.scrollWidth - b.clientWidth
+      const at = async x => { b.scrollLeft = x; await new Promise(done => setTimeout(done, 120)); return [b.classList.contains('more-l'), b.classList.contains('more-r')] }
+      return { over, start: await at(0), end: await at(over), back: await at(0) } }""")
+    want = {"start": [False, True], "end": [True, False], "back": [False, True]} if bar["over"] > 2 else {"start": [False, False], "end": [False, False], "back": [False, False]}
+    check({k: bar[k] for k in want} == want, f"4 the capsule does not fade out where it holds more: {bar}")
+    page.wait_for_function("() => !document.querySelector('#toasts > *')", timeout=9000)   # the messages of the switches lie over the capsule
+    page.screenshot(path=str(SHOTS / "panel_phone_bar.png"))
     # 5
     page.click("#cpFacts .cp-glyph-home")
     page.wait_for_selector(".sheet .cp-facts .cp-fact")

@@ -7,6 +7,8 @@
     security: ['shield', 'Sicherheit'], scene: ['palette', 'Szenen'], license: ['tag', 'Lizenz'] }
   const SHORT = 10   // so viele Ereignisse stehen sofort da; der Rest klappt auf
   let filter = 'all', expanded = false
+  // what the page showed last (the answers of load) – a later visit draws from it at once – and the visit it belongs to
+  let data = null, gen = 0
 
   // Heading of a day: "Heute", "Gestern" or the weekday with the date.
   function dayLabel(ts) {
@@ -16,10 +18,21 @@
     return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
   }
 
-  // Load and draw events and size of the logs: filter, list by days, per log export and clearing.
-  async function render(page) {
-    const [ev, es, hs, ps, ms] = await Promise.all([HO.api('events?limit=400'), HO.api('logs/events/stats'),
+  // Load events and the size of the logs.
+  async function load() {
+    data = await Promise.all([HO.api('events?limit=400'), HO.api('logs/events/stats'),
       HO.api('logs/heating/stats'), HO.api('logs/power/stats'), HO.api('logs/messages/stats')])
+  }
+  // Load and draw the page.
+  async function render(page) {
+    const my = gen
+    await load()
+    if (my === gen) draw(page)
+  }
+  // Draw events and size of the logs from what was loaded last: filter, list by days, per log export and clearing.
+  // Written only if it differs from what stands there (a visit that finds nothing new changes nothing).
+  function draw(page) {
+    const [ev, es, hs, ps, ms] = data
     const present = [...new Set(ev.map(e => e.type))].filter(t => TYPES[t])
     const all = ev.filter(e => filter === 'all' || e.type === filter), list = expanded ? all : all.slice(0, SHORT)
     let html = '', last = ''
@@ -35,21 +48,28 @@
       <button class="btn sm danger" data-clear="${cat}">${HO.icon('trash', 'sm')}</button></div></div>`
     const logs = `<section class="card"><div class="card-head"><div><h3>Logs</h3><div class="small muted">Automatische Aufbewahrung: 13 Monate (Jahresabdeckung) · JSONL pro Monat · Export je Kategorie</div></div></div>
       <div class="stats" style="margin-top:0">${card('events', 'Ereignisse', es, 'Einträge')}${card('heating', 'Heizverlauf', hs, 'Messpunkte')}${card('power', 'Stromverbrauch', ps, 'Messpunkte')}${card('messages', 'Meldungen', ms, 'Einträge')}</div></section>`
-    page.innerHTML = `<section class="section"><div class="chips scroll" style="margin-bottom:6px"><span class="chip ${filter === 'all' ? 'active' : ''}" data-f="all">Alle</span>
+    HO.setHTML(page, `<section class="section"><div class="chips scroll" style="margin-bottom:6px"><span class="chip ${filter === 'all' ? 'active' : ''}" data-f="all">Alle</span>
         ${present.map(t => `<span class="chip ${filter === t ? 'active' : ''}" data-f="${t}">${HO.icon(TYPES[t][0], 'sm')}${TYPES[t][1]}</span>`).join('')}</div>
         <div class="card" style="padding-top:4px">${html || `<div class="empty">${HO.icon('activity')}<div>Noch keine Ereignisse.</div></div>`}
           ${all.length > SHORT ? `<button class="ev-more" data-more aria-expanded="${expanded}">${HO.icon('chevron', 'sm')}
             ${expanded ? 'Nur die letzten ' + SHORT + ' anzeigen' : 'Alle ' + all.length + ' anzeigen'}</button>` : ''}</div></section>
-      ${logs}`
+      ${logs}`)
   }
 
   HO.pages.events = {
     title: 'Ereignisse',
     // Open the page "Ereignisse" and set up the controls (filter, show more, clear logs).
     async render(page) {
-      page.innerHTML = '<div class="card"><div class="spinner"></div></div>'
+      const my = ++gen
       expanded = false
-      await render(page)
+      if (data) {
+        // page change (since 0.33.4): at once from the last state, then refresh – no spinner, no blank frame
+        draw(page)
+        load().then(() => { if (my === gen) draw(page) }).catch(() => { /* the last state stays; the next visit asks again */ })
+      } else {
+        page.innerHTML = '<div class="card"><div class="spinner"></div></div>'
+        await render(page)
+      }
       page.onclick = async e => {
         const t = e.target.closest('[data-f],[data-clear],[data-more]')
         if (!t) return
@@ -66,6 +86,6 @@
         HO.toast('Gelöscht'); render(page)
       }
     },
-    destroy() { }
+    destroy() { gen++ }
   }
 })(window.HO)

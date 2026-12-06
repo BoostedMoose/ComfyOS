@@ -824,7 +824,7 @@
   // give the floor plan the fresh data.
   function partial() {
     const ov = HO.state.overview, page = document.getElementById('page')
-    if (!page || !ov) return
+    if (!page || !ov || !alive) return     // away (the stream keeps the state current, see destroy): nothing of ours to draw
     liveSheets.forEach(redraw => redraw())     // open dialogs that list devices follow the state (since 0.31)
     if (mode === 'plan') { if (fp) fp.update({ devices: ov.devices, rooms: ov.rooms, plan: ov.floorplan, heatRange: ov.heat_range }); renderPeek(); return }
     if (!ov.status.configured) return
@@ -966,7 +966,7 @@
       const ov = HO.state.overview
       if (!ov || !ov.devices) return
       if (m.type === 'reload') return refreshSoon()
-      if (m.type === 'toast') return HO.toast(m.text, 'ok', 6000)   // Flow-Benachrichtigung
+      if (m.type === 'toast') return alive ? HO.toast(m.text, 'ok', 6000) : undefined   // Flow-Benachrichtigung (away: the page shown says it)
       if (m.type === 'scenes') { ov.scenes = { scenes: m.scenes, active: m.active }; return schedulePartial() }
       if (m.type === 'effects') { ov.effects = m.rooms || {}; return schedulePartial() }
       if (m.type !== 'device') return
@@ -987,7 +987,6 @@
       schedulePartial()
     })
   }
-  function closeStream() { if (stream) { stream(); stream = null } }
   // back in the app (phone from the background): refresh at once, the stream may have been paused
   function onVisible() { if (!document.hidden && !editing) refresh(true) }
 
@@ -1644,15 +1643,37 @@
       <span class="cp-fact-txt"><span class="cp-fact-lbl">${HO.esc(f.label)}</span>
         <span class="cp-fact-val"><b>${HO.esc(f.value)}</b>${f.unit ? `<small>${HO.esc(f.unit)}</small>` : ''}</span></span>`
   }
-  // The capsule at the lower edge of the plan: home/away, the figures that matter right now as symbol and number, "Mehr".
+  // The capsule at the lower edge of the plan: home/away, the figures that matter right now as symbol and number, what
+  // the plan shows (since 0.33.4, wish of the operator: heat map, effects of the devices, weather – one tap instead of
+  // the way through "Schaltzentrale" → "Ansicht") and "Mehr".
   function barHTML(ov) {
     const away = (ov.home || {}).state === 'AWAY'
+    const layer = (id, icon, name, on, hint) => `<button type="button" class="cp-glyph cp-glyph-layer ${on ? 'on' : ''}" data-act="cpLayer" data-layer="${id}"
+      aria-pressed="${!!on}" aria-label="${name}" title="${name} ${on ? 'ausblenden' : 'einblenden'} – ${hint}">${HO.icon(icon, 'sm')}</button>`
+    const layers = !HO.floorplan.hasWalls(ov.floorplan) ? '' : `<i class="cp-sep" aria-hidden="true"></i>
+      ${layer('heat', 'thermostat', 'Heatmap', fp ? fp.heat : heat, 'die Temperaturen der Räume als Wärmebild')}
+      ${HO.weatherFx ? layer('effects', 'sparkle', 'Effekte', HO.floorplan.effectsOn(), 'Licht der Lampen in ihrer Farbe, Schallwellen der Lautsprecher') : ''}
+      ${HO.weatherFx ? layer('fx', 'cloud', 'Wetter', fxOn(ov), 'Regen, Schnee, Wind, Sonne und das Licht durch die Fenster') : ''}
+      <i class="cp-sep" aria-hidden="true"></i>`
     const glyph = f => `<button type="button" class="cp-glyph ${f.tone}" data-act="cpFact" data-fact="${f.id}" title="${HO.esc(f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''))}"
       aria-label="${HO.esc(f.label + ': ' + f.value)}">${HO.icon(f.icon, 'sm')}<b>${HO.esc(f.value)}</b></button>`
     return `<button type="button" class="cp-glyph cp-glyph-home ${away ? 'away' : ''}" data-act="cpHub" title="${away ? 'Abwesend' : 'Zuhause'} – Schaltzentrale öffnen"
         aria-label="${away ? 'Abwesend' : 'Zuhause'}">${HO.icon(away ? 'away' : 'home', 'sm')}</button>
-      ${panelFacts(ov).filter(f => f.bar).map(glyph).join('')}
+      ${panelFacts(ov).filter(f => f.bar).map(glyph).join('')}${layers}
       <button type="button" class="cp-glyph cp-glyph-more" data-act="cpHub" title="Schaltzentrale: alle Kennzahlen, Ansicht, Vollbild" aria-label="Schaltzentrale">${HO.icon('more', 'sm')}</button>`
+  }
+  // The capsule may be wider than the screen and then scrolls sideways: the side that holds more fades out (classes
+  // more-l / more-r, app.css) – so it shows that there is more instead of ending in a cut symbol. Bound once per capsule.
+  function fadeBar(bar) {
+    if (!bar) return
+    // Set the two classes from where the capsule is scrolled to right now.
+    const mark = () => {
+      const rest = bar.scrollWidth - bar.clientWidth
+      bar.classList.toggle('more-l', rest > 2 && bar.scrollLeft > 2)
+      bar.classList.toggle('more-r', rest > 2 && bar.scrollLeft < rest - 2)
+    }
+    if (!bar.__fade) { bar.__fade = true; bar.addEventListener('scroll', mark, { passive: true }) }
+    mark()
   }
   // The floors, bottom right on the stage – nothing if the home has one floor only.
   const panelToolsHTML = ov => floorSwitchHTML(ov, 'pv-btn')
@@ -1681,6 +1702,7 @@
           <div class="cp-bar" id="cpFacts">${barHTML(ov)}</div>
         </div>
       </div>`
+    fadeBar(page.querySelector('#cpFacts'))
     if (!hasPlan) return
     fp = HO.floorplan.mount(page.querySelector('#cpStage'), {
       camera: true, fitContent: true, pad: PANEL_PAD, autoTurn, onTurn: turn => { planTurn = turn; syncTurn() },
@@ -1696,7 +1718,7 @@
   function drawPanel(page, ov) {
     if (fp) fp.update({ devices: ov.devices, rooms: ov.rooms, plan: ov.floorplan, heatRange: ov.heat_range })
     drawStatus()
-    HO.setHTML(page.querySelector('#cpFacts'), barHTML(ov))
+    if (HO.setHTML(page.querySelector('#cpFacts'), barHTML(ov))) fadeBar(page.querySelector('#cpFacts'))
     renderPeek()
     setTitle()
     if (HO.lights.onData) HO.lights.onData()
@@ -1907,6 +1929,16 @@
         if (t.dataset.home) return setHome(t.dataset.home)
         if (t.dataset.act === 'cpFact') return factSheet(t.dataset.fact)
         if (t.dataset.act === 'cpHub') return hubSheet(page)
+        if (t.dataset.act === 'cpLayer') {
+          // a switch of the capsule: what the plan shows (the same switches as in the dialog "Ansicht")
+          if (!fp) return
+          if (t.dataset.layer === 'heat') { heat = !heat; fp.setHeat(heat); HO.toast(heat ? 'Heatmap an' : 'Heatmap aus') }
+          else if (t.dataset.layer === 'effects') toggleEffects(t, 'on')
+          else toggleFx(t, 'on')
+          HO.setHTML(page.querySelector('#cpFacts'), barHTML(HO.state.overview))
+          fadeBar(page.querySelector('#cpFacts'))
+          return
+        }
         if (t.dataset.act === 'cpRefresh') { const b = document.querySelector('.topbar [data-act=refresh]'); return b && b.click() }
         if (t.dataset.act === 'cpEdit') return editFromPanel(page)
         if (t.dataset.act === 'pvPeekClose') return showPeek(null)
@@ -1955,7 +1987,10 @@
     },
     // Leave the home page: end reloading and live stream, tear down floor plan and tile grid.
     destroy() {
-      alive = false; heat = null; gen++; clearInterval(timer); closeStream(); document.removeEventListener('visibilitychange', onVisible)
+      // the live stream stays subscribed (since 0.33.4): device values keep arriving in HO.state.overview while another
+      // page is shown, so coming back draws the current state at once – before, it drew the state of the moment the
+      // page was left and corrected it a moment later (report of the operator: "shows an old state")
+      alive = false; heat = null; gen++; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible)
       clearInterval(clockTimer)
       peek = null
       HO.lights.onScenes = null
@@ -2124,7 +2159,7 @@
     },
     // Leave the full screen: unregister reloading, live stream and keys, tear down the floor plan.
     destroy() {
-      alive = false; gen++; clearInterval(timer); closeStream(); HO.lights.onScenes = null
+      alive = false; gen++; clearInterval(timer); HO.lights.onScenes = null     // the stream stays, as on the home page
       document.removeEventListener('visibilitychange', onVisible); document.removeEventListener('keydown', planKey)
       if (fp) fp.destroy()
       fp = null; peek = null; heat = null; mode = 'home'

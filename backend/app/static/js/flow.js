@@ -501,6 +501,7 @@
 
   /* ---------- Liste */
   let gen = 0
+  let lastList = null     // the list of flows as loaded last: a later visit of the page draws from it at once
   const L = { fired: {}, refreshT: null }
   // Open a flow in the editor (the id survives a reload of the page).
   function openEditor(id) {
@@ -737,7 +738,8 @@
     const my = gen
     const [, list] = await Promise.all([specs(), loadLists()])
     if (my !== gen) return
-    page.innerHTML = listHTML(list)
+    lastList = list
+    HO.setHTML(page, listHTML(list))     // written only if it differs (a refresh that finds nothing new changes nothing)
   }
   // Menu of a flow: edit, group, move, rename, test, copy, delete.
   function flowMenu(page, f) {
@@ -783,8 +785,14 @@
     // set up the controls.
     async render(page) {
       gen++
-      page.innerHTML = '<div class="spinner" style="margin-top:20vh"></div>'
-      await renderList(page)
+      if (lastList && SPECS) {
+        // page change (since 0.33.4): at once from the last state, then refresh – no spinner, no blank frame
+        HO.setHTML(page, listHTML(lastList))
+        renderList(page).catch(() => { /* the last state stays; the next visit asks again */ })
+      } else {
+        page.innerHTML = '<div class="spinner" style="margin-top:20vh"></div>'
+        await renderList(page)
+      }
       // live: triggered flows light up briefly; wait times and the last state follow
       const my = gen
       openStream(m => {

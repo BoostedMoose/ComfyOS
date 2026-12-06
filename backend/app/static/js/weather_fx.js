@@ -13,7 +13,7 @@
      in the puddles and in the ice – no longer in the sky above the plan (since 0.30).
    Day and night blend smoothly into each other (sun elevation from getSun); at night everything is dampened.
 
-   HO.weatherFx.mount(container, {after, overscan, getMask, getSun, getShift, getIndoor})
+   HO.weatherFx.mount(container, {after, overscan, instant, getMask, getSun, getShift, getIndoor})
        -> {update(fx, {level}), redraw(), gesture(on), follow(), destroy(), animating}
      getMask()  = {box: {x, y, w, h}, polys: [[[x, y], …]], walls: [[[x, y], …]], wall: px,
                    view: {x, y, s} (plan unit -> pixel), shape: id of the building,
@@ -27,6 +27,7 @@
                   decks = balconies and terraces of the floor shown, covered = what other floors build over. Both are
                   outside for the weather – rain, snow, light and wind pass over them, they are not punched out. Only
                   the puddles keep off them: a puddle lies on the ground, never on a balcony above it or under a roof.
+     instant    = true: the image is there with the first update instead of fading in (since 0.33.4)
      getSun()   = {el: degrees, dir: [x, y] direction to the sun in the plan, north: degrees,
                    moon: {el, dir, phase 0…1} or null}
      getShift() = {k, x, y} or null: how the painted plan is moved and scaled right now during a gesture
@@ -858,7 +859,10 @@
     const canvas = document.createElement('canvas')
     canvas.className = 'fp-fx'
     canvas.setAttribute('aria-hidden', 'true')
-    canvas.style.opacity = '0'   // fades in softly after the first frame
+    // fades in softly after the first frame – unless the caller wants it there at once (opts.instant, since 0.33.4:
+    // a page change shows the plan with its light and weather in the first frame instead of fading them in after it)
+    const instant = !!opts.instant
+    canvas.style.opacity = instant ? '' : '0'
     if (opts.after && opts.after.parentNode === container) container.insertBefore(canvas, opts.after.nextSibling)
     else container.appendChild(canvas)
     const mainCtx = canvas.getContext('2d')
@@ -2963,6 +2967,7 @@
         if (resize()) seed()
         // out of sight or in a hidden tab nothing is painted: coming back kicks anyway (visibilitychange, observer)
         if (document.hidden || !visible) { calmSig = ''; return }
+        if (instant && !shown) paintNow(true)   // the first image in this very moment, not one frame later
         if (running() || animated()) { kick(); return }
         // calm single image: repaint only what changed (see sigOf)
         const sig = sigOf()

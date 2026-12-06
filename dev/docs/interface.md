@@ -4,6 +4,36 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.33.4 – a page change draws at once from the last state
+
+- **Report:** pages do not show right away when switching, an old state shows first, loading flickers (iPhone most of
+  all). **Measured** (scratch probe: WebKit at iPhone size, demo world, every API call delayed, what `#page` shows frame
+  by frame after a tap on a tab): Flow, Ereignisse and System cleared the page to a spinner on *every* visit and wrote
+  the content when their requests were through (System in five steps: page, then four tiles that load later); the
+  home page drew from `HO.state.overview` as it was when the page was left, and its effect canvas faded in 0.6 s
+  after the plan. Szenen and Heizplan already drew from their last state.
+- **Rule for every page: on a revisit draw at once from what was loaded last, then ask again and write only what
+  differs; the spinner is for the first visit only.** `events.js` (`data`, `load`/`draw`), `flow.js` (`lastList`),
+  `settings.js` tab "Einstellungen" (`sysData`, `loadSys`/`drawSys`; drawn anew only if an answer differs and nobody
+  is typing; the tiles that load later keep their last content in `sysLate`, taken in `destroy`). The page is written
+  with `HO.setHTML`, so an unchanged answer changes nothing. A visit counter (`gen`) keeps a late answer off the next
+  page. The tab "Plugins" still loads anew (its tiles are mounted by the plugins).
+- **Home state stays live:** `overview.js` no longer ends its `HO.live` subscription in `destroy` – device values keep
+  arriving in `HO.state.overview` on every page; `partial()` and the flow toast do nothing while the page is away
+  (`alive`). The one stream of the app therefore stays open while the app is.
+- **Effects at once:** `HO.weatherFx.mount(…, {instant})` skips the fade and draws with the first `update`;
+  `floorplan.js syncFx` asks for it when the plan was mounted by a page change less than 1.5 s ago (`born`,
+  `HO.prevTab`). The first start of the app and switching effects on still fade.
+- No test measures this; `ui_flow`, `ui_system`, `ui_home` cover that the pages still work.
+- **Layer switches in the capsule** (wish of the operator; `overview.js barHTML`, `data-act="cpLayer"`,
+  `.cp-glyph-layer`): heat map, effects of the devices and weather switch with one tap in the view "Home" – the same
+  functions as the dialog "Ansicht" (`fp.setHeat`, `toggleEffects`, `toggleFx`), which stays for auto turn and device
+  names. Below 480 px the glyphs of the capsule stand tighter; if it is still too wide it scrolls sideways and the
+  side that holds more fades out (`fadeBar`, classes `more-l`/`more-r`). **Shape rule (wish of the operator): a group
+  of controls is a rounded rectangle with the numbers of `.seg` (radius 14, padding 4, parts radius 10) – the capsule
+  and its home button too; only a single floating button is round.**
+  `ui/ui_panel` section 4.
+
 ## Since 0.33.3 – every popup has the grip and can be pulled away
 
 - **`HO.pullToClose(root, {panel, grip, close, dim})`** (`core.js`; up to 0.33.2 a private `pullToClose(bg)` for bottom

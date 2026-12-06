@@ -1759,11 +1759,12 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
 .cp-plan, .cp-plan .fp-wrap.cam { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .cp-plan .fp-wrap.view.cam { background-image: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px); }
 /* corner brackets of the stage */
-.cp-corner { position: absolute; z-index: 2; width: 18px; height: 18px; border: 0 solid var(--accent-line); pointer-events: none; opacity: .9; }
-.cp-corner.tl { top: 5px; left: 5px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 6px; }
-.cp-corner.tr { top: 5px; right: 5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
-.cp-corner.bl { bottom: 5px; left: 5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
-.cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
+/* the brackets bend with the radius of the grouped bubbles (.seg, .cp-bar: 14 px – since 0.33.4) */
+.cp-corner { position: absolute; z-index: 2; width: 20px; height: 20px; border: 0 solid var(--accent-line); pointer-events: none; opacity: .9; }
+.cp-corner.tl { top: 5px; left: 5px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 14px; }
+.cp-corner.tr { top: 5px; right: 5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 14px; }
+.cp-corner.bl { bottom: 5px; left: 5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 14px; }
+.cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 14px; }
 /* phone: the greeting stands at the height of the view switch (same 38 px line, kept clear of it), the line below
    it – date, clock, weather, warnings – has the whole width */
 .cp-top { z-index: 5; top: calc(14px + var(--safe-t)); left: var(--cp-inset); right: var(--cp-inset); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; }
@@ -1790,19 +1791,40 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .cp-peek { left: var(--cp-inset); right: var(--cp-inset); bottom: 78px; }
 @media (max-width: 699px) { .cp .pv-chip .muted { display: none; } }
 /* the capsule: home/away, the figures that matter right now, "Mehr" */
+/* a group of controls is a rounded rectangle like the view switch at the top (.seg: radius 14, padding 4, parts with
+   radius 10); only a single floating button is round (since 0.33.4, wish of the operator) */
 .cp-bar { position: absolute; z-index: 4; left: 50%; bottom: 14px; display: grid; grid-auto-flow: column; grid-auto-columns: max-content; align-items: center;
-  gap: 2px; max-width: calc(100% - 24px); padding: 5px; overflow-x: auto; scrollbar-width: none; border-radius: 999px; border: 1px solid var(--line-2);
+  gap: 2px; max-width: calc(100% - 24px); padding: 4px; overflow-x: auto; scrollbar-width: none; border-radius: 14px; border: 1px solid var(--line-2);
   background: linear-gradient(180deg, rgba(30, 30, 35, .86), rgba(19, 19, 22, .86)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 6px 22px rgba(0, 0, 0, .45), inset 0 1px 0 var(--accent-line); -webkit-transform: translateX(-50%); transform: translateX(-50%); }
 .cp-bar::-webkit-scrollbar { display: none; }
-.cp-glyph { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 7px; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 999px;
+.cp-glyph { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 7px; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 10px;
   background: none; color: var(--text-2); font: inherit; cursor: pointer; justify-content: center; }
 .cp-glyph b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
 .cp-glyph.lit { color: var(--accent-text); }
 .cp-glyph.warn, .cp-glyph.warn b { color: var(--warn); }
-.cp-glyph-home { padding: 0; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.cp-glyph-home { width: 44px; padding: 0; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .cp-glyph-home.away { background: var(--card-3); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-2); }
 .cp-glyph-more { padding: 0; color: var(--muted); }
+/* what the plan shows (heat map, effects, weather – since 0.33.4): symbols only, lit while switched on */
+.cp-glyph-layer { min-width: 38px; padding: 0; color: var(--muted); }
+.cp-glyph-layer.on { color: var(--accent-text); }
+.cp-sep { width: 1px; height: 22px; margin: 0 3px; background: var(--line-2); }
+/* narrow screens: the glyphs stand closer together and the ends of the capsule get more air. If it is still too wide
+   it scrolls sideways, and the side that holds more fades out (classes more-l / more-r, overview.js fadeBar) */
+@media (max-width: 480px) {
+  .cp-bar { gap: 0; padding: 4px 8px 4px 4px; }   /* left as above and below: the home button sits concentric in the corner of the capsule */
+  .cp-glyph { gap: 4px; padding: 0 5px; min-width: 36px; }
+  .cp-glyph b { font-size: 14px; }
+  .cp-glyph-home { min-width: 44px; padding: 0; margin-right: 3px; }
+  .cp-glyph-more { min-width: 28px; padding: 0; }
+  .cp-glyph-layer { min-width: 29px; padding: 0; }
+  .cp-sep { margin: 0 2px; }
+}
+.cp-bar.more-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, black 34px); mask-image: linear-gradient(90deg, transparent 0, black 34px); }
+.cp-bar.more-r { -webkit-mask-image: linear-gradient(270deg, transparent 0, black 34px); mask-image: linear-gradient(270deg, transparent 0, black 34px); }
+.cp-bar.more-l.more-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, black 34px, black calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, black 34px, black calc(100% - 34px), transparent 100%); }
 @media (hover: hover) { .cp-glyph:hover { background: var(--card-3); } .cp-glyph-home:hover { background: var(--accent-soft); } }
 .cp-glyph:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 /* dialog "Schaltzentrale": every key figure with a ring gauge around its symbol (20 ticks, the arc shows the share –

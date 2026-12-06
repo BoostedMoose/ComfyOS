@@ -2,6 +2,23 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.33.4 – 2026-12-07
+
+### Neu
+
+- **Heatmap, Effekte und Wetter direkt in der Ansicht „Home“ umschalten.** Die Blase unten im Grundriss trägt drei neue Symbole: Heatmap, Effekte (Licht der Lampen, Schallwellen) und Wetter. Ein Tipp schaltet um, das Symbol leuchtet, solange die Ebene an ist. Bisher ging das nur über „Schaltzentrale“ → „Ansicht“; dort stehen die Schalter weiterhin, zusammen mit „Automatisch drehen“ und den Gerätenamen.
+- **Blase im Stil der Umschaltung.** Die Blase unten im Grundriss ist jetzt ein Rechteck mit runden Ecken wie die Umschaltung Home/Details/Widgets oben – Gruppen sind eckig mit Radius, einzelne schwebende Knöpfe rund. Am Handy stehen ihre Symbole enger, die Ränder haben mehr Luft; ist sie doch einmal zu breit, lässt sie sich schieben und blendet an der Seite weich aus.
+
+### Verbessert
+
+- **Seiten stehen beim Wechseln sofort da.** Flow, Ereignisse und System zeigten bei jedem Besuch erst einen Ladekreis und bauten sich dann auf – System in mehreren Schritten. Jetzt erscheint jede Seite, die du schon einmal geöffnet hast, sofort mit ihrem letzten Stand; dahinter wird neu nachgefragt, und geschrieben wird nur noch, wenn sich wirklich etwas geändert hat. Den Ladekreis siehst du nur noch beim ersten Öffnen einer Seite.
+- **Startseite zeigt beim Zurückkommen den aktuellen Stand.** Bisher zeichnete sie den Stand von dem Moment, in dem du sie verlassen hast, und korrigierte ihn kurz danach. Jetzt laufen die Gerätewerte auch auf den anderen Seiten weiter mit.
+- **Grundriss ohne Nachblenden.** Nach einem Seitenwechsel sind Lampenlicht und Wetter im ersten Bild da, statt eine gute halbe Sekunde nach dem Grundriss einzublenden. Beim Start der App und beim Einschalten der Effekte blenden sie weiter weich ein.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+
 ## 0.33.3 – 2026-12-06
 
 ### Verbessert

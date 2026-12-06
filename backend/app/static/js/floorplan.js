@@ -548,6 +548,7 @@
       // home page keeps st.zoom (multiple of the overall view) and st.zc (centre) instead. `look()` and `aim()`
       // further down read and set both uniformly – gestures and buttons only know this form.
       const cam = opts.camera ? { cx: 0, cy: 0, s: 0, fit: 0, cw: 0, ch: 0 } : null
+      const born = performance.now()     // when this plan was mounted (ms): effects that start with it do not fade in (syncFx)
       st.floorId = st.plan.floor.id
       // Floor plan as a widget (since 0.24): `embed` = the camera view inside a tile (labels sit at its edge, not below a
       // top bar), `still` = the section stays as it is – no panning, no zooming, the page scrolls over it; taps still count.
@@ -2171,7 +2172,9 @@
         if (!fx) { if (st.fxView) { st.fxView.destroy(); st.fxView = null } return }
         if (!st.fxView) {
           st.fxOver = fxOverscan()
-          st.fxView = HO.weatherFx.mount(wrap, { after: svg, overscan: st.fxOver, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
+          // a plan that has just been opened by a page change shows its effects at once; switched on later (button,
+          // weather arriving, the first start of the app) they fade in
+          st.fxView = HO.weatherFx.mount(wrap, { after: svg, overscan: st.fxOver, instant: !!HO.prevTab && performance.now() - born < 1500, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
         }
         st.fxView.update(fx, { level: st.plan.fx_level })
       }

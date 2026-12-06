@@ -230,9 +230,21 @@
   async function render(page) {
     if (sysTab() === 'plugins') return renderPlugins(page)
     if (HO.demo && HO.demo.active) return renderDemo(page)
-    const [s, net, up, sync, home, rs, srv, tls, lic] = await Promise.all([HO.api('settings'), HO.api('network'), HO.api('update'),
-      HO.api('sync/status'), HO.api('home'), HO.api('routines'), HO.api('serversetup').catch(() => ({ supported: false })),
-      HO.api('https').catch(() => null), HO.api('license').catch(() => null)])
+    sysData = await loadSys()
+    drawSys(page, sysData)
+  }
+  /* What the tab "Einstellungen" was drawn from last (the answers of loadSys) and the content of the tiles that load
+     after it (SYS_LATE, kept when the page is left). A later visit draws from both at once and asks anew behind it
+     (since 0.33.4) – before, every visit showed a spinner and then built the page in five steps. */
+  let sysData = null, sysGen = 0
+  const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'backupList']
+  // Ask for everything the tab "Einstellungen" shows at once.
+  const loadSys = () => Promise.all([HO.api('settings'), HO.api('network'), HO.api('update'),
+    HO.api('sync/status'), HO.api('home'), HO.api('routines'), HO.api('serversetup').catch(() => ({ supported: false })),
+    HO.api('https').catch(() => null), HO.api('license').catch(() => null)])
+  // Draw the tab "Einstellungen" from the answers of loadSys and start what loads after it.
+  function drawSys(page, data) {
+    const [s, net, up, sync, home, rs, srv, tls, lic] = data
     const routineOpts = sel => `<option value="">–</option>` + rs.routines.map(r => `<option value="${HO.esc(r.key)}" ${r.key === sel ? 'selected' : ''}>${HO.esc(r.name)}</option>`).join('')
     page.innerHTML = headHTML('system') + `
       <div id="sysGrid">
@@ -330,6 +342,8 @@
       </section>
       ${demoCardHTML()}</div>
       <div class="row diag-link" style="justify-content:center;margin-top:18px"><a class="btn sm ghost" href="#diag" style="text-decoration:none">${HO.icon('gauge', 'sm')} Diagnose dieses Geräts</a></div>`
+    // the tiles that load later show what they showed last until their fresh content arrives
+    for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
     mountGrid(page, s, 'system')
     if (srv.job_running) pollSrv(page)
     loadSysInfo(page)
@@ -590,13 +604,32 @@
   }
 
   let grid = null     // Kachel-Raster des offenen Reiters (HO.tileGrid)
+  // Remember what the tiles that load later show right now (see sysLate) – only on the tab "Einstellungen".
+  function keepLate(page) {
+    if (!page || !page.querySelector('#sysInfo')) return
+    for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && el.innerHTML) sysLate[id] = el.innerHTML }
+  }
 
   HO.pages.settings = {
     title: 'System',
     // Open the System page: draw and set up all controls (forms, buttons, uploads, tab change).
     async render(page) {
-      page.innerHTML = '<div class="card"><div class="spinner"></div></div>'
-      await render(page)
+      const my = ++sysGen
+      if (sysData && sysTab() !== 'plugins' && !(HO.demo && HO.demo.active)) {
+        // page change (since 0.33.4): at once from the last state, then refresh – drawn anew only if an answer differs
+        // and nobody is typing on the page
+        const was = JSON.stringify(sysData)
+        drawSys(page, sysData)
+        loadSys().then(now => {
+          if (my !== sysGen || !page.isConnected) return
+          sysData = now
+          const at = document.activeElement, typing = at && page.contains(at) && at.matches('input, select, textarea')
+          if (JSON.stringify(now) !== was && !typing) { keepLate(page); drawSys(page, now) }
+        }).catch(() => { /* the last state stays; the next visit asks again */ })
+      } else {
+        page.innerHTML = '<div class="card"><div class="spinner"></div></div>'
+        await render(page)
+      }
       watchDevices(page)
       pollSysInfo(page)
       const rerender = () => render(page)
@@ -782,6 +815,8 @@
     },
     // Leave the page: tear down timers, live subscription and tile grid.
     destroy() {
+      sysGen++
+      keepLate(document.getElementById('page'))
       clearTimeout(srvTimer); clearTimeout(liveTimer); clearInterval(sysTimer); if (liveOff) { liveOff(); liveOff = null }
       if (grid) grid.destroy()
       grid = null; HO.plugins.onChange = null
