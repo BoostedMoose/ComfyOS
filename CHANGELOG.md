@@ -2,6 +2,26 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.32.2 – 2026-12-06
+
+### Behoben
+
+- **Menüleiste bleibt am iPhone am unteren Rand.** Auf langen Seiten (Einstellungen, Ereignisse …) rutschte die Leiste beim Herunterscrollen nach oben, sobald Safari seine eigene Leiste einklappte – darunter war Seiteninhalt zu sehen. Die Menüleiste richtet sich jetzt nach der tatsächlich sichtbaren Fläche und bleibt an deren unterem Rand.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+
+## 0.32.1 – 2026-12-06
+
+### Behoben
+
+- **Menüleiste wandert auf der Systemseite nicht mehr mit.** Auf dem Tab „Plugins“ konnte eine aufgeklappte Geräteliste mit langen Namen oder Werten breiter werden als der Bildschirm des Handys. Auf dem iPhone verschob sich dadurch beim Scrollen die Leiste am unteren Rand mit dem Inhalt. Die Listen bleiben jetzt immer so breit wie ihre Kachel; lange Werte werden umbrochen oder gekürzt.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+
 ## 0.32.0 – 2026-12-06
 
 ### Neu

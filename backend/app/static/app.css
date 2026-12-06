@@ -105,7 +105,8 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 @media (max-width: 1320px) { .preview-bar { margin-left: 16px; margin-right: 16px; } }
 .bottomnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   height: calc(var(--nav-h) + var(--safe-b)); padding-bottom: var(--safe-b); background: rgba(17, 20, 26, .94);
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line);
+  transform: translateY(var(--nav-shift, 0px)); }   /* --nav-shift: app.js placeNav – down to the edge of the visible area */
 .bottomnav button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
 .bottomnav button.active { color: var(--text); }
@@ -503,8 +504,8 @@ button.stat[disabled] { cursor: default; }
 @keyframes sw-spin { to { transform: rotate(360deg); } }
 @keyframes sw-spin-on { from { transform: translateX(20px); } to { transform: translateX(20px) rotate(360deg); } }
 /* Device administration (System): collapsible groups and rows */
-.mgroups { display: grid; gap: 8px; margin-top: 14px; }
-.mgroup { border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
+.mgroups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }   /* never wider than the card: a long name or value would push the page over the edge of a phone (0.32.1) */
+.mgroup { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
 .mgroup > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px;
   cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 .mgroup > summary::-webkit-details-marker, .mrow > summary::-webkit-details-marker { display: none; }

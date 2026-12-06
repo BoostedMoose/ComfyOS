@@ -13,6 +13,9 @@
 
     7  as in map apps: click twice and drag down with the button held zooms in around that place; click twice without
        dragging shows the whole plan again
+    8  (since 0.32.2, any page) the bottom navigation stands on the lower edge of the visible area: if that grows
+       below the layout viewport (Safari folds its bar away and leaves fixed elements behind) the bar moves down by
+       the difference; an open keyboard (visible area much smaller) does not lift it
 
     python tests/ui/ui_panel.py [path-to-comfyos]
 
@@ -209,9 +212,38 @@ def wide(p):
     browser.close()
 
 
+# a visual viewport the test can set: `extra` pixels taller (or shorter) than the layout viewport
+FAKE_VIEWPORT = """() => { const fake = new EventTarget(); fake.scale = 1; fake.offsetTop = 0; fake.extra = 0
+  Object.defineProperty(fake, 'height', { get: () => window.innerHeight + fake.extra })
+  Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true }); window.__vv = fake }"""
+NAV_AT = """async extra => { window.__vv.extra = extra; window.__vv.dispatchEvent(new Event('resize'))
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  return Math.round(document.querySelector('.bottomnav').getBoundingClientRect().bottom - window.innerHeight) }"""
+
+
+def navigation(p):
+    """Section 8: the bottom navigation follows the lower edge of the visible area."""
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 390, "height": 760}, device_scale_factor=2, has_touch=True, is_mobile=True)
+    ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
+    ctx.add_init_script(f"({FAKE_VIEWPORT})()")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/#events")
+    page.wait_for_selector(".bottomnav button")
+    page.wait_for_timeout(500)
+    at = [page.evaluate(NAV_AT, extra) for extra in (0, 50, -300, 50, 0)]
+    check(at == [0, 50, 0, 50, 0], f"8 the navigation does not follow the visible area (same, 50 px taller, keyboard, taller, same): {at}")
+    problems.extend(f"navigation console: {e}" for e in errs)
+    print(f"navigation: offsets {at}")
+    browser.close()
+
+
 with sync_playwright() as p:
     phone(p)
     wide(p)
+    navigation(p)
 
 server.should_exit = True
 time.sleep(0.2)

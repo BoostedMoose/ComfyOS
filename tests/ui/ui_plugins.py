@@ -234,6 +234,17 @@ def run(p, engine, name, **ctx_args):
       return [...document.querySelectorAll('#plugin-mqtt, #plugin-network')].filter(c => c.getBoundingClientRect().right > w + 1).length
         + (document.documentElement.scrollWidth > w + 1 ? 1 : 0) }""")
     check(not wide, "plugin tiles stick out over the screen")
+    # … and no opened device list either, on the narrowest phone (0.32.1: a page wider than the screen lets the fixed
+    # navigation wander while scrolling on iOS). html hides the overflow, so it is measured without that.
+    if name != "desktop":
+        size = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": size["height"]})
+        page.evaluate("() => { for (const d of document.querySelectorAll('details')) d.open = true }")
+        over = page.evaluate("""() => { const root = document.documentElement; root.style.overflowX = 'visible'
+          const over = root.scrollWidth - root.clientWidth; root.style.overflowX = ''; return over }""")
+        check(over <= 0, f"the tab Plugins is {over} px wider than a narrow phone with its lists opened")
+        page.evaluate("() => { for (const d of document.querySelectorAll('details')) d.open = false }")
+        page.set_viewport_size(size)
 
     # ---------- Home page: devices of both plugins with state, live change, switching
     from_device("z/wm", {"state": "ON", "power": 812.4})

@@ -215,6 +215,34 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && shown) HO.refreshConn()
   })
+  /* Keep the bottom navigation on the lower edge of what is visible (since 0.32.2). It is `position: fixed; bottom: 0`
+     – that is the lower edge of the layout viewport. When Safari on the iPhone folds its own bar away while scrolling,
+     the visible area (visualViewport) grows, but some versions leave fixed elements where they were: the navigation
+     then stands too high, with page content below it (report of the operator: it "wanders up" on every long page).
+     Measured here: where the bar stands and where the visible area ends; the difference goes into --nav-shift
+     (app.css moves the bar by it). Only downwards and only by a little – an open keyboard makes the visible area
+     much smaller and must not lift the bar. Browsers that place the bar correctly always measure 0. */
+  const NAV_SHIFT_MAX = 140
+  let navShift = 0, navFrame = 0
+  // Measure the gap between the navigation and the lower edge of the visible area and move the bar by it.
+  function placeNav() {
+    navFrame = 0
+    const vv = window.visualViewport, nav = document.querySelector('.bottomnav')
+    if (!vv || !nav || !nav.offsetHeight) return
+    // getBoundingClientRect counts in the layout viewport and contains the shift set so far
+    const gap = vv.offsetTop + vv.height - (nav.getBoundingClientRect().bottom - navShift)
+    const next = gap > 0.5 && gap <= NAV_SHIFT_MAX && Math.abs(vv.scale - 1) < 0.01 ? Math.round(gap) : 0
+    if (next === navShift) return
+    navShift = next
+    document.documentElement.style.setProperty('--nav-shift', next + 'px')
+  }
+  const queueNav = () => { if (!navFrame) navFrame = requestAnimationFrame(placeNav) }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', queueNav)
+    window.visualViewport.addEventListener('scroll', queueNav)
+    window.addEventListener('scroll', queueNav, { passive: true })
+    window.addEventListener('resize', queueNav)
+  }
   HO.boot()
   // Field with a stored password (dots): select everything on entering, so that the input replaces the dots
   document.addEventListener('focusin', e => {

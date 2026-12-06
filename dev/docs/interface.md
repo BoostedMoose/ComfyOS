@@ -4,6 +4,17 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.32.2 – the bottom navigation follows the visible area
+
+- **`placeNav` (`app.js`), `--nav-shift` (`.bottomnav` in `app.css`):** the bar is `position: fixed; bottom: 0`, the
+  lower edge of the layout viewport. Report of the operator (iPhone): on every long page the bar wanders up while
+  scrolling down. Not reproducible in Playwright's WebKit; assumed cause: Safari leaves fixed elements behind when
+  its own bar folds away and the visible area (`visualViewport`) grows. On `resize`/`scroll` of the visual viewport
+  and of the window the gap between the bar and the lower edge of the visible area is measured (once per frame) and
+  written to `--nav-shift`; the bar is moved down by it. Only 0–140 px and only at scale 1: an open keyboard shrinks
+  the visible area and must not lift the bar. A browser that places the bar correctly measures 0 – nothing changes.
+  Check: `ui_panel` section 8 with a visual viewport of its own. Confirmation on the device is open (`Roadmap.md`).
+
 ## Since 0.32 – the plan is "Home", the classic view is "Details"
 
 - **Order and names of the views** (`overview.js`, `HOME_VIEWS = plan | classic | widgets`; wish of the operator): the
