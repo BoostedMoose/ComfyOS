@@ -307,3 +307,36 @@ weather therefore still steps back (the beat of the screen is late, `moveFps`). 
 screen, Safari on a real device (the UI tests in WebKit are green), a home with a speaker playing.
 
 Guard: `ui/ui_home` reports a punching stroke or a radial gradient on the large images.
+
+## 0.33.2 – Firefox: clips, long strokes, pixels, images per view
+
+Report of the operator: in Firefox on the desktop the sound waves and the animations still stutter, in the full
+screen and in the view "Home". Measured with the installed Firefox (WebDriver BiDi, empty profile) against the demo
+home of a local test server (evening: nine lamps on, a speaker playing), window 2560 × 1295 at 150 %, tier
+"Automatisch". Frame gaps from `requestAnimationFrame`, frames of the effects from `stats.frames`, single calls by
+wrapping `CanvasRenderingContext2D.prototype` (skipping one kind at a time, timing each call with its line).
+
+| rain at night, view "Home" | 0.33.1 | 0.33.2 |
+|---|---|---|
+| frames of the screen per second | 46–55, uneven (16/33 ms) | 60 |
+| frames of the effects per second | 28–47 | 60 |
+| frame of the effects in the script | 1.1 ms | 1.0 ms |
+| canvas of the effects | 11.6–20.6 megapixels | 7 |
+| storm at night, frame in the script | 16–25 ms, stepped back to step 2–3 | 1.0–1.5 ms, step 0 |
+
+The script was never the cost – what the browser does after it was. Four causes, each confirmed by taking it out:
+
+| cause | found how | now |
+|---|---|---|
+| `clip()` per lamp and frame (0.33.0: every lamp's light was cut to what it sees). Firefox prepares a clip that is not a rectangle for the whole canvas. | without that one clip: 60 instead of 45 frames/s at 7 megapixels, every frame drawn | the edge is part of the light image (`castField`, `castRes`, `CAST_LINE`); two clips for all lamps (rooms, outside) |
+| a stroke of several hundred pieces (wind lines of a storm as one path per brightness; rain) – drawn in software, the canvas fetched from the graphics card: every `drawImage` from or onto it then took 0.5–8 ms | batches of 150 pieces: 0.85 ms per frame; 400: 16–24 ms | `LINE_BATCH` 100, `ARC_BATCH` 40 |
+| pixels of the canvas (0.33.1 made it up to 1.75 × 1.75 the frame) | 60 frames/s of the screen up to about 8 megapixels at 30 frames of the effects, 51–55 with 11, 17–30 with 20 | `PIXELS` 7e6, the overscan keeps within it |
+| a few dozen small canvases per view; after about seven page changes in a row everything was drawn in software for some seconds, and the self-regulation stepped back for good | 28 page changes in three minutes: before, collapses from the seventh on and step 2–3 to the end; after, one moment of 20 frames/s, back at 60 within half a minute, step 0 throughout | `shared` (images per colour for all views), `destroy` frees the canvases at once; `WARM_FRAMES`, `FAST_STRIKES`, `FAST_RETRY`, a step is tried again |
+
+Each of these alone – a clip, a stroked circle, `lighter`, `destination-in/out`, a large scaled image – runs at 60
+frames/s on an empty canvas of 7 megapixels: it is the number per frame and the length of a path that count.
+
+**Still open:** a real home (more lamps, other plan) was not measured; the remaining single stall after many page
+changes; puddle waves still clip once per wave (about 30 per frame in rain – measured: no loss at 7 megapixels).
+
+Guard: `ui/ui_home` also reports a stroke of more than 160 pieces on the large images.

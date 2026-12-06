@@ -150,6 +150,7 @@
   const FULL_FPS = 120, FULL_SHARE = 0.5
   const full = () => !REDUCED && !!(HO.perf && HO.perf.unlimited)
   let fastOk = OLD || REDUCED ? false : null
+  let fastAgain = 0               // when a device that lost the fast pace is asked again (ms, 0 = not waiting; FAST_RETRY)
   /* During a gesture a frame is dearer than at rest (the plan lies moved below the canvas and has to be put together
      with it anew): the animation keeps running, at most as fast as lets the frames take GESTURE_SHARE of the time –
      measured per view while it happens –, never slower than GESTURE_MIN frames per second. A second measure is the
@@ -168,9 +169,12 @@
   // may take at most SHOW_LIMIT of the time between two frames, and the fast pace only stays below FAST_LIMIT.
   const SHOW_LIMIT = 0.5, FAST_LIMIT = 0.2
   const CHECK_EVERY = 30     // frames between two checks
+  const WARM_FRAMES = 20, FAST_STRIKES = 2   // frames of a new view that are not judged; checks in a row that end the fast pace
+  const FAST_RETRY = 30000   // ms after which a device that lost the fast pace is asked again (up to 0.33.1: never, until the page was loaded anew)
   const MARGIN = 7, FEATHER = 6   // px: free margin around the building and width of the soft transition
   const WIND_FX_MIN = 10 / 80     // fx.wind ist km/h ÷ 80 (weather.WIND_MAX_KMH): Windlinien ab 10 km/h
   const LEAF_MIN = 15 / 80        // leaves from 15 km/h
+  const LEAF_SLOWEST = 0.55, LEAF_BEND = 2.6   // a leaf's least pace (share of the free wind); bend of its way (rad/s) that makes it whirl
   const LEAF_ALPHA = 0.68         // leaves in the accent colour, as dampened as the warmest place of the heat map (HEAT_MAX)
   const CLOUD_PACE = 0.65         // clouds move a little slower than the wind lines
   const RAY_SIDE_MIN = 0.35       // sun rays always wander at least this share of the cloud pace across the light
@@ -195,7 +199,17 @@
   // sound waves: rings under way at once, seconds one travels and beat that shapes them – each from the quietest
   // to the loudest speaker; grid cells a ring travels
   const SOUND_RINGS = [3, 4], SOUND_PERIOD = [5.6, 4], SOUND_BPM = [52, 76], SOUND_REACH = [0.9, 3.8]
-  const SOUND_FPS = 20            // frames per second while only sound waves move (since 0.28; before the fast pace)
+  /* The image has at most this many pixels (since 0.33.2). What a frame costs after the script grows with the pixels
+     of the canvas: Firefox on a large screen showed 60 frames/s up to about 8 megapixels, 51–55 with 11 and 17–30
+     with 20 (dev/perf.md, "0.33.2") – the script itself took 1 ms in every case. A larger image is drawn at a lower
+     density; the floor plan keeps its overscan within the same budget (HO.weatherFx.PIXELS, floorplan.js fxOverscan). */
+  const PIXELS = 7e6
+  /* Line segments per stroke call (since 0.33.2). Firefox draws a path of a few hundred segments in software and
+     fetches the whole canvas from the graphics card for it: the wind lines of a storm as one path per brightness cost
+     16–25 ms per frame, in batches of 150 they cost nothing; with 400 they were slow again (dev/perf.md, "0.33.2"). */
+  const LINE_BATCH = 100
+  const ARC_BATCH = 40             // … and circles per fill or stroke call (a circle is several curve segments)
+  const SOUND_FPS = 30            // frames per second while only sound waves move (since 0.28; 20 up to 0.33.1 – the rings stepped visibly)
   // light of the lamps (since 0.28): opacity of the light where it leaves a lamp at full brightness, of the halo right
   // at its bubble or symbol and its width in grid cells, seconds a change of colour or brightness takes, how much the
   // daylight takes away from it. Since 0.30.1 the halo is faint and the light itself stronger (wish of the operator:
@@ -248,7 +262,7 @@
   // inside layer (ms, since 0.28 – dev/measure.py reads them); fast = the view drawn last runs at the fast pace (FAST);
   // moveFps/moveMs = the pace found for gestures (0 = no limit needed) and what a frame costs during one (ms)
   const stats = { fast: false, moveFps: 0, moveMs: 0, frames: 0, wisps: 0, cells: 0, solid: 0, builds: 0, step: 0, leaves: 0, puddles: 0, ripples: 0, rays: 0,
-    blocked: 0, frost: 0, windows: 0, beams: 0, moon: 0, sound: 0, doors: 0, casts: 0, haze: 0, lamps: 0, symbols: 0, drawMs: 0, indoorMs: 0 }
+    blocked: 0, frost: 0, windows: 0, beams: 0, moon: 0, sound: 0, doors: 0, casts: 0, haze: 0, lamps: 0, symbols: 0, drawMs: 0, indoorMs: 0, showMs: 0 }
   const rnd = (a, b) => a + Math.random() * (b - a)
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
@@ -342,14 +356,16 @@
     fallCount++
     return (falls[key] = cv)
   }
-  /* The light of one source as an image (white, its opacity = how much light arrives) with its place in plan units
-     and the outline it must be cut to when drawn: {img, x, y, w, h, clip, out}. src = {ax, ay, bx, by, r0 – the
+  /* The light of one source as an image (white, its opacity = how much light arrives) with its place in plan
+     units: {img, x, y, w, h, out}. src = {ax, ay, bx, by, r0 – the
      source as a line with a thickness –, pts = points of the source the light is cast from, room = index of its room,
      half, reach, amb, res = pixels per grid cell}. From every point the area it sees is added in equal shares – a
      shadow edge gets its soft half shadow from that, sharp close to the wall that throws it and wider further away.
-     Through glass less arrives (GLASS). The room of the source gets the share `amb` everywhere. The image is small
-     and soft; the sharp edge along walls comes from `clip` – the outlines of what the points see, plus the room –,
-     which the frame cuts to at the scale of the screen. out = light leaves the house (a window, an open front door).
+     Through glass less arrives (GLASS). The room of the source gets the share `amb` everywhere. The edge along a
+     wall is part of the image (since 0.33.2): its grain follows the scale of the screen (castRes), and a hairline is
+     taken out along every solid wall, so that scaling the image up carries no light to the far side – the drawn wall
+     covers the line. Up to 0.33.1 the frame cut every image to an outline instead: one clip per lamp and frame, and
+     Firefox prepares each clip for the whole canvas (dev/perf.md, "0.33.2"). out = light leaves the house (a window, an open front door).
      `cv` is the canvas to draw into (kept by the caller, so moving a lamp makes no new one). */
   function castField(src, cast, cv) {
     const { ax, ay, bx, by, r0, half, reach, res, amb } = src
@@ -391,30 +407,45 @@
       for (let i = 1; i < poly.length; i++) g.lineTo((poly[i][0] - x0) * sx, (poly[i][1] - y0) * sy)
       g.closePath(); g.fill()
     }
-    const clip = [], share = (1 - (room ? amb : 0)) / pts.length
+    const share = (1 - (room ? amb : 0)) / pts.length
     if (room) lay(room, amb)
     for (const p of pts) {
       const through = visible(p[0], p[1], solid, far)
       if (glass.length) { lay(visible(p[0], p[1], all, far), share * (1 - GLASS)); lay(through, share * GLASS) } else lay(through, share)
-      clip.push(through)
     }
-    if (room) clip.push(room)
     g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1
     g.drawImage(falloffOf(ax - x0, ay - y0, bx - x0, by - y0, r0, half, reach, cw, ch, w, h), 0, 0)
+    // the hairline along every solid wall (filled, not stroked: see the rules for Firefox at the head of the file)
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'
+    g.beginPath()
+    for (const q of solid) {
+      const qx = (q[0] - x0) * sx, qy = (q[1] - y0) * sy, ex = (q[2] - q[0]) * sx, ey = (q[3] - q[1]) * sy, len = Math.hypot(ex, ey)
+      if (len < 1e-6) continue
+      const nx = -ey / len * CAST_LINE, ny = ex / len * CAST_LINE, tx = ex / len * CAST_LINE, ty = ey / len * CAST_LINE
+      g.moveTo(qx - tx + nx, qy - ty + ny); g.lineTo(qx + ex + tx + nx, qy + ey + ty + ny)
+      g.lineTo(qx + ex + tx - nx, qy + ey + ty - ny); g.lineTo(qx - tx - nx, qy - ty - ny); g.closePath()
+    }
+    g.fill('nonzero')
     g.globalCompositeOperation = 'source-over'
     stats.casts++
-    return { img: cv, x: x0, y: y0, w, h, clip, out: glass.length > 0 || !!cast.leaky }
+    return { img: cv, x: x0, y: y0, w, h, out: glass.length > 0 || !!cast.leaky }
   }
-  // pixels per grid cell of a cast image: the light is soft, its sharp edges come from the outline (castField)
-  const castRes = wide => (HO.perf && HO.perf.low ? 0.65 : 1) * (wide ? 10 : 20)
+  /* Pixels per grid cell of a cast image, for a plan drawn at `scale` pixels per cell: about a third of the screen's
+     grain in four steps (the image is scaled up at most three to five times – its soft edge then stays under the
+     drawn wall), half of that for the wide, soft light of a window. Steps, so that zooming casts anew only now and then. */
+  const castRes = (wide, scale) => {
+    const want = (scale || 0) / 3, step = want > 48 ? 64 : want > 32 ? 48 : want > 20 ? 32 : 20
+    return (HO.perf && HO.perf.low ? 0.65 : 1) * (wide ? step / 2 : step)
+  }
+  const CAST_LINE = 0.75      // pixels of a cast image taken out on either side of a solid wall (castField)
   // points of a source to cast from: the middle and a ring of four around it …
   const ringOf = (x, y, r) => [[x, y], [x + r, y + r], [x - r, y + r], [x - r, y - r], [x + r, y - r]]
   // … or `n` points along the line from a to b
   const rowOf = (ax, ay, bx, by, n) => { const list = []; for (let i = 0; i < n; i++) { const t = n > 1 ? i / (n - 1) : 0.5; list.push([ax + (bx - ax) * t, ay + (by - ay) * t]) } return list }
   // A lamp as a source (getIndoor: lamps): its bubble shines from a small disc, a plan symbol from its whole shape –
   // a light bar along its length.
-  function lampSource(l) {
-    const s = l.shape, base = { room: l.room, half: LAMP_HALF, reach: LAMP_R, amb: LAMP_AMBIENT, res: castRes(false) }
+  function lampSource(l, res) {
+    const s = l.shape, base = { room: l.room, half: LAMP_HALF, reach: LAMP_R, amb: LAMP_AMBIENT, res }
     if (s.r != null) return Object.assign(base, { ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: LAMP_SEED, pts: ringOf(l.x, l.y, 0.16) })
     const a = (s.rot || 0) * Math.PI / 180, long = Math.max(s.lw, s.lh), r0 = Math.min(s.lw, s.lh), reachOut = long - r0
     if (reachOut < 0.15) return Object.assign(base, { ax: l.x, ay: l.y, bx: l.x, by: l.y, r0, pts: ringOf(l.x, l.y, Math.min(0.16, r0 * 0.5)) })
@@ -423,11 +454,11 @@
       pts: rowOf(l.x - ux, l.y - uy, l.x + ux, l.y + uy, clamp(Math.round(reachOut * 4) + 1, 3, 7)) })
   }
   // A window as a source of the light of the sky (getIndoor: windows): the glass, seen from just inside the room.
-  function windowSource(w) {
+  function windowSource(w, res) {
     const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], len = Math.hypot(dx, dy) || 1, inset = Math.min(0.2, len * 0.2) / len
     const ax = w.a[0] + dx * inset + w.n[0] * 0.15, ay = w.a[1] + dy * inset + w.n[1] * 0.15
     const bx = w.b[0] - dx * inset + w.n[0] * 0.15, by = w.b[1] - dy * inset + w.n[1] * 0.15
-    return { ax, ay, bx, by, r0: 0.05, room: w.room, half: WINDOW_HALF, reach: WINDOW_R, amb: WINDOW_AMBIENT, res: castRes(true),
+    return { ax, ay, bx, by, r0: 0.05, room: w.room, half: WINDOW_HALF, reach: WINDOW_R, amb: WINDOW_AMBIENT, res,
       pts: rowOf(ax, ay, bx, by, clamp(Math.round(len * 2) + 1, 3, 5)) }
   }
 
@@ -543,6 +574,12 @@
       c.moveTo(a[0] + nx, a[1] + ny); c.lineTo(a[0] - nx, a[1] - ny); c.lineTo(b[0] - nx, b[1] - ny); c.lineTo(b[0] + nx, b[1] + ny); c.closePath()
     }
   }
+  /* Images every view draws with – cloud blobs, light shafts, panes, puddles, hoarfrost, the sky in the water – are
+     made once per colour and kept for all views (since 0.33.2). Before, every view made its own few dozen small
+     canvases: after about seven page changes in a row Firefox ran out of room for them on the graphics card and drew
+     everything in software until the old ones were collected (dev/perf.md, "0.33.2"). */
+  const sharedImages = {}
+  const shared = (key, make) => sharedImages[key] || (sharedImages[key] = make())
   /* A round glow in one colour as an image (since 0.32.3): full in the middle, 45 % at half the radius, nothing at the
      rim – what the gradient of `glow` drew until then, once per colour instead of once per call. A gradient whose
      values change from frame to frame (light that eases, sound that beats) is computed by Firefox in software and
@@ -831,7 +868,7 @@
     let rays = [], puddles = [], cloudImg = [], cloudTint = '', fogImg = [], shimmers = []
     const paneImg = {}                    // images of light on the floor per tint and softness (pane)
     const beamSets = {}                   // the light shafts in all shapes per tint (sunlight in its steps, moonlight)
-    const beamsOf = tint => beamSets[tint] || (beamSets[tint] = BEAM_PROFILES.map((profile, shape) => beam(tint, shape)))
+    const beamsOf = tint => beamSets[tint] || (beamSets[tint] = BEAM_PROFILES.map((profile, shape) => shared('beam|' + tint + '|' + shape, () => beam(tint, shape))))
     let hot = { mask: null, key: 0, edges: [], total: 0 }   // walls that give off heat (hotWalls)
     let mirrorTint = '', mirrorPattern = null   // the sky the puddles mirror (mirror), as a pattern
     /* The mirror of the sky on the hoarfrost (since 0.30) lies on a layer of its own for all patches together (since
@@ -868,6 +905,10 @@
     let fast = fastOk === true && step === 0   // this view runs at the fast pace (FAST)
     stats.step = step; stats.fast = fast
     let stale = true                      // the size of the canvas has to be read anew (resize)
+    let warming = WARM_FRAMES, strikes = 0   // frames not judged yet (govern); checks in a row that found the fast pace too dear
+    // the step this view began at, when it tries the step above again (ms, 0 = not waiting) and how long it waits for that
+    const step0 = step
+    let stepAgain = 0, stepWait = FAST_RETRY, lowHits = 0
     let more = 1                          // how many times the area of the frame the image covers (overscan; resize)
     // overscan: the image reaches {l, t, r, b} pixels beyond the container (the caller's mask counts from its corner)
     function place(o) {
@@ -929,6 +970,7 @@
       // amounts and sizes are meant for the frame: an image that reaches beyond it gets its share more of everything
       more = clamp(w * h / ((container.clientWidth || w) * (container.clientHeight || h)), 1, 6)
       dpr = Math.min(STEPS[step].dpr, window.devicePixelRatio || 1)
+      dpr = Math.min(dpr, Math.sqrt(PIXELS / (w * h)))   // a very large image is drawn coarser instead (PIXELS)
       if (w !== W || h !== H || canvas.width !== Math.round(w * dpr)) {
         W = w; H = h
         canvas.width = edgeCanvas.width = Math.round(w * dpr); canvas.height = edgeCanvas.height = Math.round(h * dpr)
@@ -972,7 +1014,7 @@
       // leaves from 15 km/h: two or three in a fresh wind, a good dozen in a storm (not in snow)
       const leafy = !REDUCED && !(fx.snow > 0) && (fx.storm || fx.wind >= LEAF_MIN)
       fit(leaves, leafy ? Math.max(2, Math.round(clamp(2 + (fx.wind - LEAF_MIN) * 16, 2, 14) * clamp(area / 300000, 0.5, 1) * more * (OLD ? 0.6 : 1) * soft)) : 0,
-        () => ({ x: rnd(0, W), y: rnd(0, H), s: rnd(3.5, 6), rot: rnd(0, TAU), sp: rnd(2, 5), ph: rnd(0, TAU), v: rnd(0.75, 1.15) }))
+        () => ({ x: rnd(0, W), y: rnd(0, H), s: rnd(3.5, 6), rot: rnd(0, TAU), ph: rnd(0, TAU), v: rnd(0.75, 1.15), sw: rnd(0.8, 1.3), amp: rnd(10, 20) }))
       stats.leaves = leaves.length
       // wind lines: as many as the strongest gust needs – how many of them move right now is decided by the frame
       const hadWisps = wisps.length > 0
@@ -985,11 +1027,11 @@
       const cover = clamp(fx.cloud || 0, 0, 1), fog = fogOf(), clearAir = 1 - veilOf()
       const nCloud = cover >= 0.15 ? Math.round((2 + 2.2 * cover) * more) : 0
       const tint = night ? col.fog : col.cloud
-      if (nCloud && cloudTint !== tint) { cloudImg = [blob(tint), blob(tint)]; cloudTint = tint }
+      if (nCloud && cloudTint !== tint) { cloudImg = [0, 1].map(i => shared('blob|' + tint + '|' + i, () => blob(tint))); cloudTint = tint }
       fit(clouds, nCloud, () => { const w = rnd(0.42, 0.7) * M; return { x: rnd(0, W), y: rnd(0, H), w, h: w * 0.58, v: rnd(0.9, 1.1) } })
       clouds.forEach((c, i) => { c.img = cloudImg[i % 2]; c.night = night })
       // fog banks: as many as the fog is dense – a thin mist has two, full fog six
-      if (fog >= 0.05 && !fogImg.length) fogImg = [blob(col.fog), blob(col.fog)]
+      if (fog >= 0.05 && !fogImg.length) fogImg = [0, 1].map(i => shared('blob|' + col.fog + '|' + i, () => blob(col.fog)))
       fit(banks, fog >= 0.05 ? Math.max(1, Math.round(6 * fog * more)) : 0, i => { const w = rnd(0.5, 0.9) * M; return { x: rnd(0, W), y: rnd(0, H), w, h: w * 0.5, img: fogImg[i % 2], v: rnd(4, 10) } })
       // sun rays: many on a clear day, fewer the more clouds there are and the more falls; each lives on its own (bornRay)
       fit(rays, clearAir > 0.05 ? Math.max(1, Math.round((11 - 8 * cover) * (0.4 + 0.6 * clearAir) * soft * Math.sqrt(more))) : 0, () => bornRay({}, true))
@@ -1070,7 +1112,7 @@
     // across the balcony above it. How large they are is determined later by the rain.
     function seedPuddles(mask) {
       puddleShape = mask.shape || ''
-      const images = [0, 1, 2, 3, 4].map(() => puddle(col.rain, col.light, col.cloud))
+      const images = [0, 1, 2, 3, 4].map(i => shared(['puddle', col.rain, col.light, col.cloud, i].join('|'), () => puddle(col.rain, col.light, col.cloud)))
       // a puddle reaches 1.5 radii with its small pools and grows to 1.3 times its size in heavy rain: apart = 2
       puddles = groundSpots(mask, { per: 55, min: 4, max: 11, r: [1, 2], keep: 1.9, decks: false, apart: 2 })
         .map((s, i) => Object.assign(s, { img: images[i % images.length], waves: [] }))
@@ -1080,7 +1122,7 @@
     // Since 0.30 smaller and more of them (finer ice; the operator found the patches too coarse).
     function seedFrost(mask) {
       frostShape = mask.shape || ''
-      const images = [0, 1, 2].map(() => rime(col.snow))
+      const images = [0, 1, 2].map(i => shared('rime|' + col.snow + '|' + i, () => rime(col.snow)))
       frost = groundSpots(mask, { per: 7, min: 10, max: 42, r: [1.2, 2.4], keep: 0.45, decks: true })
         .map((s, i) => Object.assign(s, { img: images[i % images.length].img, mask: images[i % images.length].mask }))
     }
@@ -1420,7 +1462,7 @@
       const icy = fx.frost && frost.length > 0 && !OLD && step < 2
       const reflecting = !!mask.view && mask.view.s > 0 && ((puddles.length > 0 && wet > 0.03) || icy)
       if (reflecting) {
-        if (mirrorTint !== col.light) { mirrorTint = col.light; mirrorPattern = mainCtx.createPattern(mirror(col.light), 'repeat') }
+        if (mirrorTint !== col.light) { mirrorTint = col.light; mirrorPattern = mainCtx.createPattern(shared('mirror|' + col.light, () => mirror(col.light)), 'repeat') }
         if (dt) { mirrorPan[0] += wv[0] * pace * 0.22 * dt / mask.view.s; mirrorPan[1] += wv[1] * pace * 0.22 * dt / mask.view.s }
       }
       if (!REDUCED && now && reflecting && dark > 0.8 && stars.length > 20 && !meteor && now >= nextMeteor) {
@@ -1822,9 +1864,11 @@
           const s = shades[b]
           if (!s.length) continue
           ctx.globalAlpha = 0.28 * (b + 1) / SHADES * strength * pk
-          ctx.beginPath()
-          for (let i = 0; i < s.length; i += 4) { ctx.moveTo(s[i], s[i + 1]); ctx.lineTo(s[i + 2], s[i + 3]) }
-          ctx.stroke()
+          for (let from = 0; from < s.length; from += 4 * LINE_BATCH) {
+            ctx.beginPath()
+            for (let i = from, end = Math.min(s.length, from + 4 * LINE_BATCH); i < end; i += 4) { ctx.moveTo(s[i], s[i + 1]); ctx.lineTo(s[i + 2], s[i + 3]) }
+            ctx.stroke()
+          }
         }
       }
       // 8) Rain: fine, slanted strokes in two depths; slant by wind, density and speed by rain strength.
@@ -1860,9 +1904,11 @@
         for (let pass = 0; pass < 2; pass++) {
           const near = pass === 1, sp = speed * (near ? 1 : 0.7), len = (near ? 16 : 9) * fine
           ctx.globalAlpha = (near ? 0.42 : 0.24) * pk; ctx.lineWidth = near ? 1.2 : 0.9
+          let held = 0
           ctx.beginPath()
           for (const d of drops) {
             if (d.near !== near) continue
+            if (++held > LINE_BATCH) { ctx.stroke(); ctx.beginPath(); held = 1 }
             if (d.fresh) launch(d, true)
             if (dt) { const far = sp * d.v * dt; d.y += far; d.x += slant * far }
             if (d.y >= d.ly) {
@@ -1879,7 +1925,9 @@
       // 9) Hail: fast, bright stones; where one lands, a short, tight ripple
       if (pellets.length) {
         ctx.globalAlpha = 0.55 * pk; ctx.fillStyle = col.snow; ctx.beginPath()
+        let held = 0
         for (const p of pellets) {
+          if (++held > ARC_BATCH) { ctx.fill(); ctx.beginPath(); held = 1 }
           if (p.fresh) launch(p, true)
           if (dt) { const far = 640 * p.v * dt; p.y += far; p.x += slant * far }
           if (p.y >= p.ly) { land(p.x, p.ly, rnd(3, 5), rnd(0.25, 0.4)); launch(p, false) }
@@ -1905,9 +1953,11 @@
           const list = rings[b]
           if (!list.length) continue
           ctx.globalAlpha = (1 - (b + 0.5) / RINGS) * 0.34 * pk
-          ctx.beginPath()
-          for (let i = 0; i < list.length; i += 3) { ctx.moveTo(list[i] + list[i + 2], list[i + 1]); ctx.arc(list[i], list[i + 1], list[i + 2], 0, TAU) }
-          ctx.stroke()
+          for (let from = 0; from < list.length; from += 3 * ARC_BATCH) {
+            ctx.beginPath()
+            for (let i = from, end = Math.min(list.length, from + 3 * ARC_BATCH); i < end; i += 3) { ctx.moveTo(list[i] + list[i + 2], list[i + 1]); ctx.arc(list[i], list[i + 1], list[i + 2], 0, TAU) }
+            ctx.stroke()
+          }
         }
       }
       stats.ripples = ripples.length
@@ -1919,9 +1969,11 @@
         for (let pass = 0; pass < 2; pass++) {
           const near = pass === 1
           ctx.globalAlpha = (near ? 0.6 : 0.36) * pk
+          let held = 0
           ctx.beginPath()
           for (const f of flakes) {
             if (f.near !== near) continue
+            if (++held > ARC_BATCH) { ctx.fill(); ctx.beginPath(); held = 1 }
             if (dt) {
               const fall = (near ? 34 : 18) * f.v * sleet * (1 + 0.6 * wind)
               flowAt(f.x, f.y)
@@ -1938,22 +1990,62 @@
           ctx.fill()
         }
       }
-      // 11) Leaves (from 15 km/h): drift tumbling with the flow around the house and get into the vortices – as fast
-      //     as the wind lines, in the accent colour, dampened like the warmest place of the heat map
+      // 11) Leaves (from 15 km/h): carried by the flow around the house and into the vortices – as fast as the wind
+      //     lines, in the accent colour, dampened like the warmest place of the heat map. Since 0.33.2 a leaf sways
+      //     like a falling leaf seen from above: it slides to and fro across the wind (slower at the turning points,
+      //     quicker with more wind), points where it goes, leans into every swing and banks there; where its way bends
+      //     sharply it whirls once around itself, and it goes around the house, never into it. Up to 0.33.1 it
+      //     spun around its middle at a fixed rate (wish of the operator: swayed by the wind, not a plain turn).
       if (leaves.length) {
         ctx.globalAlpha = LEAF_ALPHA * pk; ctx.fillStyle = col.leaf
         for (const l of leaves) {
+          // swing = where the leaf is in its sway across the wind (−1…1), cross = how fast it crosses right now
+          const swing = Math.sin(l.ph), cross = Math.cos(l.ph)
           if (dt) {
-            const sp = l.v * pace, wob = Math.sin(l.ph) * 22
-            flowAt(l.x, l.y)
-            const vx = 0.75 * fvx + 0.25 * wv[0], vy = 0.75 * fvy + 0.25 * wv[1]   // a remainder of free wind: no leaf stays lying in the lee
-            l.x += (vx * sp - wv[1] * wob) * dt; l.y += (vy * sp + wv[0] * wob) * dt
-            l.rot += l.sp * dt; l.ph += dt * 1.1
+            const rate = l.sw * (1.4 + 0.9 * wind), sp = l.v * pace * (0.9 + 0.1 * Math.abs(cross)), side = cross * l.amp * rate
+            const inside = flowAt(l.x, l.y)
+            let vx = 0.75 * fvx + 0.25 * wv[0], vy = 0.75 * fvy + 0.25 * wv[1]   // a remainder of free wind: no leaf stays lying in the lee
+            // in front of a wall the flow all but stops: a leaf keeps most of its pace and goes around with it
+            const slow = Math.hypot(vx, vy)
+            if (slow > 0.02 && slow < LEAF_SLOWEST) { vx *= LEAF_SLOWEST / slow; vy *= LEAF_SLOWEST / slow }
+            let mx2 = vx * sp - vy * side, my2 = vy * sp + vx * side
+            /* Never into the house: inside it the flow field knows only the free wind, at full pace – a leaf that
+               drifted against a wall shot into it "as if sucked in" (report of the operator) before the house hid it.
+               It now slides along the wall instead: the part of its way that is free, at its whole pace. (A leaf that
+               is already inside – the plan was moved under it – drifts out with the free wind, unseen.) */
+            if (!inside && solidAt(l.x + mx2 * dt * 2, l.y + my2 * dt * 2)) {
+              const go = Math.hypot(mx2, my2), freeX = !solidAt(l.x + mx2 * dt * 2, l.y), freeY = !solidAt(l.x, l.y + my2 * dt * 2)
+              if (freeX && (!freeY || Math.abs(mx2) >= Math.abs(my2))) { mx2 = (mx2 < 0 ? -1 : 1) * go; my2 = 0 }
+              else if (freeY) { my2 = (my2 < 0 ? -1 : 1) * go; mx2 = 0 }
+              else { mx2 = 0; my2 = 0 }
+            }
+            l.x += mx2 * dt; l.y += my2 * dt
+            l.ph += rate * dt
+            // the nose follows the way it goes and leans into every swing; it turns softly, never at once
+            const way = mx2 || my2 ? Math.atan2(my2, mx2) : l.way || 0
+            let turn = way + 0.45 * swing - l.rot
+            turn -= TAU * Math.round(turn / TAU)
+            l.rot += turn * Math.min(1, dt * 4)
+            // a whirl now and then: when its way bends sharply (around a corner, into a vortex) the leaf spins once
+            // around itself, in the sense of the bend – and rarely by itself in a gust
+            let bend = way - (l.way == null ? way : l.way)
+            bend -= TAU * Math.round(bend / TAU)
+            l.way = way
+            if (!l.whirl && (Math.abs(bend) > LEAF_BEND * dt || Math.random() < 0.03 * wind * dt)) l.whirl = (bend < 0 ? -1 : 1) * TAU
+            if (l.whirl) {
+              const step = Math.min(Math.abs(l.whirl), (5 + 6 * wind) * dt) * (l.whirl < 0 ? -1 : 1)
+              l.whirl -= step; l.spun = (l.spun || 0) + step
+              if (Math.abs(l.whirl) < 1e-3) { l.whirl = 0; l.spun = 0 }
+            }
           }
           if (l.x < box.x - 12) l.x += box.w + 24; if (l.x > bx1 + 12) l.x -= box.w + 24
           if (l.y < box.y - 12) l.y += box.h + 24; if (l.y > by1 + 12) l.y -= box.h + 24
-          ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.rot)
-          ctx.beginPath(); ctx.moveTo(-l.s, 0); ctx.quadraticCurveTo(0, -l.s * 0.65, l.s, 0); ctx.quadraticCurveTo(0, l.s * 0.65, -l.s, 0)
+          // banked at the ends of a swing (seen from above: narrower, a little darker), flat in the middle of it
+          const flat = Math.cos(1.2 * swing)
+          ctx.globalAlpha = LEAF_ALPHA * pk * (0.72 + 0.28 * flat)
+          ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.rot + (l.spun || 0)); ctx.scale(1, 0.3 + 0.7 * flat)
+          ctx.beginPath(); ctx.moveTo(-l.s, 0); ctx.quadraticCurveTo(-0.15 * l.s, -l.s * 0.78, l.s, 0); ctx.quadraticCurveTo(-0.15 * l.s, l.s * 0.78, -l.s, 0)
+          ctx.moveTo(-l.s, 0); ctx.lineTo(-1.45 * l.s, 0.09 * l.s); ctx.lineTo(-1.45 * l.s, -0.09 * l.s); ctx.closePath()   // the stem
           ctx.fill(); ctx.restore()
         }
       }
@@ -2060,25 +2152,14 @@
       //    direct = the sun by day, the moon in a clear night, if it stands on the side of the window – weaker and
       //    softer under clouds (pane with `soft`).
       const blooms = [], lights = [], bright = {}, cast = indoor.cast, panes = {}
+      // the scale the plan is painted at (pixels per cell) – during a gesture the one before it, so that zooming
+      // casts no light anew until the plan is drawn anew
+      const grain = v.s / (shift && shift.k > 0 ? shift.k : 1)
       // the light a window casts (since 0.33): kept per place of the window until a wall or a door changes
       const paneField = w => {
         if (!cast) return null
-        const key = [cast.rev, w.room, w.a.concat(w.b).map(n => n.toFixed(3)).join(','), castRes(true)].join('|')
-        return (panes[key] = paneFields[key] || castField(windowSource(w), cast, document.createElement('canvas')))
-      }
-      // cut everything drawn next to these outlines (plan units; they add up to one area)
-      const clipTo = list => {
-        c.save()
-        c.translate(v.x, v.y); c.scale(v.s, v.s)
-        c.beginPath()
-        for (const poly of list) {
-          if (poly.length < 3) continue
-          c.moveTo(poly[0][0], poly[0][1])
-          for (let i = 1; i < poly.length; i++) c.lineTo(poly[i][0], poly[i][1])
-          c.closePath()
-        }
-        c.restore()
-        c.clip()
+        const res = castRes(true, grain), key = [cast.rev, w.room, w.a.concat(w.b).map(n => n.toFixed(3)).join(','), res].join('|')
+        return (panes[key] = paneFields[key] || castField(windowSource(w, res), cast, document.createElement('canvas')))
       }
       let tint = e.sunColor, patchImg = null
       if (!fx.indoor_only && indoor.windows.length) {
@@ -2093,7 +2174,7 @@
         } else if (e.moonlit > 0) {
           dir = sun.moon.dir; el = sun.moon.el; power = MOON_LIGHT * e.moonlit; tint = col.moon
         }
-        if (dir) patchImg = paneImg[tint + '|' + soft] || (paneImg[tint + '|' + soft] = pane(tint, soft))
+        if (dir) patchImg = paneImg[tint + '|' + soft] || (paneImg[tint + '|' + soft] = shared('pane|' + tint + '|' + soft, () => pane(tint, soft)))
         // by day no room is pitch dark next to the bright surroundings: a breath of light in all of them
         if (skylight > 0.02) { c.globalAlpha = 0.03 * skylight * e.k; c.fillStyle = col.light; allRooms(); c.fill() }
         // The patch on the floor reaches from where the light over the sill lands (near) to where the light below the
@@ -2133,18 +2214,16 @@
         return copy
       }
       // The glow of the windows: the light of the sky, cast from the glass (castField) – it fills the room of the
-      // window, falls through open doors and inner windows into the next rooms and stops at walls. Cut to what the
-      // glass sees and to the rooms as a whole. A window without an image glows round into its own room.
+      // window, falls through open doors and inner windows into the next rooms and stops at walls (the image holds
+      // that edge; the caller limits it to the rooms as a whole). A window without an image glows round into its own room.
       const spread = () => {
         for (const l of lights) {
           const field = l.field
           if (l.level < 0.004) continue
           if (field && field.img) {
-            c.save()
-            clipTo(field.clip)
             c.globalAlpha = l.level
             c.drawImage(tinted(field.img), v.x + field.x * v.s, v.y + field.y * v.s, field.w * v.s, field.h * v.s)
-            c.restore()
+            c.globalAlpha = 1
           } else if (enter(l.w.room)) {
             glow(l.mid[0] + l.w.n[0] * l.len * 0.1, l.mid[1] + l.w.n[1] * l.len * 0.1, l.len * 0.8 + 2.4 * v.s, col.light, l.level)
             c.restore()
@@ -2230,8 +2309,8 @@
         m.level += (l.level - m.level) * ease
         // its light is cast anew only when the lamp stands elsewhere, has another shape, or a wall or door changed
         const s = l.shape, where = !cast ? '' : [cast.rev, l.room, l.x.toFixed(3), l.y.toFixed(3),
-          s.r != null ? 'b' : [s.rot, s.lw.toFixed(3), s.lh.toFixed(3)].join(','), castRes(false)].join('|')
-        if (m.where !== where) { m.where = where; m.glow = cast ? castField(lampSource(l), cast, m.bake || (m.bake = document.createElement('canvas'))) : null }
+          s.r != null ? 'b' : [s.rot, s.lw.toFixed(3), s.lh.toFixed(3)].join(','), castRes(false, grain)].join('|')
+        if (m.where !== where) { m.where = where; m.glow = cast ? castField(lampSource(l, castRes(false, grain)), cast, m.bake || (m.bake = document.createElement('canvas'))) : null }
         l.glow = m.glow
         m.lamp = l; m.shape = mask.shape
         shining.push(m)
@@ -2356,17 +2435,14 @@
             ? m.cols.map((col, i) => { const f = segment(m, i); return [col[0] * f, col[1] * f, col[2] * f] })
             : m.cols
       }
-      // the light that is cast: every lamp cut to what it sees (and its room); `share` = how much of it shows,
-      // `outside` = only lamps whose light leaves the house
+      // the light that is cast, as every lamp's image holds it (castField); `share` = how much of it shows,
+      // `outside` = only lamps whose light leaves the house. The caller limits it to the rooms or to the outside.
       const lampSpread = (share, outside) => {
         for (const m of shining) {
           const f = m.lamp.glow
           if (!f || !f.img || m.now < 0.004 || (outside && !f.out)) continue
-          c.save()
-          clipTo(f.clip)
           c.globalAlpha = clamp(LAMP_LIGHT * m.now * share, 0, 0.7)
           c.drawImage(tintedLamp(m), v.x + f.x * v.s, v.y + f.y * v.s, f.w * v.s, f.h * v.s)
-          c.restore()
         }
         c.globalAlpha = 1
       }
@@ -2667,7 +2743,8 @@
     const fpsNow = () => {
       if (full()) return FULL_FPS
       const pace = paceOf()
-      return quick() || (!REDUCED && lampsEasing()) ? pace.fps : sounding() ? Math.min(pace.fps, Math.max(pace.calm, SOUND_FPS)) : pace.calm
+      // (since 0.33.2: where frames are cheap – `fast` – the rings of a speaker run at the full pace too; at 20–30 they stepped visibly)
+      return quick() || (!REDUCED && lampsEasing()) || (fast && sounding()) ? pace.fps : sounding() ? Math.min(pace.fps, Math.max(pace.calm, SOUND_FPS)) : pace.calm
     }
     const animated = () => !!fx && !REDUCED && !!(quick() || sounding() || clouds.length || banks.length ||
       (stars.length && darkNow > 0.15 && (wet > 0.03 || (fx.frost && frost.length))) || glints.length ||
@@ -2675,14 +2752,20 @@
     const running = () => alive && animated() && visible && !document.hidden
     // after every frame: average delay and cost; every CHECK_EVERY frames decide whether a step back is needed
     function govern(gap, interval, spent) {
+      // the first frames of a view lay everything out (flow field, cast light, stencils): they say nothing about the
+      // pace it can hold (since 0.33.2 – before, a view that started at the fast pace lost it there for good)
+      if (warming > 0) { warming--; return }
       if (gap) lag = lag * 0.9 + (gap / interval) * 0.1
       cost = cost * 0.9 + (spent / interval) * 0.1
       whole = whole * 0.9 + ((spent + shownMs) / interval) * 0.1
       restMs = restMs ? restMs * 0.9 + (spent + shownMs) * 0.1 : spent + shownMs
+      stats.showMs = Math.round(shownMs * 10) / 10
       if (full()) return     // "Voll": the cost sets the pace (intervalNow), nothing steps back in quality
       if (++sinceCheck < CHECK_EVERY) return
       sinceCheck = 0
       const late = lag > LAG_LIMIT || cost > COST_LIMIT || whole > SHOW_LIMIT
+      // what was too dear a while ago may be cheap now (another weather, night instead of day): ask again
+      if (fastOk === false && fastAgain && performance.now() > fastAgain) { fastOk = null; fastAgain = 0 }
       if (!late && !fast && fastOk === null && step === 0 && probe) {
         // first verdict on this device: would the frames, as dear as they are now, fit the fast pace?
         fastOk = whole * interval <= FAST_LIMIT * 1000 / FAST.fps
@@ -2690,15 +2773,32 @@
         whole = 0; lag = 1
         return
       }
-      if (!late && !(fast && whole > FAST_LIMIT)) return
+      if (!late && !(fast && whole > FAST_LIMIT)) {
+        strikes = 0
+        // stepped back a while ago and at ease now: try the step above again (since 0.33.2; before, a view never
+        // came back up). If that is too dear, it steps back and waits twice as long.
+        if (step > step0 && stepAgain && performance.now() > stepAgain) {
+          step--; stats.step = step; stepAgain = step > step0 ? performance.now() + stepWait : 0; lag = 1; cost = 0; whole = 0
+          stale = true
+          if (resize()) seed()
+        }
+        return
+      }
       whole = 0
       if (fast) {
         // the fast pace does not come cheap here: back to the plain one, for every view until the page is loaded again
+        // – but only if the next check says so too (FAST_STRIKES): a single dear moment (a lamp casts its light anew,
+        // the garbage collector) is no reason
+        if (++strikes < FAST_STRIKES) { lag = 1; cost = 0; return }
         fast = fastOk = stats.fast = false; lag = 1; cost = 0
+        fastAgain = performance.now() + FAST_RETRY
       } else if (step < STEPS.length - 1) {
         step++; lag = 1; cost = 0
         stats.step = step
-        if (step >= START_LOW && HO.perf) HO.perf.learnLow()   // this device starts economically in future
+        // this device starts economically in future – once it has come down here a second time: a single bad moment
+        // (the browser short of memory on the graphics card after many page changes) is not the device (since 0.33.2)
+        if (step >= START_LOW && ++lowHits >= 2 && HO.perf) HO.perf.learnLow()
+        stepAgain = performance.now() + stepWait; stepWait = Math.min(stepWait * 2, 600000)
         stale = true
         if (resize()) seed()
       }
@@ -2853,9 +2953,17 @@
         if (ro) ro.disconnect()
         if (probe) probe.port1.close()
         if (canvas.parentNode) canvas.parentNode.removeChild(canvas)
+        // give the images back at once (since 0.33.2): a browser keeps the memory of a canvas until it collects the
+        // object, and every view holds several large ones – after a few page changes Firefox ran out of room on the
+        // graphics card and drew every canvas in software (dev/perf.md, "0.33.2")
+        const drop = cv => { if (cv && cv.getContext) { cv.width = 0; cv.height = 0 } }
+        for (const cv of [canvas, edgeCanvas, glaze, glazeMask]) drop(cv)
+        for (const name in stencils) drop(stencils[name].cv)
+        for (const id in lampSeen) { drop(lampSeen[id].cv); drop(lampSeen[id].bake); drop(lampSeen[id].halo) }
+        for (const key in paneFields) { const img = paneFields[key] && paneFields[key].img; if (img) { drop(img.fxCopy); drop(img) } }
       }
     }
   }
 
-  HO.weatherFx = { mount, preset, KINDS, LABELS, REDUCED, stats }
+  HO.weatherFx = { mount, preset, KINDS, LABELS, REDUCED, PIXELS, stats }
 })(window.HO)

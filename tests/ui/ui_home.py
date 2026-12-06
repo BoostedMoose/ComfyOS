@@ -125,6 +125,12 @@ SLOW_PATH_JS = """() => {
     if (large(this)) seen.radial = (seen.radial || 0) + 1
     return radial.apply(this, arguments)
   }
+  // since 0.33.2: a path of several hundred pieces is drawn in software too (the wind lines of a storm as one path)
+  const begin = P.beginPath, count = name => { const o = P[name]; P[name] = function () { this.__pieces = (this.__pieces || 0) + 1; return o.apply(this, arguments) } }
+  P.beginPath = function () { this.__pieces = 0; return begin.apply(this, arguments) }
+  count('lineTo'); count('arc'); count('quadraticCurveTo')
+  const traced = P.stroke
+  P.stroke = function () { if (large(this) && this.__pieces > 160) seen.long = Math.max(seen.long || 0, this.__pieces); return traced.apply(this, arguments) }
 }"""
 # previews with wind from 15 km/h and without snow: leaves drift there; previews with rain: puddles and ripples
 LEAFY = {"partly", "rain", "breeze", "storm", "thunder", "hail"}
@@ -302,7 +308,7 @@ def run(p, engine, name, reduced=False, **ctx_args):
     page.evaluate("() => { HO.state.fxTime = null }")
     slow = page.evaluate("() => window.__slowPath")
     if slow:
-        problems.append(f"{name}: the effects made calls that Firefox draws in software (punching strokes, radial gradients on the large image): {slow}")
+        problems.append(f"{name}: the effects made calls that Firefox draws in software (punching strokes, radial gradients, a stroke of more than 160 pieces on the large image): {slow}")
     frames = page.evaluate("HO.weatherFx.stats.frames")
     if reduced and frames:
         problems.append(f"{name}: reduzierte Bewegung, trotzdem {frames} Animationsbilder")

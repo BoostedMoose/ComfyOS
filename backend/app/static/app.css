@@ -1734,12 +1734,16 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 body.cp-on .page { padding: 0; max-width: none; }
 body.cp-on .main { padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
 body.cp-on .topbar { display: none; }   /* no head in this view: greeting, date and the connection dot stand on the surface */
-body.cp-on .view-bar { z-index: 6; height: calc(48px + var(--safe-t)); margin-bottom: calc(-48px - var(--safe-t)); padding: calc(10px + var(--safe-t)) 12px 0; }
+body.cp-on .view-bar { z-index: 6; height: calc(52px + var(--safe-t)); margin-bottom: calc(-52px - var(--safe-t)); padding: calc(14px + var(--safe-t)) var(--cp-inset) 0; }
 .cp-refresh { width: 38px; height: 38px; background: rgba(24, 24, 28, .82); }
 /* The panel is fixed to the window and the window does not scroll (since 0.33.1; before, a script gave the panel the
    height the window had left). On the iPhone that height was a little more than what Safari showed: the page could be
    pushed up until greeting and view switch stood under the status bar, and Safari laid its soft edge over them. */
 html.cp-on { overflow: hidden; overscroll-behavior: none; }
+/* --cp-inset (since 0.33.2): what stands on the stage keeps clear of the corner brackets – it begins where their arms
+   end (5 px + 18 px), so greeting, switch and floors stand inside the frame the corners draw, not on its line */
+body { --cp-inset: 24px; }
+@media (min-width: 700px) { body { --cp-inset: 30px; } }
 .cp { position: relative; min-height: 380px; }
 body.cp-on .cp { position: fixed; top: 0; right: 0; bottom: calc(var(--nav-h) + var(--safe-b)); left: 0; min-height: 0; }
 body.cp-on .preview-bar { position: relative; z-index: 7; }
@@ -1757,7 +1761,7 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
 .cp-corner.br { bottom: 5px; right: 5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
 /* phone: the greeting stands at the height of the view switch (same 38 px line, kept clear of it), the line below
    it – date, clock, weather, warnings – has the whole width */
-.cp-top { z-index: 5; top: calc(10px + var(--safe-t)); left: 14px; right: 12px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; }
+.cp-top { z-index: 5; top: calc(14px + var(--safe-t)); left: var(--cp-inset); right: var(--cp-inset); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; }
 .cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: calc(100% - 216px); min-height: 38px; }
 .cp-greet { min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px var(--bg); }
 .cp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; max-width: 100%; }
@@ -1777,8 +1781,8 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .cp .pv-chip.warn.severe { color: var(--bad); }
 /* the plan speaks for itself here: no title, wind and legend pills */
 .cp .fp-wrap.cam .fp-title, .cp .fp-wrap.cam .fp-wind, .cp .fp-wrap.cam .fp-legend { display: none; }
-.cp-tools { right: 12px; bottom: 78px; }
-.cp-peek { left: 12px; right: 12px; bottom: 78px; }
+.cp-tools { right: var(--cp-inset); bottom: 78px; }
+.cp-peek { left: var(--cp-inset); right: var(--cp-inset); bottom: 78px; }
 @media (max-width: 699px) { .cp .pv-chip .muted { display: none; } }
 /* the capsule: home/away, the figures that matter right now, "Mehr" */
 .cp-bar { position: absolute; z-index: 4; left: 50%; bottom: 14px; display: grid; grid-auto-flow: column; grid-auto-columns: max-content; align-items: center;

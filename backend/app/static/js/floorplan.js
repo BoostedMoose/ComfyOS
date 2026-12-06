@@ -2216,8 +2216,9 @@
         }
         return groundCache.polys
       }
-      // the weather image is at most FX_SPAN times the frame per axis; NO_OVER = an image exactly as large as the frame
-      const FX_SPAN = 1.75, NO_OVER = { l: 0, t: 0, r: 0, b: 0 }
+      // the weather image is at most FX_SPAN times the frame per axis, at least FX_LEAST pixels beyond it per side and
+      // at least FX_SHARP pixels dense where the budget allows; NO_OVER = an image exactly as large as the frame
+      const FX_SPAN = 1.75, FX_SHARP = 1.25, FX_LEAST = 64, NO_OVER = { l: 0, t: 0, r: 0, b: 0 }
       /* Under the camera the weather image covers the whole area the camera can be moved to at this zoom (since
          0.33.1; 0.32 gave it a narrow rim of 64…200 px): {l, t, r, b} = pixels it reaches beyond the frame on each side,
          from the section shown to the limits of clampCam. Whatever comes into view while the plan is moved is then
@@ -2227,10 +2228,14 @@
          (HO.perf.low) and plans without a camera keep the exact size, the larger image costs memory and time. */
       function fxOverscan() {
         if (!cam || !cam.s || HO.perf.low) return NO_OVER
+        // the image keeps within the pixels the effects can afford (weather_fx.js PIXELS) at a density of FX_SHARP at
+        // least: on a very large frame it reaches less far, but never less than FX_LEAST pixels per side
+        const sharp = Math.min(window.devicePixelRatio || 1, FX_SHARP), room = (HO.weatherFx.PIXELS || 7e6) / (sharp * sharp)
+        const span = clamp(Math.sqrt(room / Math.max(1, cam.cw * cam.ch)), 1, FX_SPAN)
         // one axis: c = frame (px), size = plan (units), at = centre of the camera -> [before, after] in pixels
         const axis = (c, size, at) => {
           const v = c / cam.s, lo = Math.min(-0.25 * v, size / 2 - v / 2), hi = Math.max(size + 0.25 * v, size / 2 + v / 2)
-          const before = Math.max(0, (at - v / 2 - lo) * cam.s), after = Math.max(0, (hi - at - v / 2) * cam.s), most = (FX_SPAN - 1) * c
+          const before = Math.max(0, (at - v / 2 - lo) * cam.s), after = Math.max(0, (hi - at - v / 2) * cam.s), most = Math.max((span - 1) * c, Math.min(2 * FX_LEAST, (FX_SPAN - 1) * c))
           const a = Math.min(before, Math.max(most / 2, most - after))
           return [Math.round(a), Math.round(Math.min(after, most - a))]
         }

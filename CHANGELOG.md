@@ -2,6 +2,22 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.33.2 – 2026-12-06
+
+### Verbessert
+
+- **Flüssiger in Firefox.** Grundriss und Vollbild liefen in Firefox auf einem großen Bildschirm nicht rund: Schallwellen und Wetter ruckelten. Vier Ursachen sind behoben – das Lampenlicht wird nicht mehr in jedem Bild neu zugeschnitten, Windlinien, Regen und Schnee werden in kleineren Portionen gezeichnet, das Bild der Effekte hat eine Obergrenze an Bildpunkten, und beim Wechsel zwischen den Seiten wird nichts mehr doppelt angelegt. Gemessen in Firefox auf 2560 × 1295: vorher 45–55 Bilder pro Sekunde mit ungleichmäßigem Takt (in einer Gewitternacht 20–30), jetzt gleichmäßige 60.
+- **Schallwellen laufen weich.** Die Ringe eines spielenden Lautsprechers bewegen sich jetzt im selben Takt wie Regen und Wind statt in sichtbaren Schritten.
+- **Blätter wiegen im Wind.** Fliegende Blätter drehen sich nicht mehr einfach um sich selbst: Sie gleiten quer zum Wind hin und her, zeigen in ihre Flugrichtung, neigen sich in jeden Schwung und wirbeln einmal herum, wenn sie scharf um eine Ecke ziehen. Sie fliegen ums Haus herum statt in die Wand hinein.
+- **Ansicht „Home“ aufgeräumter.** Begrüßung, Knöpfe und Etagen stehen weiter vom Rand weg – innerhalb des Rahmens, den die grünen Ecken andeuten, statt auf seiner Linie.
+- **Kurze Hänger stufen nicht mehr dauerhaft zurück.** Wurde es einmal kurz eng, liefen die Effekte bisher bis zum Neuladen sparsamer. Jetzt versucht die Ansicht nach einer halben Minute wieder den vollen Takt und die volle Schärfe.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Auf sehr großen Bildschirmen reicht das Bild der Effekte weniger weit über das Sichtfeld hinaus als in 0.33.1 (dort war es für Firefox zu groß); mindestens bleibt der Rand aus 0.32.
+- Lief ComfyOS in diesem Browser zuletzt spürbar sparsamer als sonst, unter System → Diagnose die Leistungsstufe einmal auf „Automatisch“ oder „Voll“ stellen.
+
 ## 0.33.1 – 2026-12-06
 
 ### Neu

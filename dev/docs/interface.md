@@ -4,6 +4,12 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.33.2 – the view "Home" keeps clear of its corners
+
+`--cp-inset` (24 px, 30 px from 700 px width; `app.css` next to `.cp`) is the distance of everything that stands on
+the stage – greeting line, view switch, floors, room card – from the left and right edge: where the arms of the
+corner brackets end (5 + 18 px), so the controls stand inside the frame the corners draw. The top distance is 14 px.
+
 ## Since 0.33.1 – the view "Home" does not scroll
 
 The panel (`.cp`) is `position: fixed` from the top of the window to the navigation (`body.cp-on .cp`), and the window

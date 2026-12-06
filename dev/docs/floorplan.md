@@ -67,6 +67,28 @@ large canvas each of them costs a whole frame or more (`dev/perf.md`, "0.32.3").
 `ui/ui_home` reports the first two on every large image (canvas of the effects, intermediate image, stencils).
 New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `mask`, `wall`, `box`, `view`).
 
+## Since 0.33.2 – what Firefox needs (measured: `dev/perf.md`, "0.33.2")
+
+- **No clip per light source.** The light of a lamp or window is not cut to an outline when drawn any more: `castField`
+  holds the edge in the image – its grain follows the scale of the plan (`castRes(wide, scale)`: 20/32/48/64 px per
+  cell, half for windows; during a gesture the scale before it, so zooming casts nothing anew), and a hairline is
+  taken out along every solid wall (`CAST_LINE`, filled quads), so scaling up carries no light across a wall; the
+  drawn wall covers the line. The frame clips twice for all lamps (all rooms; everything but the rooms). **Never add a
+  `clip()` per item and frame on the large canvas** – a few per frame are fine, dozens are not.
+- **Paths in batches:** a stroke or fill over many items goes out in batches (`LINE_BATCH` segments, `ARC_BATCH`
+  circles). A stroke of several hundred pieces throws the canvas onto the software path.
+- **Pixels:** the canvas has at most `PIXELS` (7e6); `fxOverscan` keeps the overscan within that budget at a density
+  of at least `FX_SHARP` (1.25) and never below `FX_LEAST` (64 px) per side – on a very large frame the image reaches
+  less far than `FX_SPAN`.
+- **Images for all views:** generated images that depend only on a colour come from `shared(key, make)`; `destroy`
+  sets every canvas of the view to size 0. A new per-view canvas must be freed there too.
+- **Self-regulation:** `WARM_FRAMES` not judged, the fast pace ends after `FAST_STRIKES` checks and is asked for again
+  after `FAST_RETRY`; a step down is tried again after the same wait (doubling); `learnLow` only the second time.
+  `SOUND_FPS` 30, and the full pace where `fast`. `stats.showMs` = what a frame costs after the script.
+- **Leaves** (`weather_fx.js` section 11): sway across the wind (`ph`, `sw`, `amp`), nose along the way, banked at the
+  turning points, one whirl where the way bends by more than `LEAF_BEND` rad/s, never slower than `LEAF_SLOWEST`, and
+  they slide along the house (`solidAt`) – inside it the flow field only knows the free wind at full pace.
+
 ## Since 0.33.1 – the weather image covers what the camera can reach
 
 - **Why:** with the rim of 0.32 (64…200 px) effects still appeared late while the plan was moved (report of the
