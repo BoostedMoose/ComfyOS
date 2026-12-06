@@ -272,3 +272,38 @@ The same as before the change (59–60 frames/s): in the demo world the larger c
 measured: a home with many lamps and effects, where the operator reports stutter on the desktop – the demo world is
 too cheap to reproduce it (a weather frame takes under 1 ms there). The gain of the overscan is the missing empty edge,
 not time.
+
+## 0.32.3 – Firefox: the effects off the software path
+
+Report of the operator: the floor plan stutters, but only on the Windows PC – in Firefox. Measured on a running
+installation with a real home (frost, snow, a little sun, lamps on), level "Voll", window 2560 × 1295 at 150 % scaling,
+canvas of the effects 4440 × 2543 px (11 megapixels, with overscan), graphics card present. Chrome 158 through
+Playwright, Firefox 161 remote-controlled through WebDriver BiDi with an empty profile; frame gaps from
+`requestAnimationFrame`, cost of a frame from `HO.weatherFx.stats.drawMs`, single calls timed by wrapping
+`CanvasRenderingContext2D.prototype`.
+
+| | Chrome before | Firefox before | Firefox after | Chrome after |
+|---|---|---|---|---|
+| weather frame in the script | 1.1 ms | 457 ms | 0.8 ms | 0.7 ms |
+| frames/s at rest | 60 | 2 | 60 | 60 |
+| main thread at rest | 10 % | busy | – | 4 % |
+| dragging: median frame gap | 16.7 ms | 100–400 ms | 16.7 ms | 16.7 ms |
+
+Chrome draws every 2D call on the graphics card. Firefox does so for most, and leaves that path for a few – found by
+skipping one kind of call at a time and confirmed in isolation on a canvas of the same size:
+
+| what the effects did | cost in Firefox | now |
+|---|---|---|
+| `stroke()` with `destination-out` (margin around the house, walls and symbols of the inside layer, shadow shafts) | 460 ms per frame: drawn in software, the whole canvas fetched from the graphics card | the same shapes filled (`thick`); plan symbols as a small image (`cutout`) |
+| mirror of the sky on the hoarfrost: a scratch image per patch, three large steps each, 42 patches | 170–200 ms per frame | one layer for all patches, one mask (`glaze`, `glazeMask`) |
+| `createRadialGradient` per glow with values that change from frame to frame, 42 per frame | 67 ms per frame (unchanged gradients cost nothing: Firefox keeps them) | a scaled image per colour (`disc`) |
+| nine large paths filled with `destination-out` per frame (house with margin, shafts) | frames came half as often | stencils, drawn once per position of the plan, moved along in a gesture (`stencil`, `takeAway`) |
+
+A `fill()` with `destination-out`, linear gradients, clips, patterns and `lighter` are fast in Firefox.
+
+**Still open:** the SVG of the plan itself. While zooming and while dragging a zoomed-in plan Firefox shows about 30
+frames/s – also with the canvas of the effects hidden, and less so without the SVG blur filters. During a gesture the
+weather therefore still steps back (the beat of the screen is late, `moveFps`). Not measured: Firefox on a small
+screen, Safari on a real device (the UI tests in WebKit are green), a home with a speaker playing.
+
+Guard: `ui/ui_home` reports a punching stroke or a radial gradient on the large images.

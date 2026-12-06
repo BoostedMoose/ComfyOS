@@ -4,6 +4,26 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.32.3 – what the effects must not draw (Firefox)
+
+Chrome draws every call on a 2D canvas with the graphics card; Firefox leaves that path for a few calls, and on a
+large canvas each of them costs a whole frame or more (`dev/perf.md`, "0.32.3"). Rules for `weather_fx.js`:
+
+- **Nothing is stroked with `destination-out`.** What is punched out is filled: `thick(c, pts, closed, r)` adds a line
+  of width 2·r to the path as circles and rectangles of one sense of rotation. Shapes that exist only as `Path2D`
+  (plan symbols) are drawn once into a small image and laid on (`cutout`).
+- **No radial gradient per call on the large images.** A glow is the image `disc(color)`, scaled, with `globalAlpha`.
+- **Shapes that stay the same are stencils.** `takeAway(c, name, extra, painted, mask, paint)` draws the shape once
+  into an image (`stencil`, at most `STENCIL_PIXELS`, reaching `STENCIL_PAD` beyond the frame) and lays it on with
+  `destination-out`. During a gesture the stencil of the painted plan moves along (`shift`), as long as it covers the
+  frame and the zoom stays within `STENCIL_ZOOM`; otherwise the shape is drawn for the moved mask. The shadow shafts
+  get a new stencil per `SHAFT_TURN` of the light.
+- **No scratch image per item and frame.** The mirror of the sky on the hoarfrost is one layer for all patches
+  (`glaze`), cut to shape by one mask (`glazeMask`, drawn anew only when the plan lies differently).
+
+`ui/ui_home` reports the first two on every large image (canvas of the effects, intermediate image, stencils).
+New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `mask`, `wall`, `box`, `view`).
+
 ## Since 0.32 – weather image larger than the frame (overscan)
 
 - **Why:** during a gesture the painted SVG shows beyond its box (`.fp-moving .fp-svg { overflow: visible }`), the

@@ -217,6 +217,14 @@
   // full strength take away; a thunderstorm darkens on top of that
   const VEIL_RAIN = 0.55, VEIL_SNOW = 0.6, VEIL_FOG = 0.9, VEIL_THUNDER = 0.4
   const TAU = Math.PI * 2
+  const SHAFT_TURN = Math.PI / 360     // the shadow shafts in the sun rays are drawn anew per half a degree the light turns
+  const STENCIL_PIXELS = 4e6          // a stencil (shape punched out of the image) has at most this many pixels
+  // … reaches beyond the frame by this share of its shorter side, and moves along with a gesture within this zoom
+  const STENCIL_PAD = 0.25, STENCIL_ZOOM = [0.75, 1.6]
+  const GLAZE_PIXELS = 3e6            // the layers of the mirror on the hoarfrost have at most this many pixels
+  const DISC_MAX = 32                 // images of a round glow kept, one per colour (disc)
+  let discs = {}, discCount = 0
+  const CUT_STEP = 1.12, CUT_MAX = 96   // silhouettes of plan symbols: a new image per this step of scale; at most this many kept
   // frames = drawn animation frames (UI test: with reduced motion it stays 0); wisps = wind lines,
   // cells/solid = cells of the flow grid and those of them that are building, builds = how often the field was computed
   // step = step of the self-regulation of the view drawn last (0 = full); leaves, puddles, ripples = leaves,
@@ -326,6 +334,40 @@
       if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit
     }
     return hit
+  }
+  /* Add a line of width 2·r with round joins and ends to the path of `c` – as areas to fill: a circle on every point
+     and a rectangle along every piece, all with the same sense of rotation, so the nonzero rule fills their union
+     once (a `globalAlpha` below 1 takes away evenly, like one stroke). Since 0.32.3 everything that is punched out of
+     the image (destination-out) is filled and never stroked: Firefox draws a stroke with that operation in software
+     and fetches the whole canvas from the graphics card for it – 460 ms per frame on a large screen, where the same
+     shape filled costs nothing measurable (dev/perf.md, "0.32.3"). */
+  function thick(c, pts, closed, r) {
+    const n = pts.length
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = i + 1 < n ? pts[i + 1] : closed ? pts[0] : null
+      c.moveTo(a[0] + r, a[1]); c.arc(a[0], a[1], r, 0, TAU)
+      if (!b) continue
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy)
+      if (len < 1e-6) continue
+      const nx = -dy / len * r, ny = dx / len * r
+      c.moveTo(a[0] + nx, a[1] + ny); c.lineTo(a[0] - nx, a[1] - ny); c.lineTo(b[0] - nx, b[1] - ny); c.lineTo(b[0] + nx, b[1] + ny); c.closePath()
+    }
+  }
+  /* A round glow in one colour as an image (since 0.32.3): full in the middle, 45 % at half the radius, nothing at the
+     rim – what the gradient of `glow` drew until then, once per colour instead of once per call. A gradient whose
+     values change from frame to frame (light that eases, sound that beats) is computed by Firefox in software and
+     handed to the graphics card as a picture every time: 42 of them cost 67 ms per frame on a large screen, the same
+     glows as scaled images nothing measurable (dev/perf.md, "0.32.3"). */
+  function disc(color) {
+    if (discs[color]) return discs[color]
+    if (discCount >= DISC_MAX) { discs = {}; discCount = 0 }
+    const size = 256, c = document.createElement('canvas')
+    c.width = c.height = size
+    const g = c.getContext('2d'), gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    gr.addColorStop(0, rgba(color, 1)); gr.addColorStop(0.5, rgba(color, 0.45)); gr.addColorStop(1, rgba(color, 0))
+    g.fillStyle = gr; g.fillRect(0, 0, size, size)
+    discCount++
+    return (discs[color] = c)
   }
   // Put the outline of the building where the painted plan currently is during a gesture (moved, scaled).
   function moved(mask, s) {
@@ -608,7 +650,17 @@
     const beamsOf = tint => beamSets[tint] || (beamSets[tint] = BEAM_PROFILES.map((profile, shape) => beam(tint, shape)))
     let hot = { mask: null, key: 0, edges: [], total: 0 }   // walls that give off heat (hotWalls)
     let mirrorTint = '', mirrorPattern = null   // the sky the puddles mirror (mirror), as a pattern
-    const glaze = document.createElement('canvas'), glazeCtx = glaze.getContext('2d')   // scratch: the mirror laid into a frost patch (since 0.30)
+    /* The mirror of the sky on the hoarfrost (since 0.30) lies on a layer of its own for all patches together (since
+       0.32.3): `glaze` takes the sky once per frame, `glazeMask` holds the outlines of all patches and cuts it to
+       shape (drawn anew only when the plan lies differently, glazeFor). Before, every patch had its content and
+       outline brought together in a scratch image – three large steps per patch and frame, which Firefox ran in
+       software: 170 ms per frame with 42 patches on a large screen (dev/perf.md, "0.32.3"). Both layers are as large
+       as the frame at most GLAZE_PIXELS pixels: the mirror is a soft hint, it needs no fine grain. */
+    const glaze = document.createElement('canvas'), glazeCtx = glaze.getContext('2d')
+    const glazeMask = document.createElement('canvas'), glazeMaskCtx = glazeMask.getContext('2d')
+    let glazeFor = null                   // what glazeMask was drawn for: [patches, number shown, position and scale of the plan, size]
+    let cuts = {}, cutCount = 0           // silhouettes of the plan symbols to punch out (cutout)
+    const stencils = {}                   // shapes punched out in every frame, as images (stencil)
     const mirrorPan = [0, 0]              // … and how far it has drifted with the wind (grid cells)
     let flashNow = 0                      // brightness of the lightning in the frame drawn last (the puddles mirror it)
     let puddleShape = null, wet = 0       // puddles: for which building they lie and how large they are right now (0…1.3)
@@ -1076,20 +1128,21 @@
       // away) – that way no drop and no light sticks to the wall.
       const wall = mask.wall || 6
       // Punch the building out of the image (on request with a free margin all around).
-      const punch = (c, margin) => {
-        c.save()
-        c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.strokeStyle = '#000'
-        c.lineJoin = 'round'; c.lineCap = 'round'
-        c.beginPath()
-        for (const p of mask.polys || []) { if (p.length < 3) continue; c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.closePath() }
-        for (const p of mask.walls || []) { if (p.length < 2) continue; c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]) }
-        if (margin) { c.globalAlpha = 0.55; c.lineWidth = wall + 2 * (MARGIN + FEATHER); c.stroke() }
-        c.globalAlpha = 1; c.lineWidth = wall + (margin ? 2 * MARGIN : 0); c.stroke()
-        c.beginPath()
-        for (const p of mask.polys || []) { if (p.length < 3) continue; c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.closePath() }
-        c.fill()
-        c.restore()
-      }
+      const punch = (c, margin) => takeAway(c, margin ? 'margin' : 'walls', [], painted, mask, (g, m) => {
+        const half = (m.wall || 6) / 2
+        // Outlines and walls, widened to r on both sides – filled, not stroked (see `thick`).
+        const widen = r => {
+          g.beginPath()
+          for (const p of m.polys || []) if (p.length >= 3) thick(g, p, true, r)
+          for (const p of m.walls || []) if (p.length >= 2) thick(g, p, false, r)
+          g.fill()
+        }
+        if (margin) { g.globalAlpha = 0.55; widen(half + MARGIN + FEATHER) }
+        g.globalAlpha = 1; widen(half + (margin ? MARGIN : 0))
+        g.beginPath()
+        for (const p of m.polys || []) { if (p.length < 3) continue; g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]); g.closePath() }
+        g.fill()
+      })
       // Margin image: draw -> punch out with a margin -> lay onto the main image -> clear. `edgeUsed` saves the copying
       // if nothing was drawn.
       /* The first group of such layers (ground, puddles, hoarfrost, sunlight) needs no second image (since 0.30.3):
@@ -1199,6 +1252,7 @@
         // frost: on the sunny side of the house less of it is left than in its shadow.
         const strength = FROST_ALPHA * k * (1 - 0.3 * dark) * (0.25 + 0.75 * cold)
         const scale = 4.6 * v.s / 128      // one tile of the mirror covers 4.6 grid cells (as in the puddles)
+        const iced = []                    // the patches in the frame that mirror the sky: [x, y, half, patch]
         for (const p of frost.slice(0, some)) {
           const half = p.r * v.s / FROST_UNIT / 2, x = v.x + p.x * v.s, y = v.y + p.y * v.s, far = half * 1.42   // turned: the diagonal
           if (x + far < box.x || x - far > bx1 || y + far < box.y || y - far > by1) continue
@@ -1207,34 +1261,45 @@
           ctx.save(); ctx.translate(x, y); ctx.rotate(p.rot)
           ctx.drawImage(p.img, -half, -half, half * 2, half * 2)
           ctx.restore()
-          // a faint mirror of the sky lies on the ice (since 0.30): the drifting clouds of the puddles, far
-          // subtler – and at night the stars. Content and outline meet in the scratch image (glaze).
-          if (icy && mirrorPattern) {
-            const size = Math.ceil(far * 2), g = glazeCtx
-            if (glaze.width < size || glaze.height < size) { glaze.width = size; glaze.height = size }
-            g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'
-            g.clearRect(0, 0, size, size)
-            const ox = v.x + mirrorPan[0] * v.s - (x - size / 2), oy = v.y + mirrorPan[1] * v.s - (y - size / 2)
-            g.save(); g.globalAlpha = FROST_MIRROR_CLOUD * (0.5 + 0.5 * day)
-            g.translate(ox, oy); g.scale(scale, scale); g.fillStyle = mirrorPattern
-            g.fillRect(-ox / scale, -oy / scale, size / scale, size / scale); g.restore()
-            if (dark > 0.15 && stars.length) {
-              g.fillStyle = col.star
-              for (const s of stars) {
-                const sx = box.x + s.u * box.w - x + size / 2, sy = box.y + s.v * box.h - y + size / 2
-                if (sx < 0 || sy < 0 || sx > size || sy > size) continue
-                g.globalAlpha = twinkle(s)
-                g.beginPath(); g.arc(sx, sy, s.r, 0, TAU); g.fill()
-              }
-            }
-            g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1
-            g.translate(size / 2, size / 2); g.rotate(p.rot)
-            g.drawImage(p.mask, -half, -half, half * 2, half * 2)
-            g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'
-            ctx.globalAlpha = FROST_MIRROR * k * (0.25 + 0.75 * cold)
-            ctx.drawImage(glaze, 0, 0, size, size, x - size / 2, y - size / 2, size, size)
-          }
+          if (icy && mirrorPattern) iced.push([x, y, half, p])
           frostShown++
+        }
+        // a faint mirror of the sky lies on the ice (since 0.30): the drifting clouds of the puddles, far subtler –
+        // and at night the stars. Content and outline meet on the layer `glaze`, for all patches at once.
+        if (iced.length) {
+          const dens = Math.min(dpr, Math.sqrt(GLAZE_PIXELS / (W * H))), gw = Math.ceil(W * dens), gh = Math.ceil(H * dens), g = glazeCtx
+          if (glaze.width !== gw || glaze.height !== gh) { glaze.width = glazeMask.width = gw; glaze.height = glazeMask.height = gh; glazeFor = null }
+          const sig = [frost, iced.length, v.x, v.y, v.s]
+          if (!glazeFor || sig.some((val, i) => val !== glazeFor[i])) {
+            const m = glazeMaskCtx
+            glazeFor = sig
+            m.setTransform(dens, 0, 0, dens, 0, 0); m.clearRect(0, 0, W, H)
+            for (const [x, y, half, p] of iced) { m.save(); m.translate(x, y); m.rotate(p.rot); m.drawImage(p.mask, -half, -half, half * 2, half * 2); m.restore() }
+          }
+          // the area the patches cover (their squares may stand turned: the diagonal), within the frame
+          let x0 = bx1, y0 = by1, x1 = box.x, y1 = box.y
+          for (const [x, y, half] of iced) { const far = half * 1.42; x0 = Math.min(x0, x - far); y0 = Math.min(y0, y - far); x1 = Math.max(x1, x + far); y1 = Math.max(y1, y + far) }
+          x0 = Math.max(x0, box.x); y0 = Math.max(y0, box.y); x1 = Math.min(x1, bx1); y1 = Math.min(y1, by1)
+          g.setTransform(dens, 0, 0, dens, 0, 0); g.globalCompositeOperation = 'source-over'
+          g.clearRect(0, 0, W, H)
+          const ox = v.x + mirrorPan[0] * v.s, oy = v.y + mirrorPan[1] * v.s
+          g.save(); g.globalAlpha = FROST_MIRROR_CLOUD * (0.5 + 0.5 * day)
+          g.translate(ox, oy); g.scale(scale, scale); g.fillStyle = mirrorPattern
+          g.fillRect((x0 - ox) / scale, (y0 - oy) / scale, (x1 - x0) / scale, (y1 - y0) / scale); g.restore()
+          if (dark > 0.15 && stars.length) {
+            g.fillStyle = col.star
+            for (const s of stars) {
+              const sx = box.x + s.u * box.w, sy = box.y + s.v * box.h
+              if (sx < x0 || sy < y0 || sx > x1 || sy > y1) continue
+              g.globalAlpha = twinkle(s)
+              g.beginPath(); g.arc(sx, sy, s.r, 0, TAU); g.fill()
+            }
+          }
+          g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1
+          g.drawImage(glazeMask, 0, 0)
+          g.globalCompositeOperation = 'source-over'
+          ctx.globalAlpha = FROST_MIRROR * k * (0.25 + 0.75 * cold)
+          ctx.drawImage(glaze, 0, 0, gw, gh, 0, 0, gw / dens, gh / dens)
         }
       }
       stats.frost = frostShown
@@ -1429,7 +1494,7 @@
           ctx.restore()
         }
         ctx.globalCompositeOperation = 'source-over'
-        if (lit) blocked = shadeRays(mask, ax, ay)
+        if (lit) blocked = shadeRays(painted, mask, ax, ay)
         flushEdge()
       }
       stats.rays = lit
@@ -1780,11 +1845,10 @@
         c.beginPath()
         for (const poly of polys) { if (poly.length < 3) continue; c.moveTo(poly[0][0], poly[0][1]); for (let i = 1; i < poly.length; i++) c.lineTo(poly[i][0], poly[i][1]); c.closePath() }
       }
-      // a round glow that fades outwards
+      // a round glow that fades outwards – the image of it (disc), scaled, in place of a gradient per call
       const glow = (x, y, r, color, alpha) => {
-        const g = c.createRadialGradient(x, y, 0, x, y, r)
-        g.addColorStop(0, rgba(color, alpha)); g.addColorStop(0.5, rgba(color, alpha * 0.45)); g.addColorStop(1, rgba(color, 0))
-        c.globalAlpha = 1; c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r)
+        c.globalAlpha = clamp(alpha, 0, 1); c.drawImage(disc(color), x - r, y - r, 2 * r, 2 * r)
+        c.globalAlpha = 1
       }
       // lay the image of a light patch (pane) onto the floor: its top edge from a to b, running along (lx, ly) – pixels
       // per grid cell – from `near` to `near + deep` cells
@@ -2116,11 +2180,10 @@
         stats.sound++
       }
       // the walls stay free: the rooms reach to the middle of their walls
-      c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.strokeStyle = '#000'
-      c.lineJoin = 'round'; c.lineCap = 'round'; c.lineWidth = wall
+      c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'
       c.beginPath()
-      for (const p of mask.walls || []) { if (p.length < 2) continue; c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]) }
-      c.stroke()
+      for (const p of mask.walls || []) if (p.length >= 2) thick(c, p, false, wall / 2)
+      c.fill()
       c.globalCompositeOperation = 'source-over'
       // … except in an open door the glow passes: its threshold gets the glow back
       //   (all thresholds as one clip, the light laid in once – since 0.28, before once per door)
@@ -2155,8 +2218,7 @@
       //    their scale and turn – window light, lamp light and sound lie around them, never on them
       if (indoor.symbols && indoor.symbols.length) {
         const edge = 1.5 * clamp(v.s / 30, 0.55, 1) + 2.5   // px: the line of the symbol (app.css .fp-sym) and a margin
-        c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'; c.strokeStyle = '#000'
-        c.lineJoin = 'round'; c.lineCap = 'round'
+        c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'
         for (const s of indoor.symbols) {
           const p = at([s.x, s.y]), sc = s.m * v.s, sym = HO.planSymbols && HO.planSymbols[s.key]
           if (!sym || !(sc > 0)) continue
@@ -2164,11 +2226,8 @@
           c.save()
           c.translate(p[0], p[1]); c.rotate((s.rot || 0) * Math.PI / 180)
           if (parts) {
-            c.scale(sc, sc); c.translate(-24, -24); c.lineWidth = edge / sc
-            for (const part of parts) {
-              if (part.fill) c.fill(part.p)
-              c.stroke(part.p)
-            }
+            const cut = cutout(s, sym, parts, sc, edge), half = cut.units * sc
+            c.drawImage(cut.cv, -half, -half, 2 * half, 2 * half)
           } else {
             const w = sym.w * (s.ax || 1) * sc, h = sym.h * (s.ay || 1) * sc
             c.fillRect(-w / 2 - edge, -h / 2 - edge, w + 2 * edge, h + 2 * edge)
@@ -2203,13 +2262,89 @@
       }
       return (hot = { mask, key, edges, total })
     }
+    /* Stencils (since 0.32.3): what is punched out of the image in every frame – the building with and without its
+       margin, the shadow shafts – is the same shape as long as the plan lies still. It is drawn once, in black, into an
+       image of its own (`paint`, which gets its context in the coordinates of the view and may return a number, kept
+       as `info`) and from then on only laid on (cut). Drawn anew when `key` changes – the mask of the plan is a new
+       object whenever the plan lies differently. Before, the shapes were filled into the image itself, nine large
+       paths per frame; Firefox prepares each of them in software, and its frames came half as often for it
+       (dev/perf.md, "0.32.3"). A stencil has at most STENCIL_PIXELS pixels: its rims are soft transitions.
+       It reaches beyond the frame on every side (stencilPad), so that it can move along with the plan (takeAway). */
+    function stencil(name, key, paint) {
+      const s = stencils[name] || (stencils[name] = { cv: document.createElement('canvas'), key: null, info: 0, dens: 1, pad: 0 })
+      const pad = stencilPad(), fw = W + 2 * pad, fh = H + 2 * pad
+      const dens = Math.min(dpr, Math.sqrt(STENCIL_PIXELS / (fw * fh))), w = Math.ceil(fw * dens), h = Math.ceil(fh * dens)
+      if (s.cv.width !== w || s.cv.height !== h) { s.cv.width = w; s.cv.height = h; s.key = null }
+      if (s.key && s.key.length === key.length && key.every((val, i) => val === s.key[i])) return s
+      const g = s.cv.getContext('2d')
+      s.key = key; s.dens = dens; s.pad = pad
+      g.setTransform(dens, 0, 0, dens, pad * dens, pad * dens); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+      g.clearRect(-pad, -pad, fw, fh); g.fillStyle = '#000'
+      s.info = paint(g) || 0
+      return s
+    }
+    // pixels a stencil reaches beyond the frame on every side (none on economical devices: memory)
+    function stencilPad() { return OLD ? 0 : Math.round(Math.min(W, H) * STENCIL_PAD) }
+    // Does a stencil drawn for the painted plan still cover the whole frame when it is moved along by `sh`?
+    function covers(sh) {
+      const pad = stencilPad()
+      if (!pad || sh.k < STENCIL_ZOOM[0] || sh.k > STENCIL_ZOOM[1]) return false
+      return sh.x - pad * sh.k <= 0 && sh.y - pad * sh.k <= 0 && sh.x + (W + pad) * sh.k >= W && sh.y + (H + pad) * sh.k >= H
+    }
+    /* Take a shape of the plan away from the image `c` (destination-out), through its stencil `name`. `paint(g, m)`
+       draws the shape for the mask `m`. During a gesture the stencil of the painted plan is kept and laid on moved
+       and scaled like the plan itself (shift) – nothing is drawn anew while the plan moves, as long as the stencil
+       still covers the frame and the zoom stays within STENCIL_ZOOM; beyond that the shape is drawn for the moved
+       mask, once per frame. `extra` = further values the shape depends on. Returns what `paint` returned. */
+    function takeAway(c, name, extra, painted, mask, paint) {
+      const sh = shift && covers(shift) ? shift : null, of = sh ? painted : mask
+      const s = stencil(name, [of].concat(extra), g => paint(g, of))
+      const k = sh ? sh.k : 1, x = sh ? sh.x : 0, y = sh ? sh.y : 0
+      c.save()
+      c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1
+      c.drawImage(s.cv, x - s.pad * k, y - s.pad * k, s.cv.width / s.dens * k, s.cv.height / s.dens * k)
+      c.restore()
+      return s.info
+    }
+    /* The silhouette of a plan symbol as a small image (since 0.32.3): bodies filled, every line traced `edge` pixels
+       wide – drawn once, in black, and then laid onto the inside layer with destination-out. Tracing the lines there
+       directly was a stroke that punches out (see `thick`). Kept per symbol, stretch and scale; the scale in steps
+       of CUT_STEP, so that a zoom gesture does not draw every symbol anew in every frame (the image is laid on in the
+       exact size, the margin differs by a fraction of a pixel). Returns {cv, units}: the image and half its edge in
+       units of the symbol (times the scale = pixels of the view). */
+    function cutout(s, sym, parts, sc, edge) {
+      const ax = s.ax || 1, ay = s.ay || 1, notch = Math.round(Math.log(sc * dpr) / Math.log(CUT_STEP))
+      const key = s.key + '|' + ax + '|' + ay + '|' + notch
+      if (cuts[key]) return cuts[key]
+      if (cutCount >= CUT_MAX) { cuts = {}; cutCount = 0 }
+      const scale = Math.pow(CUT_STEP, notch) / dpr      // pixels of the view per unit of the symbol, at this notch
+      const units = Math.max(sym.w * ax, sym.h * ay, 48) / 2 + (edge + 2) / scale   // half the edge in units of the symbol
+      const dense = Math.min(dpr, 1024 / (units * scale))      // pixels of the image per pixel of the view
+      const cv = document.createElement('canvas'), size = Math.max(2, Math.ceil(2 * units * scale * dense))
+      cv.width = cv.height = size
+      const g = cv.getContext('2d')
+      g.setTransform(scale * dense, 0, 0, scale * dense, size / 2, size / 2); g.translate(-24, -24)
+      g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = edge / scale
+      for (const part of parts) {
+        if (part.fill) g.fill(part.p)
+        g.stroke(part.p)
+      }
+      cutCount++
+      return (cuts[key] = { cv, units: size / (2 * scale * dense) })
+    }
     /* Shadow shaft of the building in the sun rays: light that hits the house does not continue behind it. The rooms of
        the floor shown are swept along the light (ax, ay) beyond the frame – the room itself plus one parallelogram per
        edge – and punched out of the margin image, on which only the rays lie right now; the walls and a soft border
-       come along as strokes. Every piece is added with the same sense of rotation, so the nonzero rule fills their
-       union. Returns the number of rooms that throw a shaft. */
-    function shadeRays(mask, ax, ay) {
-      const c = edgeCtx, len = 2 * (W + H), dx = ax * len, dy = ay * len
+       come along as widened outlines (filled, see `thick`). Every piece is added with the same sense of rotation, so
+       the nonzero rule fills their union. The shape is a stencil: drawn once per position of the plan and direction of
+       the light. Returns the number of rooms that throw a shaft. */
+    function shadeRays(painted, mask, ax, ay) {
+      // the light turns with the sun all the time: a new stencil only per SHAFT_TURN of it
+      return takeAway(edgeCtx, 'shafts', [Math.round(Math.atan2(ay, ax) / SHAFT_TURN)], painted, mask, (c, m) => shaftShape(c, m, ax, ay))
+    }
+    // Draw the shadow shafts of shadeRays onto `c`. Returns the number of rooms that throw one.
+    function shaftShape(c, mask, ax, ay) {
+      const len = 2 * (W + H), dx = ax * len, dy = ay * len, pieces = []
       let parts = 0
       // add a closed piece to the path, turned round if needed so that all pieces rotate the same way
       const piece = pts => {
@@ -2217,13 +2352,11 @@
         for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area += (pts[j][0] - pts[i][0]) * (pts[j][1] + pts[i][1])
         if (Math.abs(area) < 1e-6) return
         const list = area > 0 ? pts : pts.slice().reverse()
+        pieces.push(list)
         c.moveTo(list[0][0], list[0][1])
         for (let i = 1; i < list.length; i++) c.lineTo(list[i][0], list[i][1])
         c.closePath()
       }
-      c.save()
-      c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.strokeStyle = '#000'
-      c.lineJoin = 'round'; c.lineCap = 'round'
       c.beginPath()
       for (const p of mask.polys || []) {
         if (p.length < 3) continue
@@ -2234,10 +2367,13 @@
       if (parts) {
         const wall = mask.wall || 6
         c.fill()
-        c.lineWidth = wall; c.stroke()
-        c.globalAlpha = 0.45; c.lineWidth = wall + 2 * FEATHER; c.stroke()
+        for (const [alpha, r] of [[1, wall / 2], [0.45, wall / 2 + FEATHER]]) {
+          c.globalAlpha = alpha
+          c.beginPath()
+          for (const list of pieces) thick(c, list, true, r)
+          c.fill()
+        }
       }
-      c.restore()
       return parts
     }
     // thin, branched lightning bolt at the edge of the image – never above the house (start point outside on the left or right)

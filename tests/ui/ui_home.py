@@ -110,6 +110,22 @@ PIXELS_JS = """() => {
     ripples: s.ripples, rays: s.rays, blocked: s.blocked, frost: s.frost, windows: s.windows, beams: s.beams, moon: s.moon,
     sound: s.sound, haze: s.haze, lamps: s.lamps, symbols: s.symbols, wind: wind ? wind.getAttribute('title') : null }
 }"""
+# Calls the image of the effects must never make (since 0.32.3; dev/perf.md, "0.32.3"): Firefox draws a stroke that punches out
+# (destination-out) in software and fetches the whole canvas from the graphics card for it, and it computes a radial
+# gradient anew whenever its values change. On the large images (the canvas of the effects, its intermediate image, the
+# stencils) both made a frame take 460 ms on a large screen. Small images that are drawn once (hoarfrost, puddles) may.
+SLOW_PATH_JS = """() => {
+  const seen = window.__slowPath = {}, large = c => c.canvas.className === 'fp-fx' || c.canvas.width >= 600
+  const P = CanvasRenderingContext2D.prototype, stroke = P.stroke, radial = P.createRadialGradient
+  P.stroke = function () {
+    if (this.globalCompositeOperation === 'destination-out' && large(this)) seen.stroke = (seen.stroke || 0) + 1
+    return stroke.apply(this, arguments)
+  }
+  P.createRadialGradient = function () {
+    if (large(this)) seen.radial = (seen.radial || 0) + 1
+    return radial.apply(this, arguments)
+  }
+}"""
 # previews with wind from 15 km/h and without snow: leaves drift there; previews with rain: puddles and ripples
 LEAFY = {"partly", "rain", "breeze", "storm", "thunder", "hail"}
 WET = {"drizzle", "rain", "sleet", "storm", "thunder", "hail"}
@@ -126,6 +142,7 @@ def run(p, engine, name, reduced=False, **ctx_args):
     browser = getattr(p, engine).launch()
     ctx = browser.new_context(reduced_motion="reduce" if reduced else "no-preference", **ctx_args)
     ui.detail_view(ctx)
+    ctx.add_init_script("(" + SLOW_PATH_JS + ")()")
     ctx.add_cookies([{"name": auth.COOKIE, "value": token, "url": BASE}])
     page = ctx.new_page()
     errs = []
@@ -283,6 +300,9 @@ def run(p, engine, name, reduced=False, **ctx_args):
         if not page.locator("#fpHost .fp-shadow").count() or bool(night) != (tm == "night"):
             problems.append(f"{name}: Schatten bei {tm} falsch (Hof: {night})")
     page.evaluate("() => { HO.state.fxTime = null }")
+    slow = page.evaluate("() => window.__slowPath")
+    if slow:
+        problems.append(f"{name}: the effects made calls that Firefox draws in software (punching strokes, radial gradients on the large image): {slow}")
     frames = page.evaluate("HO.weatherFx.stats.frames")
     if reduced and frames:
         problems.append(f"{name}: reduzierte Bewegung, trotzdem {frames} Animationsbilder")

@@ -2,6 +2,21 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.32.3 – 2026-12-06
+
+### Behoben
+
+- **Grundriss ruckelt in Firefox nicht mehr.** Mit Wettereffekten lief die Ansicht „Home“ und der Grundriss im Vollbild in Firefox auf einem großen Bildschirm nur mit 2 bis 10 Bildern pro Sekunde – am stärksten bei Frost, mit eingeschalteten Lampen und bei Sonne. Jetzt sind es im Ruhezustand 60. Am Aussehen ändert sich nichts.
+
+### Verbessert
+
+- **Wettereffekte brauchen weniger Rechenzeit, in jedem Browser.** Was in jedem Bild gleich bleibt (die Aussparung des Hauses, die Schatten in den Sonnenstrahlen, der Schein von Licht und Fenstern), wird nur noch einmal vorbereitet und danach wiederverwendet.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Beim Zoomen und beim Schwenken eines vergrößerten Grundrisses kann Firefox weiterhin einzelne Bilder auslassen. Das liegt nicht mehr an den Wettereffekten, sondern am Grundriss selbst, und steht als Nächstes an.
+
 ## 0.32.2 – 2026-12-06
 
 ### Behoben
