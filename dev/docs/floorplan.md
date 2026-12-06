@@ -4,6 +4,49 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.33 – light is cast: shadows, cones through doors, glass, a glow outside; lamp light in the editor
+
+Wish of the operator: rooms are masks that bound the effects sharply; a lamp that is moved along an open door throws a
+cone of light through it that follows the lamp, as in a top-down game; windows let light through, also to the outside;
+no artefacts at walls.
+
+- **Gone:** the path search on a coarse grid (`lightGrid`, `spreadFrom`, `lightFields`, `lampFields`, `l.glow`/`w.glow`
+  from the floor plan). Scaled up, its cells showed as light beyond walls and as steps along them.
+- **What stands in the way** (`floorplan.js` `castNow` → `indoor.cast`, plan units): `solid` = every wall as segments
+  `[ax, ay, bx, by]` with the openings cut out that light passes (an open door, a passage); `glass` = the pieces that
+  are a window; `rooms` = the room areas in the order of `fxMask().polys`; `leaky` = a door to the outside stands
+  open; `rev` counts changes. A door with a contact follows it; without one it is open between two rooms and closed
+  towards the outside. A window behind a roller shutter closed 90 % or more is wall. Cached by walls and openings.
+- **Casting** (`weather_fx.js`, module level): `visible(px, py, segs, far)` = the polygon a point sees (rays to both
+  ends of every segment and just past them, nearest hit, points in a line dropped). `castField(src, cast, canvas)`
+  makes the image of one source: from every point of the source (`pts` – middle and a ring of four for a bubble,
+  3…7 points along a light bar, 3…5 along a window) the area it sees is filled in equal shares (`lighter`), through
+  glass only `GLASS` of it; the room of the source gets the share `amb` everywhere (`LAMP_AMBIENT`, `WINDOW_AMBIENT` –
+  what walls and ceiling throw back); the sum is multiplied by the fade around the source (`falloffOf`: full at the
+  source, half after `half` cells, gone at `reach`; one image per shape, `FALL_MAX` kept). Several points give the
+  half shadow. A point right on a wall steps back into the room (`settle`).
+- **Sharp where it must be:** the image is small (`castRes`: 20 px per cell for lamps, 10 for windows, less on frugal
+  devices) and soft. It comes with `clip` – the outlines of what the points see through glass, plus the room – and
+  the frame cuts to them at the scale of the screen (`clipTo`), inside the clip of all rooms. So no light lies behind
+  a wall at any zoom. **Never draw a cast image without its clip.**
+- **When it is cast:** a lamp when it stands elsewhere, has another shape or `cast.rev` changed (`m.where`, the
+  canvas `m.bake` is reused – dragging a lamp makes no new one); a window per place and `rev` (`paneFields`).
+  Switching, dimming, colours and effects never cast. `stats.casts` counts. `sigOf` carries `rev` and the place of
+  every lamp, so the calm image follows a move.
+- **Outside:** lamps whose light leaves the house (`field.out`: glass in reach or `leaky`) are drawn once more on
+  everything but the rooms (`clip('evenodd')`), at `LAMP_OUT`, fainter by day. The walls are punched out afterwards as
+  before; the thresholds of open doors get the light back.
+- **Window light** (sky) uses the same way (`windowSource`, `paneField`); patch, shafts and bloom are unchanged.
+- **Editor:** `syncFx` mounts the canvas while editing too, with the lamps only (no weather, no window light, no
+  sound). Every render of a drag hands over the new place; only the dragged lamp is cast anew.
+- **No sheet:** under the camera the plan lies on the ground of its frame; `.fp-plane` stays in the SVG without
+  fill and stroke as the measure of the area (`ui_panel` reads it). Every room has a floor that covers the dotted
+  ground (`roomSVG`, `.fp-room .floor`; not in the editor, whose grid is needed inside the rooms).
+- **Seen in Chromium** (UI tests and the README pictures); the cost is not measured yet (`dev/measure.py frontend`,
+  Firefox) and the strengths are a first guess – `Roadmap.md`, section 3.
+- **Tests:** `ui_home` (the light of a load is cast, and cast anew after a move). The reference images of `ui_visual`
+  change.
+
 ## Since 0.32.3 – what the effects must not draw (Firefox)
 
 Chrome draws every call on a 2D canvas with the graphics card; Firefox leaves that path for a few calls, and on a

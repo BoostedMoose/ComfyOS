@@ -575,6 +575,7 @@ button.stat[disabled] { cursor: default; }
 .fp-svg { display: block; margin: 0 auto; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
 .fp-grid-dot { fill: #303036; }
 .fp-room .body { stroke: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.fp-room .floor { fill: var(--bg-2); stroke: none; }   /* the floor of a room covers the dotted ground (since 0.33) */
 .fp-room.sel .body { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; fill-opacity: 1; }
 .fp-wall .wall { fill: none; stroke: #9b99a4; stroke-width: calc(4.5px * var(--fp-k, 1)); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .fp-wall.sel .wall { stroke: var(--accent); }
@@ -955,7 +956,7 @@ body.chromeless #toasts { bottom: calc(var(--safe-b) + 16px); }
   background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px); }
 .fp-wrap.view.cam:active { cursor: grabbing; }
 .fp-wrap.cam .fp-svg { margin: 0; border: 0; border-radius: 0; background: none; }
-.fp-plane { fill: var(--bg-2); stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fp-plane { fill: none; stroke: none; pointer-events: none; }   /* the sheet is not drawn since 0.33: the plan lies on the ground of its frame */
 .fp-wrap.cam .fp-legend { left: 16px; bottom: calc(var(--safe-b) + 16px); }
 .pv-bar { position: absolute; z-index: 3; display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .pv-bar > * { pointer-events: auto; }

@@ -2,6 +2,24 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.33.0 – 2026-12-06
+
+### Neu
+
+- **Lampen werfen Licht und Schatten.** Das Licht im Grundriss ist neu gebaut: Jede Lampe leuchtet von ihrem Platz aus genau das an, was sie von dort sieht. Wände werfen Schatten, durch eine offene Tür fällt ein Lichtkegel ins nächste Zimmer, und er wandert mit, wenn die Lampe woanders steht. Ein Raum ist dabei eine klare Grenze: Hinter einer Wand ist es dunkel, an den Wänden gibt es keine hellen Säume und Stufen mehr.
+- **Licht durch Fenster und Türen.** Fenster lassen Lampenlicht gedämpft durch – in den Nachbarraum und nach draußen, wo rund um ein erleuchtetes Fenster ein leichter Schein liegt. Eine Tür lässt Licht nur durch, wenn sie offen ist: Meldet ihr Kontakt „geschlossen“, bleibt es dahinter dunkel. Eine Haustür ohne Kontakt gilt als geschlossen, ein Fenster hinter einem geschlossenen Rollladen ebenso.
+- **Lampenlicht im Editor.** Beim Bearbeiten des Grundrisses leuchten eingeschaltete Lampen jetzt mit. Ziehst du eine Lampe an einer offenen Tür entlang, siehst du den Lichtkegel dabei durch die Tür wandern – so findest du den richtigen Platz.
+
+### Verbessert
+
+- **Tageslicht durch die Fenster** fällt auf dieselbe Weise in die Räume: Es füllt den Raum des Fensters und scheint durch offene Türen weiter, statt sich um Ecken zu legen.
+- **Der Grundriss liegt direkt auf dem Punktraster.** Der zusätzliche Rahmen um den Plan ist entfallen; im Haus verdeckt der Boden der Räume das Raster.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Der Schein der Lampen sieht etwas anders aus als bisher: Räume hinter einer geschlossenen Tür oder um eine Ecke bleiben dunkler, dafür ist klar zu sehen, woher das Licht kommt.
+
 ## 0.32.3 – 2026-12-06
 
 ### Behoben

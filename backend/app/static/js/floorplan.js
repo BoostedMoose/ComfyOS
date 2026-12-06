@@ -1360,7 +1360,10 @@
         const d = 'M' + face.poly.map(p => p.join(' ')).join('L') + 'Z'
         const sel = room && isSel('room', room.id)
         // the highlight (pointing, tapping) is set by markRooms() – it is deliberately not in the markup, see renderSVG
-        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}"><path class="body" d="${d}" fill="${fill}"/></g>`
+        // under the camera the plan lies on the dotted ground of its frame (no sheet since 0.33): the floor of a room
+        // covers it, the dots show only around the house – not in the editor, whose grid is needed inside the rooms
+        const floor = cam && !st.editing ? `<path class="floor" d="${d}"/>` : ''
+        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}">${floor}<path class="body" d="${d}" fill="${fill}"/></g>`
       }
       // Label of a room in the editor: name and – if there is room – temperature, in a size fitting the scale.
       function roomTextSVG({ face, room }, rb, u) {
@@ -1732,7 +1735,9 @@
         const rb = roomById(), db = devById(), lay = layout()
         // stroke widths (CSS) scale along: slimmer on the phone, full width from about 30 px per cell
         svg.style.setProperty('--fp-k', clamp(st.ppu / 30, 0.55, 1).toFixed(3))
-        let s = cam ? `<rect class="fp-plane" x="0" y="0" width="${W}" height="${H}" rx="${8 * u}"/>` : ''
+        // the sheet of the plan: since 0.33 not drawn any more (the plan lies on the ground of its frame, without a
+        // frame of its own) – it stays as the measure of the area for whoever asks where the plan lies
+        let s = cam ? `<rect class="fp-plane" x="0" y="0" width="${W}" height="${H}"/>` : ''
         s += `<defs><pattern id="fpdots" width="1" height="1" patternUnits="userSpaceOnUse"><circle class="fp-grid-dot" cx="0" cy="0" r="${1.3 * u}"/></pattern></defs>`
         if (st.editing) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#fpdots)"/>`
         s += shadowSVG(lay) + underlaySVG() + decksSVG(lay)
@@ -1988,7 +1993,7 @@
       }
       /* What the effects show inside the rooms (since 0.27, plan units): `windows` = the windows in an outer wall – a, b,
          n = unit vector into the room, room = index of the room area (as in fxMask().polys), open = share of light a
-         docked roller shutter lets through, glow = how its light spreads through the home (lightFields); `doors` = doors
+         docked roller shutter lets through; `doors` = doors
          and passages between two rooms that light can pass (since 0.27.1) – a, b, n = unit vector into rooms[0],
          rooms = the two room indices; a door whose contact reports it closed is left out, one without a contact counts
          as open; `speakers` = every placed device or group that plays right now – x, y, r = radius of its symbol, room,
@@ -2002,7 +2007,8 @@
          source (bubble: r; plan symbol: rot, lw, lh, round and – for a halo along its outline – key, m, ax, ay),
          colours = what the lamp shines right now (HO.lightColors:
          white tone, colour or the points of a gradient), level = brightness 0…1, effect = running light effect or null,
-         glow = how its light spreads (lampFields, like the window light: walls stop it, open doors let it through).
+         segs = pixels a running effect plays over. How the light of windows and lamps falls is cast by the effects
+         against `cast` (since 0.33, castNow): walls throw shadows, open doors and windows let it through.
          Loads (since 0.29, "Verbraucher") take part like devices while the device they hang on is on: a light as a lamp
          (id `load:<id>`, its white tone or colour and brightness, the effect of its kind), a radio or TV as a speaker.
          light = false: no window light (Basic, weather effects switched off); the button "Effekte" (st.effects) switches
@@ -2029,10 +2035,6 @@
           if (room < 0) continue
           const shut = dockedDevices(o, db).filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
           windows.push({ a: o.a, b: o.b, n, room, open: shut.length ? clamp(1 - Math.max.apply(null, shut) / 100, 0, 1) : 1 })
-        }
-        if (windows.length) {
-          const fields = lightFields(windows, doors, fs.map(f => f.poly))
-          windows.forEach((w, i) => { w.glow = fields[i] })
         }
         // lamps: what they shine right now – a Home Base lamp without a light model counts as warm white, full brightness
         const shine = d => d && d.kind === 'light' && d.on && d.online ? HO.lightColors(d) : []
@@ -2067,10 +2069,6 @@
           lamps.push({ id: 'load:' + l.id, x: l.x, y: l.y, room, shape, colors: [loadRgb(l)],
             level: level({ brightness: loadBrightness(l) }), effect: kind.effect || null })
         }
-        if (lamps.length) {
-          const fields = lampFields(lamps, doors, fs.map(f => f.poly))
-          lamps.forEach((l, i) => { l.glow = fields[i] })
-        }
         // a further part (surround speaker, sub, second box of a stereo pair) sounds with its main device: its state counts
         const sound = d => d && !HO.caps.has(d, 'playing') && d.part_of && db[d.part_of] ? db[d.part_of] : d
         const plays = d => { const m = sound(d); return !!m && !!d.online && m.online && HO.caps.has(m, 'playing') && !!m.playing && !m.muted && (m.volume == null || m.volume > 0) }
@@ -2091,178 +2089,67 @@
           const room = roomOf([l.x, l.y]), box = symbolBox(l, u)
           if (room >= 0) speakers.push({ x: l.x, y: l.y, r: box ? Math.max(box.hw, box.hh) : R, room, level: 0.5 })
         }
-        return { windows, doors, speakers, lamps, bubbles: st.bubbles || [], symbols: st.symbols || [] }
+        const cast = windows.length || lamps.length ? castNow(db, fs, roomOf) : null
+        return { windows, doors, speakers, lamps, cast, bubbles: st.bubbles || [], symbols: st.symbols || [] }
       }
-      const LIGHT_HALF = 3.2, LIGHT_R = 13     // grid cells: half-value distance of the light and where it ends
-      const LAMP_HALF = 1.5, LAMP_R = 7, LAMP_SEED = 0.3   // lamps (since 0.28): shorter reach; a bubble lights from a small disc
-      let lightCache = { key: '', list: [] }, gridCache = { key: '', grid: null, rev: 0 }, lampCache = new Map()
-      /* How light spreads through the home (windows since 0.27.1, lamps since 0.28) – the way the heat map spreads
-         warmth: on a coarse grid the path from the source through the rooms is measured (Dijkstra, 8 neighbours, no
-         diagonal through wall corners); walls stop the light, the doors handed over let it through, so a bright room
-         lights the next one through its open door. Per source a small image comes out whose opacity falls off with the
-         path – half of it is left after `half` cells, a long soft tail runs out at `reach` –, with its place in plan
-         units: {img, x, y, w, h} (null if the source lights nothing). The cells under a wall are blocked for the path,
-         but they get the light of their own side afterwards (the room their centre lies in): otherwise a dark cushion
-         would stand between the light and every wall. The effects draw every image as bright and in the colour its
-         source has right now (sky, sun, shutter; the light of a lamp) – so only the plan, the doors and the place of the
-         source decide about a new computation, never the weather, the time or the state of a lamp. */
-      // The grid of one floor with its doors: which cells block the light, which room every cell lies in (-1 = outside).
-      function lightGrid(doors, polys) {
-        const { width: W, height: H } = st.plan
-        const key = JSON.stringify([W, H, st.floorId, st.plan.walls, doors.map(d => [d.a, d.b])])
-        if (gridCache.key === key) return gridCache.grid
-        const cs = Math.max(0.2, W / 150), gw = Math.ceil(W / cs), gh = Math.ceil(H / cs), N = gw * gh, mid = i => (i + 0.5) * cs
-        // 1) blocking: outside the rooms, walls; open doors again
-        const blocked = new Uint8Array(N), room = new Int16Array(N)
-        for (let y = 0; y < gh; y++) {
-          for (let x = 0; x < gw; x++) {
-            const i = y * gw + x
-            room[i] = polys.findIndex(poly => inside(poly, [mid(x), mid(y)]))
-            if (room[i] < 0) blocked[i] = 1
+      let castCache = { key: '', val: null, rev: 0 }
+      /* What stands in the way of light on the floor shown (since 0.33, plan units) – the effects cast the light of
+         every lamp and window against it (weather_fx.js `castField`: what a source sees is lit, a wall throws a shadow,
+         an opening lets a cone of light through). `solid` = the walls as segments [ax, ay, bx, by] without their
+         openings that light passes: an open door, a passage; `glass` = the pieces of wall that are a window – light
+         passes them dimmed, to the next room and to the outside. A door whose docked contact reports it closed stays
+         wall; one without a contact counts as open between two rooms and as closed towards the outside (a front door
+         is shut). A window behind a closed roller shutter stays wall. `rooms` = the room areas, in the order of
+         fxMask().polys; `leaky` = a door or passage to the outside stands open; `rev` counts every change, so the
+         effects cast anew only then. */
+      function castNow(db, fs, roomOf) {
+        const cuts = []
+        for (const o of st.plan.openings) {
+          const L = dist(o.a, o.b)
+          if (L < 0.2) continue
+          if (o.type === 'window') {
+            const shut = dockedDevices(o, db).filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
+            if (!shut.length || Math.max.apply(null, shut) < 90) cuts.push({ a: o.a, b: o.b, glass: true })
+          } else if (o.type === 'door' || o.type === 'passage') {
+            const contacts = dockedDevices(o, db).filter(d => isContact(d) && d.online)
+            const m = midOf(o.a, o.b), n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L]
+            const inner = roomOf([m[0] + n[0] * 0.4, m[1] + n[1] * 0.4]) >= 0 && roomOf([m[0] - n[0] * 0.4, m[1] - n[1] * 0.4]) >= 0
+            if (contacts.length ? contacts.some(d => d.open) : inner || o.type === 'passage') cuts.push({ a: o.a, b: o.b, glass: false, out: !inner })
           }
         }
-        // block or release all cells within distance r around a segment
-        const stamp = (a, b, r, val) => {
-          const x0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) / cs)), x1 = Math.min(gw - 1, Math.ceil((Math.max(a[0], b[0]) + r) / cs))
-          const y0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) / cs)), y1 = Math.min(gh - 1, Math.ceil((Math.max(a[1], b[1]) + r) / cs))
-          for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (project([mid(x), mid(y)], a, b).d < r) blocked[y * gw + x] = val
+        const key = JSON.stringify([st.floorId, st.plan.walls, cuts])
+        if (castCache.key === key) return castCache.val
+        // where c0 + c1·s lies between lo and hi on the stretch s = 0…1, or null
+        const range = (c0, c1, lo, hi) => {
+          if (Math.abs(c1) < 1e-9) return c0 >= lo && c0 <= hi ? [0, 1] : null
+          const s0 = (lo - c0) / c1, s1 = (hi - c0) / c1, from = Math.max(0, Math.min(s0, s1)), to = Math.min(1, Math.max(s0, s1))
+          return to - from > 1e-6 ? [from, to] : null
         }
-        for (const w of st.plan.walls) { const f = flatten(w); for (let i = 0; i < f.length - 1; i++) stamp(f[i], f[i + 1], cs * 0.8, 1) }
-        for (const d of doors) stamp(d.a, d.b, cs * 1.3, 0)
-        const grid = { rev: gridCache.rev + 1, cs, gw, gh, N, blocked, room, dd: new Float64Array(N), lit: new Float64Array(N) }
-        gridCache = { key, grid, rev: grid.rev }
-        return grid
-      }
-      // 2) The path distance from the seed cells (distance 0) through the grid, and 3) the image of what it reaches.
-      function spreadFrom(grid, seeds, half, reach) {
-        const { cs, gw, gh, N, blocked, room, dd, lit } = grid
-        dd.fill(Infinity)
-        const heap = []
-        const push = (d, i) => { heap.push([d, i]); let c = heap.length - 1; while (c > 0) { const pa = (c - 1) >> 1; if (heap[pa][0] <= heap[c][0]) break; [heap[pa], heap[c]] = [heap[c], heap[pa]]; c = pa } }
-        // take the nearest cell off the heap
-        const pop = () => {
-          const top = heap[0], last = heap.pop()
-          if (!heap.length) return top
-          heap[0] = last
-          for (let c = 0; ;) {
-            const l = 2 * c + 1, r = l + 1
-            let m = c
-            if (l < heap.length && heap[l][0] < heap[m][0]) m = l
-            if (r < heap.length && heap[r][0] < heap[m][0]) m = r
-            if (m === c) break
-            [heap[m], heap[c]] = [heap[c], heap[m]]; c = m
-          }
-          return top
-        }
-        for (const i0 of seeds) if (dd[i0] !== 0) { dd[i0] = 0; push(0, i0) }
-        while (heap.length) {
-          const [d, i] = pop()
-          if (d > dd[i] || d > reach) continue
-          const x = i % gw, y = (i / gw) | 0
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            if (!dx && !dy) continue
-            const nx = x + dx, ny = y + dy
-            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue
-            const j = ny * gw + nx
-            if (blocked[j] || (dx && dy && (blocked[y * gw + nx] || blocked[ny * gw + x]))) continue
-            const nd = d + (dx && dy ? 1.4142 : 1) * cs
-            if (nd < dd[j]) { dd[j] = nd; push(nd, j) }
-          }
-        }
-        // under the walls: the nearest open cell of the same room, two cells around at most
-        lit.set(dd)
-        for (let i = 0; i < N; i++) {
-          if (!blocked[i] || room[i] < 0) continue
-          const x = i % gw, y = (i / gw) | 0
-          let best = Infinity
-          for (let dy = -2; dy <= 2; dy++) {
-            for (let dx = -2; dx <= 2; dx++) {
-              const nx = x + dx, ny = y + dy, j = ny * gw + nx
-              if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || blocked[j] || room[j] !== room[i]) continue
-              best = Math.min(best, dd[j] + Math.sqrt(dx * dx + dy * dy) * cs)
+        const solid = [], glass = [], near = 0.2      // an opening lies on its wall: at most this far from it (cells)
+        for (const w of st.plan.walls) {
+          const f = flatten(w)
+          for (let i = 0; i < f.length - 1; i++) {
+            const p = f[i], q = f[i + 1], ex = q[0] - p[0], ey = q[1] - p[1]
+            if (Math.abs(ex) + Math.abs(ey) < 1e-6) continue
+            let keep = [[0, 1]]
+            for (const o of cuts) {
+              // the stretch of this piece of wall that lies within the opening: along it (strictly between its ends –
+              // a wall that only meets the jamb stays whole) and close to it
+              const ax = o.b[0] - o.a[0], ay = o.b[1] - o.a[1], L = Math.hypot(ax, ay), wx = p[0] - o.a[0], wy = p[1] - o.a[1]
+              const along = range((wx * ax + wy * ay) / (L * L), (ex * ax + ey * ay) / (L * L), 0.01 / L, 1 - 0.01 / L)
+              const off = along && range((ax * wy - ay * wx) / L, (ax * ey - ay * ex) / L, -near, near)
+              if (!off) continue
+              const from = Math.max(along[0], off[0]), to = Math.min(along[1], off[1])
+              if (to - from < 1e-6) continue
+              if (o.glass) glass.push([p[0] + ex * from, p[1] + ey * from, p[0] + ex * to, p[1] + ey * to])
+              keep = [].concat.apply([], keep.map(k => [[k[0], Math.min(k[1], from)], [Math.max(k[0], to), k[1]]].filter(part => part[1] - part[0] > 1e-6)))
             }
-          }
-          lit[i] = Math.min(lit[i], best)
-        }
-        // the image of what the source reaches (scaled up softly by the effects)
-        let x0 = gw, y0 = gh, x1 = -1, y1 = -1
-        for (let i = 0; i < N; i++) {
-          if (lit[i] >= reach) continue
-          const x = i % gw, y = (i / gw) | 0
-          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
-        }
-        if (x1 < 0) return null
-        /* Since 0.30 the image is laid out finer than the grid (SS subpixels per cell): the path distance is read
-           bilinearly between the cells and only then turned into opacity. One pixel per cell left visible steps in
-           the light – it read as dithering around every lamp (wish of the operator: a smooth fade). Computed once
-           per layout and cached as before; on economical devices a little coarser. */
-        const SS = HO.perf.low ? 2 : 3
-        const cv = document.createElement('canvas'), w0 = (x1 - x0 + 1) * SS, h0 = (y1 - y0 + 1) * SS
-        cv.width = w0; cv.height = h0
-        const ctx = cv.getContext('2d'), img = ctx.createImageData(w0, h0)
-        const sample = (gx, gy) => Math.min(lit[clamp(gy, 0, gh - 1) * gw + clamp(gx, 0, gw - 1)], reach)
-        for (let y = 0; y < h0; y++) {
-          const gy = y0 + (y + 0.5) / SS - 0.5, j = Math.floor(gy), fy = gy - j
-          for (let x = 0; x < w0; x++) {
-            const gx = x0 + (x + 0.5) / SS - 0.5, i = Math.floor(gx), fx = gx - i
-            const far = (sample(i, j) * (1 - fx) + sample(i + 1, j) * fx) * (1 - fy)
-              + (sample(i, j + 1) * (1 - fx) + sample(i + 1, j + 1) * fx) * fy
-            const at = (y * w0 + x) * 4
-            img.data[at] = img.data[at + 1] = img.data[at + 2] = 255
-            const end = 1 - (far / reach) * (far / reach)
-            img.data[at + 3] = far < reach ? Math.round(255 * end * end / (1 + (far / half) * (far / half))) : 0
+            for (const k of keep) solid.push([p[0] + ex * k[0], p[1] + ey * k[0], p[0] + ex * k[1], p[1] + ey * k[1]])
           }
         }
-        ctx.putImageData(img, 0, 0)
-        return { img: cv, x: x0 * cs, y: y0 * cs, w: (x1 - x0 + 1) * cs, h: (y1 - y0 + 1) * cs }
-      }
-      // The light of every window: from the inner side of the glass.
-      function lightFields(windows, doors, polys) {
-        const grid = lightGrid(doors, polys)
-        const key = JSON.stringify([grid.rev, windows.map(w => [w.a, w.b, w.n])])
-        if (lightCache.key === key) return lightCache.list
-        const { cs, gw, gh } = grid, off = Math.max(0.3, cs * 1.4)
-        const list = windows.map(w => {
-          const seeds = [], n = Math.max(2, Math.ceil(dist(w.a, w.b) / cs))
-          for (let i = 0; i <= n; i++) {
-            const t = i / n, qx = w.a[0] + (w.b[0] - w.a[0]) * t + w.n[0] * off, qy = w.a[1] + (w.b[1] - w.a[1]) * t + w.n[1] * off
-            seeds.push(clamp(Math.floor(qy / cs), 0, gh - 1) * gw + clamp(Math.floor(qx / cs), 0, gw - 1))
-          }
-          return spreadFrom(grid, seeds, LIGHT_HALF, LIGHT_R)
-        })
-        lightCache = { key, list }
-        return list
-      }
-      /* The light of every lamp (since 0.28): from the whole of its symbol – a long light bar lights along its length –
-         or from a small disc in the middle of its bubble; only cells of its own room count as the source, so a bar
-         against a wall does not light the room behind it. Remembered per lamp place and shape: switching, dimming and
-         colours never compute anew. */
-      function lampFields(lamps, doors, polys) {
-        const grid = lightGrid(doors, polys), used = new Map(), { cs, gw, gh, room } = grid
-        const list = lamps.map(l => {
-          const s = l.shape, round = s.r != null
-          const key = [grid.rev, l.room, r3(l.x), r3(l.y), round ? 'b' : [s.rot, r3(s.lw), r3(s.lh), s.round ? 1 : 0].join(',')].join('|')
-          if (used.has(key)) return used.get(key)
-          if (lampCache.has(key)) { used.set(key, lampCache.get(key)); return used.get(key) }
-          const a = (s.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ext = round ? LAMP_SEED : Math.max(s.lw, s.lh) + cs
-          const seeds = []
-          for (let y = clamp(Math.floor((l.y - ext) / cs), 0, gh - 1); y <= clamp(Math.floor((l.y + ext) / cs), 0, gh - 1); y++) {
-            for (let x = clamp(Math.floor((l.x - ext) / cs), 0, gw - 1); x <= clamp(Math.floor((l.x + ext) / cs), 0, gw - 1); x++) {
-              const i = y * gw + x, px = (x + 0.5) * cs - l.x, py = (y + 0.5) * cs - l.y
-              if (room[i] !== l.room) continue
-              const lx = px * ca + py * sa, ly = -px * sa + py * ca   // into the turned frame of the symbol
-              const hit = round ? px * px + py * py <= LAMP_SEED * LAMP_SEED
-                : s.round ? (lx / s.lw) * (lx / s.lw) + (ly / s.lh) * (ly / s.lh) <= 1 : Math.abs(lx) <= s.lw && Math.abs(ly) <= s.lh
-              if (hit) seeds.push(i)
-            }
-          }
-          if (!seeds.length) seeds.push(clamp(Math.floor(l.y / cs), 0, gh - 1) * gw + clamp(Math.floor(l.x / cs), 0, gw - 1))
-          const field = spreadFrom(grid, seeds, LAMP_HALF, LAMP_R)
-          used.set(key, field)
-          return field
-        })
-        lampCache = used
-        return list
+        const val = { rev: castCache.rev + 1, solid, glass, rooms: fs.map(f => f.poly), leaky: cuts.some(o => !o.glass && o.out) }
+        castCache = { key, val, rev: val.rev }
+        return val
       }
       // Effects without weather: only what happens inside (lamps, sound waves) – the weather is unknown or below the ground.
       const INDOOR_ONLY = { kind: 'none', cloud: 0, rain: 0, snow: 0, wind: 0, indoor_only: true }
@@ -2271,9 +2158,12 @@
       // speaker plays: the effects of the devices need no weather and belong to Basic (button "Effekte"); the light
       // through the windows is part of the Pro weather effects (button "Wetter").
       function syncFx() {
-        const shown = !st.editing && faces().length > 0 && !!HO.weatherFx
-        let fx = shown && !underground() ? fxNow() : null
-        st.indoor = shown ? indoorNow(HO.can('floorplan_weather') && st.plan.fx !== false) : null   // window light is Pro, the devices are not
+        // the editor (since 0.33) shows the light of the lamps and nothing else: a lamp moved there casts its light
+        // live – through an open door, against a wall –, so its place can be judged while it is dragged
+        const shown = faces().length > 0 && !!HO.weatherFx
+        let fx = shown && !st.editing && !underground() ? fxNow() : null
+        st.indoor = shown ? indoorNow(!st.editing && HO.can('floorplan_weather') && st.plan.fx !== false) : null   // window light is Pro, the devices are not
+        if (st.indoor && st.editing) st.indoor.speakers = []
         renderWind(fx)
         if (!fx && st.indoor && (st.indoor.speakers.length || st.indoor.lamps.length)) fx = INDOOR_ONLY
         if (!fx) { if (st.fxView) { st.fxView.destroy(); st.fxView = null } return }

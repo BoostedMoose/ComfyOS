@@ -364,6 +364,18 @@ def run(p, engine, name, reduced=False, **ctx_args):
         except Exception:
             problems.append(f"{name}: the load on a device that is on is not drawn as on or does not shine "
                             f"({page.locator('#fpHost [data-kind=load]').count()} drawn)")
+        # since 0.33 the light of a lamp is cast against the walls: once for where it stands, and anew as soon as it
+        # stands elsewhere (a repaint alone casts nothing)
+        casts = page.evaluate("() => HO.weatherFx.stats.casts")
+        if not casts:
+            problems.append(f"{name}: the light of the load was never cast (stats.casts is 0)")
+        page.evaluate("""async id => { const p = Object.assign({}, HO.state.overview.floorplan,
+            {loads: [{id: 'l1', x: 9, y: 5.4, kind: 'lamp', device_id: id, color: '#40a0ff', icon: 'light', name: 'Stehlampe'}]})
+          HO.state.overview.floorplan = await HO.api('floorplan', {method: 'PUT', body: p}); HO.go('home', true) }""", carrier)
+        try:
+            page.wait_for_function("n => HO.weatherFx.stats.casts > n", arg=casts, timeout=6000)
+        except Exception:
+            problems.append(f"{name}: the light of a load that was moved is not cast anew")
         page.evaluate("""async () => { const p = Object.assign({}, HO.state.overview.floorplan, {loads: []})
           HO.state.overview.floorplan = await HO.api('floorplan', {method: 'PUT', body: p}); HO.go('home', true) }""")
         page.wait_for_selector("#fpHost .fp-wrap svg .fp-room")
