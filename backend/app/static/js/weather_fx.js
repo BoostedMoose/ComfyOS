@@ -18,9 +18,10 @@
      getMask()  = {box: {x, y, w, h}, polys: [[[x, y], …]], walls: [[[x, y], …]], wall: px,
                    view: {x, y, s} (plan unit -> pixel), shape: id of the building,
                    decks: [[[x, y], …]], covered: [[[x, y], …]]}   (CSS pixels of the canvas)
-     overscan   = pixels the canvas reaches beyond the container on every side (since 0.32, default 0): mask and
-                  shift then count from the corner of the canvas, `box` is the larger area. A moved image
-                  (follow) so has no empty edge.
+     overscan   = {l, t, r, b}: pixels the canvas reaches beyond the container on each side (since 0.32, per side
+                  since 0.33.1; default none): mask and shift then count from the corner of the canvas, `box` is the
+                  larger area. A moved image (follow) so has no empty edge. The controller's place(o) lays it anew.
+                  Amounts and sizes stay those of the frame (`more`): a larger image holds more of everything.
                   decks = balconies and terraces of the floor shown, covered = what other floors build over. Both are
                   outside for the weather – rain, snow, light and wind pass over them, they are not punched out. Only
                   the puddles keep off them: a puddle lies on the ground, never on a balcony above it or under a roof.
@@ -819,12 +820,6 @@
     canvas.className = 'fp-fx'
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.opacity = '0'   // fades in softly after the first frame
-    // overscan: the image reaches this many pixels beyond the container on every side (the caller's mask counts from there)
-    const over = Math.max(0, Math.round(opts.overscan || 0))
-    if (over) {
-      canvas.style.left = canvas.style.top = -over + 'px'
-      canvas.style.width = canvas.style.height = 'calc(100% + ' + 2 * over + 'px)'
-    }
     if (opts.after && opts.after.parentNode === container) container.insertBefore(canvas, opts.after.nextSibling)
     else container.appendChild(canvas)
     const mainCtx = canvas.getContext('2d')
@@ -873,6 +868,15 @@
     let fast = fastOk === true && step === 0   // this view runs at the fast pace (FAST)
     stats.step = step; stats.fast = fast
     let stale = true                      // the size of the canvas has to be read anew (resize)
+    let more = 1                          // how many times the area of the frame the image covers (overscan; resize)
+    // overscan: the image reaches {l, t, r, b} pixels beyond the container (the caller's mask counts from its corner)
+    function place(o) {
+      const px = v => Math.max(0, Math.round(v || 0)), l = px(o && o.l), t = px(o && o.t), r = px(o && o.r), b = px(o && o.b)
+      canvas.style.left = l ? -l + 'px' : ''; canvas.style.top = t ? -t + 'px' : ''
+      canvas.style.width = l + r ? 'calc(100% + ' + (l + r) + 'px)' : ''; canvas.style.height = t + b ? 'calc(100% + ' + (t + b) + 'px)' : ''
+      stale = true
+    }
+    place(opts.overscan)
     // What a frame costs after the script: a message posted from the frame arrives when the browser has painted it
     // and handed it over – the time until then is the part of the cost the script itself never sees (shownMs, averaged).
     const probe = window.MessageChannel ? new MessageChannel() : null
@@ -922,6 +926,8 @@
       const w = canvas.clientWidth, h = canvas.clientHeight
       stale = !window.ResizeObserver || !w || !h
       if (!w || !h) return false
+      // amounts and sizes are meant for the frame: an image that reaches beyond it gets its share more of everything
+      more = clamp(w * h / ((container.clientWidth || w) * (container.clientHeight || h)), 1, 6)
       dpr = Math.min(STEPS[step].dpr, window.devicePixelRatio || 1)
       if (w !== W || h !== H || canvas.width !== Math.round(w * dpr)) {
         W = w; H = h
@@ -944,7 +950,7 @@
     function wispCount(wind) {
       const breeze = clamp((wind - WIND_FX_MIN) / (0.75 - WIND_FX_MIN), 0, 1.4)
       const density = 0.22 + 1.2 * Math.pow(breeze, 1.15)
-      return Math.max(3, Math.round(clamp(W * H / 8000, 10, 80) * density * amount() * (REDUCED ? 0.5 : 1)))
+      return Math.max(3, Math.round(clamp(W * H / more / 8000, 10, 80) * more * density * amount() * (REDUCED ? 0.5 : 1)))
     }
     // Adapt particles, clouds and light bands to the current weather – only if weather, time of day, strength or
     // size have changed. What is already there stays in its place (fit): nothing jumps with new weather values.
@@ -956,8 +962,8 @@
         col.cloud, col.fog, col.light].join('|')
       if (key === seedKey) return
       seedKey = key
-      const area = W * H, k = amount(), M = Math.max(W, H), soft = level === 'subtle' ? 0.7 : 1
-      const count = (per, lo, hi, f) => REDUCED ? 0 : Math.round(clamp(area / per, lo, hi) * f * k)
+      const area = W * H / more, k = amount(), M = Math.max(W, H) / Math.sqrt(more), soft = level === 'subtle' ? 0.7 : 1
+      const count = (per, lo, hi, f) => REDUCED ? 0 : Math.round(clamp(area / per, lo, hi) * more * f * k)
       // precipitation: every third drop or flake lies "in front" (larger, faster, stronger).
       // drops and hailstones only get start and target in the frame (launch) – there frame and slant are known.
       fit(drops, count(1700, 24, 340, fx.rain || 0), i => ({ x: 0, y: 0, y0: 0, ly: 0, near: i % 3 === 0, l: rnd(0.7, 1.3), v: rnd(0.8, 1.2), fresh: true }))
@@ -965,7 +971,7 @@
       fit(pellets, fx.hail ? count(9000, 8, 60, 1) : 0, () => ({ x: 0, y: 0, y0: 0, ly: 0, r: rnd(1.2, 2), v: rnd(0.85, 1.2), fresh: true }))
       // leaves from 15 km/h: two or three in a fresh wind, a good dozen in a storm (not in snow)
       const leafy = !REDUCED && !(fx.snow > 0) && (fx.storm || fx.wind >= LEAF_MIN)
-      fit(leaves, leafy ? Math.max(2, Math.round(clamp(2 + (fx.wind - LEAF_MIN) * 16, 2, 14) * clamp(area / 300000, 0.5, 1) * (OLD ? 0.6 : 1) * soft)) : 0,
+      fit(leaves, leafy ? Math.max(2, Math.round(clamp(2 + (fx.wind - LEAF_MIN) * 16, 2, 14) * clamp(area / 300000, 0.5, 1) * more * (OLD ? 0.6 : 1) * soft)) : 0,
         () => ({ x: rnd(0, W), y: rnd(0, H), s: rnd(3.5, 6), rot: rnd(0, TAU), sp: rnd(2, 5), ph: rnd(0, TAU), v: rnd(0.75, 1.15) }))
       stats.leaves = leaves.length
       // wind lines: as many as the strongest gust needs – how many of them move right now is decided by the frame
@@ -977,25 +983,25 @@
       // Wolken: am Tag dunkle Schatten im Sonnenlicht, nachts helle Schleier
       // how much of all this there is follows the cloud cover itself, not the weather kind – nothing jumps between two kinds
       const cover = clamp(fx.cloud || 0, 0, 1), fog = fogOf(), clearAir = 1 - veilOf()
-      const nCloud = cover >= 0.15 ? Math.round(2 + 2.2 * cover) : 0
+      const nCloud = cover >= 0.15 ? Math.round((2 + 2.2 * cover) * more) : 0
       const tint = night ? col.fog : col.cloud
       if (nCloud && cloudTint !== tint) { cloudImg = [blob(tint), blob(tint)]; cloudTint = tint }
       fit(clouds, nCloud, () => { const w = rnd(0.42, 0.7) * M; return { x: rnd(0, W), y: rnd(0, H), w, h: w * 0.58, v: rnd(0.9, 1.1) } })
       clouds.forEach((c, i) => { c.img = cloudImg[i % 2]; c.night = night })
       // fog banks: as many as the fog is dense – a thin mist has two, full fog six
       if (fog >= 0.05 && !fogImg.length) fogImg = [blob(col.fog), blob(col.fog)]
-      fit(banks, fog >= 0.05 ? Math.max(1, Math.round(6 * fog)) : 0, i => { const w = rnd(0.5, 0.9) * M; return { x: rnd(0, W), y: rnd(0, H), w, h: w * 0.5, img: fogImg[i % 2], v: rnd(4, 10) } })
+      fit(banks, fog >= 0.05 ? Math.max(1, Math.round(6 * fog * more)) : 0, i => { const w = rnd(0.5, 0.9) * M; return { x: rnd(0, W), y: rnd(0, H), w, h: w * 0.5, img: fogImg[i % 2], v: rnd(4, 10) } })
       // sun rays: many on a clear day, fewer the more clouds there are and the more falls; each lives on its own (bornRay)
-      fit(rays, clearAir > 0.05 ? Math.max(1, Math.round((11 - 8 * cover) * (0.4 + 0.6 * clearAir) * soft)) : 0, () => bornRay({}, true))
+      fit(rays, clearAir > 0.05 ? Math.max(1, Math.round((11 - 8 * cover) * (0.4 + 0.6 * clearAir) * soft * Math.sqrt(more))) : 0, () => bornRay({}, true))
       // heat: lines of hot air that rise from the walls in the sun (not with reduced motion – they only exist moving)
       fit(shimmers, fx.heat > 0 && !REDUCED ? Math.round(clamp(area / 16000, 8, 34) * soft * k * (0.4 + 0.6 * fx.heat)) : 0, () => ({ fresh: true, age: 0, life: 1 }))
       sunUp = sunlitOf(sunNow())
       // stars (clear to slightly cloudy night) and hoarfrost glitter: fixed places, only the brightness breathes
       const sky = Math.pow(1 - cover, 1.4) * clearAir
       const dot = (lo, hi) => () => ({ u: Math.random(), v: Math.random(), r: rnd(lo, hi), a: rnd(0.3, 0.85), ph: rnd(0, TAU), sp: rnd(0.4, 1.6) })
-      fit(stars, Math.round(clamp(area / 5200, 14, 110) * sky * soft), dot(0.5, 1.25))
+      fit(stars, Math.round(clamp(area / 5200, 14, 110) * more * sky * soft), dot(0.5, 1.25))
       // (since 0.27.3 few, small and rare: a glint now and then, no glitter)
-      fit(glints, fx.frost ? Math.round(clamp(area / 18000, 4, 26) * soft * (0.25 + 0.75 * frostOf())) : 0, dot(1.3, 2.6))
+      fit(glints, fx.frost ? Math.round(clamp(area / 18000, 4, 26) * more * soft * (0.25 + 0.75 * frostOf())) : 0, dot(1.3, 2.6))
       const now = performance.now()
       if (!nextFlash) nextFlash = now + rnd(2000, 6000)
       if (!nextMeteor) nextMeteor = now + rnd(20000, 90000)
@@ -1369,7 +1375,7 @@
       // speed of the free flow in pixels per second that lines, leaves and clouds follow.
       const wv = windVec(sun)
       const wind = clamp((fx.wind || 0) * (1 + gustiness() * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 1)), 0, 1.3)
-      const pace = (30 + 190 * wind) * clamp(Math.max(W, H) / 900, 0.6, 1.2)
+      const pace = (30 + 190 * wind) * clamp(Math.max(W, H) / Math.sqrt(more) / 900, 0.6, 1.2)
       if (wisps.length || flakes.length || leaves.length) {
         ensureFlow(painted, wv)
         flow.t1 = t * 0.5; flow.t2 = t * 0.33
@@ -1636,7 +1642,7 @@
         const beamImg = beamsOf(sunColor)
         onEdge()
         const cloudy = cloud >= 0.2, ax = -sun.dir[0], ay = -sun.dir[1], angle = Math.atan2(ay, ax)
-        const across = 0.5 * (Math.abs(ay) * box.w + Math.abs(ax) * box.h), span = Math.max(box.w, box.h)
+        const across = 0.5 * (Math.abs(ay) * box.w + Math.abs(ax) * box.h), span = Math.max(box.w, box.h) / Math.sqrt(more)
         // strongest where gaps in the clouds bundle the light; under a closed cover they fade away
         // and the rain, snow and fog in front of the sun (veil) – so a shower under a broken sky has rays too
         const power = (0.13 + 0.04 * Math.sin(Math.PI * cloud)) * clamp((1 - cloud) / 0.1, 0.12, 1) * (1 + 0.35 * heat * (1 - cloud)) * clearAir * up * k
@@ -2813,6 +2819,8 @@
         if (sig !== calmSig) { calmSig = sig; kick() }
       },
       redraw() { if (!raf) draw(0, 0) },
+      // Lay the image anew (overscan {l, t, r, b}, see mount) and draw it for its new place in the same moment.
+      place(o) { place(o); if (alive && shown) paintNow(false) },
       /* A gesture at the floor plan begins (on) or ends. Since 0.30.3 the image never stands still for it, on no
          device: the weather keeps running at its pace, and between two of its frames the canvas is held on the plan
          by a transform (follow). Before, economical devices froze the image, moved it as a whole and drew the new

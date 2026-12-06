@@ -67,6 +67,23 @@ large canvas each of them costs a whole frame or more (`dev/perf.md`, "0.32.3").
 `ui/ui_home` reports the first two on every large image (canvas of the effects, intermediate image, stencils).
 New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `mask`, `wall`, `box`, `view`).
 
+## Since 0.33.1 – the weather image covers what the camera can reach
+
+- **Why:** with the rim of 0.32 (64…200 px) effects still appeared late while the plan was moved (report of the
+  operator): puddles and hoarfrost are laid out once for the area of the image, and particles carried along with the
+  plan leave an empty band behind. The camera is limited anyway (`clampCam`), so the image covers all of it.
+- **How:** `fxOverscan()` returns `{l, t, r, b}` – pixels from the section shown to the limits of `clampCam` at the
+  current zoom, at most `FX_SPAN` (1.75) times the frame per axis in total, more on the side with more room.
+  `placeFx()` (from `applyBox`, never while a gesture holds `live.mask`) compares it with `st.fxOver` and calls
+  `fxView.place(over)`, which lays the canvas anew and draws at once. At the overall view the whole area usually fits:
+  after a pan the plan lies at the same place of the canvas as before, nothing is laid out anew. Zoomed in, the image
+  is a window around the section and is laid anew when the gesture ends.
+- **Amounts stay those of the frame** (`weather_fx.js` `more` = area of the image / area of the frame, read in
+  `resize`): counts per area are multiplied by it, sizes meant for the frame (clouds, width of sun rays, pace) are
+  divided by its root. A new effect that sizes itself by `W`/`H` has to do the same.
+- **Cost:** up to three times the pixels and particles. Not measured yet (`Roadmap.md`); `HO.perf.low` keeps the
+  exact size. If the self-regulation steps back because of it, lower `FX_SPAN`.
+
 ## Since 0.32 – weather image larger than the frame (overscan)
 
 - **Why:** during a gesture the painted SVG shows beyond its box (`.fp-moving .fp-svg { overflow: visible }`), the

@@ -602,8 +602,9 @@
     const vars = Object.entries(list.vars || {})
     return `<div class="section-head"><div><h2 style="margin:0">Automatisierungen</h2>
         <div class="small muted">Laufen in ComfyOS, solange ComfyOS läuft (auf dem Pi rund um die Uhr). Hue reagiert sofort, Home-Base-Sensoren nach etwa 3 Sekunden.</div></div>
-        <div class="row"><button class="btn sm" data-act="templates">${HO.icon('star', 'sm')} Vorlagen</button>
+        <div class="row wrap"><button class="btn sm" data-act="templates">${HO.icon('star', 'sm')} Vorlagen</button>
         <button class="btn sm" data-act="import">${HO.icon('upload', 'sm')} Import</button>
+        <button class="btn sm" data-act="export" title="Alle Flows als JSON-Datei speichern" ${flows.length ? '' : 'disabled'}>${HO.icon('download', 'sm')} Export</button>
         <button class="btn sm primary" data-act="new">${HO.icon('plus', 'sm')} Neu</button></div></div>
       ${list.problems && list.problems.length ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>Bausteine unvollständig: ${HO.esc(list.problems.join('; '))}</div></div>` : ''}
       ${flows.length ? groupedHTML(flows)
@@ -620,6 +621,11 @@
     a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }))
     a.download = name; document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
+  // Button "Export" beside "Import": all flows as a file, in the format the import reads.
+  async function exportFile() {
+    try { downloadJSON(await HO.api('flows/export'), 'flows.json') }
+    catch (err) { HO.toast(err.message, 'bad', 6000) }
   }
   // Dialog "Import": paste JSON or choose a file, have it checked, take it over – plus a template to copy for
   // working with an AI.
@@ -698,7 +704,7 @@
             : 'Kopieren nicht möglich – bitte den Text markieren.', done ? 'ok' : 'warn')
         }
         else if (act === 'example') { txt.value = JSON.stringify(example, null, 2); invalidate() }
-        else if (act === 'export') downloadJSON(await HO.api('flows/export'), 'flows.json')
+        else if (act === 'export') await exportFile()
         else if (act === 'check') await check()
         else if (act === 'apply' && checked) {
           b.disabled = true
@@ -812,6 +818,7 @@
             openEditor(r.id)
           } else if (t.dataset.act === 'templates') templatesSheet()
           else if (t.dataset.act === 'import') importSheet(page)
+          else if (t.dataset.act === 'export') await exportFile()
           else if (t.dataset.del) removeFlow(page, f(t.dataset.del))
           else if (t.dataset.toggle) {
             const on = !t.classList.contains('on')

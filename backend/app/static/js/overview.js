@@ -587,7 +587,11 @@
   // (the same moment decides about `cp-on`: the view "Grundriss" fills the window, the page below it has no margin)
   const applyNav = () => {
     document.body.classList.toggle('nav-hidden', navHidden && alive && mode === 'home' && homeView === 'widgets')
-    document.body.classList.toggle('cp-on', alive && mode === 'home' && homeView === 'plan' && !editing)
+    const panel = alive && mode === 'home' && homeView === 'plan' && !editing
+    // the window itself never scrolls under the plan (app.css html.cp-on): back to the top before it is locked
+    if (panel && !document.body.classList.contains('cp-on') && (window.pageYOffset || 0) > 0) window.scrollTo(0, 0)
+    document.body.classList.toggle('cp-on', panel)
+    document.documentElement.classList.toggle('cp-on', panel)
   }
   // Hide or show the sidebar (button in the bar of the widget view) and remember the choice.
   function toggleNav(button) {
@@ -1569,7 +1573,7 @@
      their gauges, "Ansicht" (layers, auto turn, editor), fit and full screen. Everything switches through the same
      paths as the classic view; nothing is stored on the server for it. */
   let autoTurn = (() => { try { return localStorage.getItem('ho.fpTurn') !== '0' } catch (e) { return true } })()
-  let planTurn = 0, clockTimer = 0, panelBasis = null
+  let planTurn = 0, clockTimer = 0
   // pixels the controls cover at the edges of the stage (line of text at the top, capsule at the bottom; app.css
   // section 21) – the overall view of the plan stays clear of them
   const PANEL_PAD = () => ({ top: window.innerWidth >= 700 ? 62 : 92, right: 12, bottom: 84, left: 12 })
@@ -1652,18 +1656,6 @@
   }
   // The floors, bottom right on the stage – nothing if the home has one floor only.
   const panelToolsHTML = ov => floorSwitchHTML(ov, 'pv-btn')
-  // Give the panel the height the window has left below it (phone: down to the navigation, wide screen: to the lower
-  // edge). On the phone the height keeps changing a little while the address bar folds in and out – that does not count.
-  function sizePanel() {
-    const box = document.getElementById('cp')
-    if (!box) return
-    const w = window.innerWidth, h = window.innerHeight, touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-    if (panelBasis && panelBasis.w === w && (h === panelBasis.h || (touch && Math.abs(h - panelBasis.h) < 0.2 * panelBasis.h))) return
-    panelBasis = { w, h }
-    const nav = document.querySelector('.bottomnav'), below = nav && nav.offsetHeight ? nav.offsetHeight : 0
-    const top = box.getBoundingClientRect().top + (window.pageYOffset || 0)
-    box.style.height = Math.max(380, Math.round(h - top - below)) + 'px'
-  }
   // Write the frame of the view "Grundriss" and mount the floor plan with a camera; drawPanel() keeps it up to date.
   function renderPanel(page) {
     const ov = HO.state.overview, hasPlan = HO.floorplan.hasWalls(ov.floorplan)
@@ -1673,7 +1665,7 @@
     if (fp) { fp.destroy(); fp = null }
     applyNav()
     setTitle()
-    planTurn = 0; panelBasis = null
+    planTurn = 0
     // #heroBox stays as the mark "the home page is drawn" (refresh); the greeting itself gives its room to the plan
     page.innerHTML = `${viewBarHTML(true, true)}<div id="heroBox" hidden></div>
       <div class="cp" id="cp">
@@ -1689,7 +1681,6 @@
           <div class="cp-bar" id="cpFacts">${barHTML(ov)}</div>
         </div>
       </div>`
-    sizePanel()
     if (!hasPlan) return
     fp = HO.floorplan.mount(page.querySelector('#cpStage'), {
       camera: true, fitContent: true, pad: PANEL_PAD, autoTurn, onTurn: turn => { planTurn = turn; syncTurn() },
@@ -1841,7 +1832,6 @@
     // reloading.
     async render(page) {
       editing = false; mode = 'home'; alive = true; peek = null; wxOpen = false; fxFromHash()
-      window.addEventListener('resize', sizePanel)
       clockTimer = setInterval(drawStatus, 5000)     // the clock of the view "Grundriss" (written only when the minute changes)
       widgetDoc = null     // the widget view fresh from /api/widgets on every visit (it may have been changed on another device)
       const my = ++gen
@@ -1966,8 +1956,8 @@
     // Leave the home page: end reloading and live stream, tear down floor plan and tile grid.
     destroy() {
       alive = false; heat = null; gen++; clearInterval(timer); closeStream(); document.removeEventListener('visibilitychange', onVisible)
-      clearInterval(clockTimer); window.removeEventListener('resize', sizePanel)
-      peek = null; panelBasis = null
+      clearInterval(clockTimer)
+      peek = null
       HO.lights.onScenes = null
       if (board) board.destroy()           // a change not saved yet still goes out
       board = null

@@ -50,7 +50,7 @@ Welche Eigenschaften „Gerätestatus“ anbietet, hängt von den gewählten Ger
 - Mehrfachauswahl mit Rahmen, Kopieren und Einfügen (auch zwischen Flows), Rückgängig/Wiederholen.
 - Ein Zahnrad an einem Baustein zeigt, dass er Einstellungen hat, die auf der Karte nicht zu sehen sind.
 - Flows lassen sich in Gruppen ordnen und verschieben.
-- **Import/Export als JSON.** So kann auch eine KI einen Flow für dich entwerfen.
+- **Import/Export als JSON** über die Knöpfe oben auf der Seite. So kann auch eine KI einen Flow für dich entwerfen.
 
 Zeitschalter und Schleifen blockieren nichts und überleben einen Neustart.
 

@@ -9,7 +9,7 @@ Unter **Heizplan** legst du Heizroutinen an. Eine Routine ist ein Wochenplan je 
 - **Schaltpunkte** setzen: Uhrzeit und Temperatur, mit Schnellwahl Komfort, Standard, Eco und Aus.
 - **Übertragen:** einen Tag auf andere Tage, einen Raum auf andere Räume kopieren.
 - **Mehrere Routinen**, etwa „Winter“, „Übergang“ und „Urlaub“. Es gilt immer die aktive. Routinen lassen sich duplizieren.
-- **Import/Export als JSON.** Räume werden per Name zugeordnet, mit Vorschau. Ein kopierbarer KI-Prompt hilft, einen Plan von einer KI entwerfen zu lassen.
+- **Import/Export als JSON** über die Knöpfe oben auf der Seite. Räume werden per Name zugeordnet, mit Vorschau. Ein kopierbarer KI-Prompt hilft, einen Plan von einer KI entwerfen zu lassen.
 
 **ComfyOS führt den Plan selbst aus.** Zu jedem Schaltpunkt bekommen alle Thermostate im Raum ihre Solltemperatur, egal ob sie an FRITZ!Box, Zigbee2MQTT oder Home Base hängen. Von Hand Verstelltes gilt bis zum nächsten Schaltpunkt.
 

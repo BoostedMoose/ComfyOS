@@ -120,6 +120,17 @@ def phone(p):
     check(clutter == 0, f"1 {clutter} pills of the floor plan show on the panel")
     stage = page.evaluate("() => { const r = document.querySelector('.cp-stage').getBoundingClientRect(); return [r.width, r.height, r.bottom, window.innerHeight] }")
     check(stage[0] >= 388 and stage[1] > 380 and abs(stage[2] - (stage[3] - 64)) <= 2, f"1 the stage does not reach from edge to edge down to the navigation: {stage}")
+    # since 0.33.1: the window does not scroll under the plan (on the iPhone the page could be pushed under the status bar)
+    page.evaluate("() => window.scrollTo(0, 300)")
+    still = page.evaluate("""() => ({ y: window.pageYOffset, flow: getComputedStyle(document.documentElement).overflowY,
+      fixed: getComputedStyle(document.querySelector('#cp')).position, top: document.querySelector('.cp-stage').getBoundingClientRect().top })""")
+    check(still == {"y": 0, "flow": "hidden", "fixed": "fixed", "top": 0}, f"1 the page scrolls under the plan: {still}")
+    # since 0.33.1: the image of the effects covers the frame and what the camera can reach around it (at most 1.75 times)
+    fx = page.evaluate("""() => { const c = document.querySelector('#cpStage canvas.fp-fx'); if (!c) return null
+      const r = c.getBoundingClientRect(), s = document.querySelector('#cpStage').getBoundingClientRect()
+      return { covers: r.left <= s.left + 1 && r.top <= s.top + 1 && r.right >= s.right - 1 && r.bottom >= s.bottom - 1,
+        wide: r.width / s.width, high: r.height / s.height } }""")
+    check(fx is None or (fx["covers"] and fx["wide"] * fx["high"] > 1.2 and fx["wide"] <= 1.76 and fx["high"] <= 1.76), f"1 the image of the effects does not reach around the frame: {fx}")
     outside = page.evaluate("""() => Array.prototype.filter.call(document.querySelectorAll('.cp-top > *, #cpTools > *, #cpFacts'), el => {
       const r = el.getBoundingClientRect(), s = document.querySelector('.cp-stage').getBoundingClientRect()
       return r.width && (r.left < s.left - 1 || r.right > s.right + 1 || r.top < s.top - 1 || r.bottom > s.bottom + 1) }).length""")

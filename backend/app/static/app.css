@@ -1727,7 +1727,7 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 
 /* ---------- View "Grundriss" of the home page (control panel, since 0.31; renderPanel in overview.js).
    The plan is the interface: the stage with its dotted surface fills everything but the head, the sidebar and the
-   navigation (sizePanel sets the height), the plan stands in its middle as large as it fits. On it only a line of
+   navigation, the plan stands in its middle as large as it fits. On it only a line of
    text top left (clock, weather), the view switch top right, the floors and one capsule at the lower edge (.cp-bar).
    The rest is one tap away in the dialog "Schaltzentrale" (.cp-facts, .cp-hub-go). PANEL_PAD (overview.js) knows
    the edges. */
@@ -1736,7 +1736,14 @@ body.cp-on .main { padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
 body.cp-on .topbar { display: none; }   /* no head in this view: greeting, date and the connection dot stand on the surface */
 body.cp-on .view-bar { z-index: 6; height: calc(48px + var(--safe-t)); margin-bottom: calc(-48px - var(--safe-t)); padding: calc(10px + var(--safe-t)) 12px 0; }
 .cp-refresh { width: 38px; height: 38px; background: rgba(24, 24, 28, .82); }
+/* The panel is fixed to the window and the window does not scroll (since 0.33.1; before, a script gave the panel the
+   height the window had left). On the iPhone that height was a little more than what Safari showed: the page could be
+   pushed up until greeting and view switch stood under the status bar, and Safari laid its soft edge over them. */
+html.cp-on { overflow: hidden; overscroll-behavior: none; }
 .cp { position: relative; min-height: 380px; }
+body.cp-on .cp { position: fixed; top: 0; right: 0; bottom: calc(var(--nav-h) + var(--safe-b)); left: 0; min-height: 0; }
+body.cp-on .preview-bar { position: relative; z-index: 7; }
+@media (min-width: 900px) { body.cp-on .cp { bottom: 0; left: 248px; } }
 body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * + *) */
 .cp-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden;
   background: radial-gradient(120% 70% at 50% 0%, var(--accent-soft), transparent 62%), var(--bg-2); }

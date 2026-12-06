@@ -344,7 +344,7 @@ def run(p, engine, name, **ctx_args):
     if page.locator('.sheet-bg').count():
         problems.append(f"{name}: scrolling over the floor plan opened a room")
         page.evaluate("document.querySelectorAll('.sheet-bg').forEach(e => e.remove())")
-    tap('#fpHost .fp-room[data-id=r2] path', position={"x": 20, "y": 20})
+    tap('#fpHost .fp-room[data-id=r2] path.body', position={"x": 20, "y": 20})
     page.wait_for_timeout(500)
     if not page.locator('.sheet-bg .sheet h3:has-text("Wohnzimmer")').count():
         problems.append(f"{name}: tapping a room in the plan opens no room dialog (or it closes at once)")
@@ -429,7 +429,7 @@ def run(p, engine, name, **ctx_args):
         problems.append(f"{name}: 'Ganzer Grundriss' does not restore the view")
 
     # tapping: room -> compact card (no large dialog), device -> device dialog that stays open
-    tap('.pv .fp-room[data-id=r2] path', position={"x": 20, "y": 20})
+    tap('.pv .fp-room[data-id=r2] path.body', position={"x": 20, "y": 20})
     page.wait_for_timeout(450)
     if not page.locator('#pvPeek:not(.hidden) h3:has-text("Wohnzimmer")').count():
         problems.append(f"{name}: tapping a room shows no room card")
@@ -475,6 +475,12 @@ def run(p, engine, name, **ctx_args):
     shot("5-import")
     page.click('[data-imp="apply"]')
     page.wait_for_selector(f'.chip:has-text("UI-Test {name}")', timeout=8000)
+    # since 0.33.1: "Export" beside "Import" saves all routines as a file the import reads
+    with page.expect_download() as got:
+        page.click('.section-head [data-act="export"]')
+    saved = got.value
+    if saved.suggested_filename != "heizplaene.json" or f"UI-Test {name}" not in Path(saved.path()).read_text(encoding="utf-8"):
+        problems.append(f"{name}: the export of the heating routines is not the file expected: {saved.suggested_filename}")
 
     # demo home: open it from the tab "Einstellungen" and leave it with "Demo beenden" (since 0.29.2 – before, the click
     # handler of the page replaced the one of the demo tile and the button did nothing)

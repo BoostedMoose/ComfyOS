@@ -50,6 +50,7 @@
     return `<div class="section-head"><div><h2 style="margin:0">Heizroutinen</h2>
         <div class="small muted">Wochenpläne je Raum. Es gilt die aktive Routine; Zuhause/Abwesend wechselt zwischen zwei.</div></div>
         <div class="row"><button class="btn sm" data-act="import" title="Heizpläne aus JSON importieren">${HO.icon('upload', 'sm')} Import</button>
+        <button class="btn sm" data-act="export" title="Alle Heizpläne als JSON-Datei speichern" ${rs.length ? '' : 'disabled'}>${HO.icon('download', 'sm')} Export</button>
         <button class="btn sm primary" data-act="new">${HO.icon('plus', 'sm')} Neu</button></div></div>
       ${rs.length ? `<section class="card hz-head">
       <div class="chips scroll">${rs.map(x => `<span class="chip ${x.key === S.key ? 'active' : ''}" data-r="${HO.esc(x.key)}"><span class="dot ${x.active ? 'on' : ''}"></span>${HO.esc(x.name)}</span>`).join('')}</div>
@@ -288,6 +289,11 @@
     a.download = name; document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
   }
+  // Button "Export" beside "Import": all heating routines as a file, in the format the import reads.
+  async function exportFile() {
+    try { downloadJSON(await HO.api('heating/export'), 'heizplaene.json') }
+    catch (err) { HO.toast(err.message, 'bad', 6000) }
+  }
   // Dialog "Aus JSON importieren": paste routines or choose a file, have them checked, take them over – with an example
   // to copy.
   async function importSheet(page) {
@@ -342,7 +348,7 @@
             : 'Kopieren nicht möglich – bitte den Text markieren.', done ? 'ok' : 'warn')
         }
         else if (act === 'example') { txt.value = JSON.stringify(example, null, 2); invalidate() }
-        else if (act === 'export') downloadJSON(await HO.api('heating/export'), 'heizplaene.json')
+        else if (act === 'export') await exportFile()
         else if (act === 'check') await check()
         else if (act === 'apply' && checked) {
           b.disabled = true
@@ -432,6 +438,7 @@
           else if (t.dataset.hroom) { S.histRoom = t.dataset.hroom; renderAll(page) }
           else if (t.dataset.act === 'new') newRoutineSheet(page)
           else if (t.dataset.act === 'import') importSheet(page)
+          else if (t.dataset.act === 'export') await exportFile()
           else if (t.dataset.act === 'menu') routineMenu(page)
           else if (t.dataset.act === 'logSettings') logSettingsSheet()
           else if (t.dataset.act === 'activate') {

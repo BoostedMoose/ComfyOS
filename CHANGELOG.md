@@ -2,6 +2,24 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.33.1 – 2026-12-06
+
+### Neu
+
+- **Heizpläne und Flows exportieren.** Neben „Import“ steht jetzt ein Knopf „Export“ – auf der Seite Heizung und auf der Seite Automatisierungen. Er speichert alle Heizroutinen bzw. alle Flows als Datei, die sich über „Import“ wieder einlesen lässt. Bisher war der Export im Import-Dialog versteckt.
+
+### Verbessert
+
+- **Effekte sind beim Verschieben schon da.** Das Bild mit Wetter, Pfützen, Raureif und Licht reicht jetzt über den ganzen Bereich, in den sich der Grundriss schieben lässt. Was beim Verschieben ins Bild kommt, ist bereits gezeichnet, statt erst nach und nach zu erscheinen. Stark hineingezoomt wäre dieser Bereich zu groß; dann reicht das Bild so weit ums Sichtfeld, wie es das Gerät verkraftet. In der Leistungsstufe „Sparsam“ bleibt es bei der Größe des Sichtfelds.
+
+### Behoben
+
+- **Ansicht „Home“ am iPhone verschiebt sich nicht mehr.** Die Seite mit dem Grundriss ließ sich nach oben schieben, bis Begrüßung und Knöpfe unter der Statusleiste verschwanden, und lag oben leicht verschwommen unter ihr. Die Ansicht steht jetzt fest im Fenster und lässt sich nicht mehr scrollen – verschoben wird nur noch der Grundriss selbst.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden; eine zum Home-Bildschirm hinzugefügte App einmal schließen und wieder öffnen.
+
 ## 0.33.0 – 2026-12-06
 
 ### Neu

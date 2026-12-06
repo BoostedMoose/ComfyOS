@@ -1192,7 +1192,9 @@
         const vw = cam.cw / cam.s, vh = cam.ch / cam.s, x = cam.cx - vw / 2, y = cam.cy - vh / 2
         setAttr(svg, 'viewBox', `${x.toFixed(3)} ${y.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`)
         moveDots()
-        if (st.fxView) st.fxView.redraw()   // ruhendes Wetterbild folgt der Kamera (laufende Animation ohnehin)
+        // the weather image is laid over the whole area the camera can reach from here (placeFx); a calm image
+        // follows the camera, a running animation draws anyway
+        if (st.fxView && !placeFx()) st.fxView.redraw()
       }
 
       /* ---------- Tick of the animations in the SVG (the cold-air pulse at open windows)
@@ -1281,8 +1283,8 @@
         svg.style.transform = `translate(${t.tx.toFixed(1)}px, ${t.ty.toFixed(1)}px) scale(${t.k.toFixed(4)})`
         // the weather image covers the whole frame, the SVG can lie offset in it – hold on to the same point
         // (the canvas begins fxOver pixels outside the frame, its own origin moves with the scale too)
-        const over = st.fxOver || 0
-        live.shift = { k: t.k, x: t.tx + (svgOffset[0] + over) * (1 - t.k), y: t.ty + (svgOffset[1] + over) * (1 - t.k) }
+        const over = st.fxOver || NO_OVER
+        live.shift = { k: t.k, x: t.tx + (svgOffset[0] + over.l) * (1 - t.k), y: t.ty + (svgOffset[1] + over.t) * (1 - t.k) }
         if (st.fxView) st.fxView.follow()      // the weather moves with the plan in the same frame
         if (cam) moveDots()
       }
@@ -2214,14 +2216,36 @@
         }
         return groundCache.polys
       }
-      /* Under the camera the weather image is drawn larger than the frame, by this many pixels on every side (since
-         0.32): during a gesture the image drawn last is moved with the plan (weather_fx.js `follow`) – what comes into
-         view at the edge is then already painted instead of standing empty until the next image. Frugal devices
-         (HO.perf.low) keep the exact size, the larger image costs memory and time. */
+      // the weather image is at most FX_SPAN times the frame per axis; NO_OVER = an image exactly as large as the frame
+      const FX_SPAN = 1.75, NO_OVER = { l: 0, t: 0, r: 0, b: 0 }
+      /* Under the camera the weather image covers the whole area the camera can be moved to at this zoom (since
+         0.33.1; 0.32 gave it a narrow rim of 64…200 px): {l, t, r, b} = pixels it reaches beyond the frame on each side,
+         from the section shown to the limits of clampCam. Whatever comes into view while the plan is moved is then
+         already there – puddles, hoarfrost, wind, precipitation – instead of being laid out when it arrives (wish of
+         the operator). Zoomed in, that area grows beyond any image: the image is at most FX_SPAN times the frame per
+         axis and lies around the section shown, with more of it on the side that has more room. Frugal devices
+         (HO.perf.low) and plans without a camera keep the exact size, the larger image costs memory and time. */
       function fxOverscan() {
-        const share = 0.18, least = 64, most = 200   // share of the shorter side of the frame; limits in pixels
-        if (!cam || HO.perf.low) return 0
-        return Math.round(clamp(Math.min(wrap.clientWidth, wrap.clientHeight) * share, least, most))
+        if (!cam || !cam.s || HO.perf.low) return NO_OVER
+        // one axis: c = frame (px), size = plan (units), at = centre of the camera -> [before, after] in pixels
+        const axis = (c, size, at) => {
+          const v = c / cam.s, lo = Math.min(-0.25 * v, size / 2 - v / 2), hi = Math.max(size + 0.25 * v, size / 2 + v / 2)
+          const before = Math.max(0, (at - v / 2 - lo) * cam.s), after = Math.max(0, (hi - at - v / 2) * cam.s), most = (FX_SPAN - 1) * c
+          const a = Math.min(before, Math.max(most / 2, most - after))
+          return [Math.round(a), Math.round(Math.min(after, most - a))]
+        }
+        const x = axis(cam.cw, st.plan.width, cam.cx), y = axis(cam.ch, st.plan.height, cam.cy)
+        return { l: x[0], t: y[0], r: x[1], b: y[1] }
+      }
+      // Lay the weather image over the area the camera reaches from the section shown now and draw it there at once.
+      // Not while a gesture holds on to the painted image (live.mask). Returns whether the image was moved.
+      function placeFx() {
+        if (!st.fxView || (live && live.mask)) return false
+        const now = fxOverscan(), was = st.fxOver || NO_OVER
+        if (now.l === was.l && now.t === was.t && now.r === was.r && now.b === was.b) return false
+        st.fxOver = now
+        st.fxView.place(now)
+        return true
       }
       // Outline of the building in pixels of the weather image (for the weather effects, which only draw outside);
       // remembered per section. The image begins fxOver pixels outside the frame (over).
@@ -2232,20 +2256,20 @@
         const base = wrap.getBoundingClientRect(), sr = svg.getBoundingClientRect()
         // position in the frame, not on the screen: otherwise the outline would count as new on every scroll of the page –
         // the weather effects would then keep recomputing their flow field and the wind lines jumped
-        const over = st.fxOver || 0
-        const ox = m.e - base.left + over, oy = m.f - base.top + over, bx = sr.left - base.left, by = sr.top - base.top
+        const over = st.fxOver || NO_OVER
+        const ox = m.e - base.left + over.l, oy = m.f - base.top + over.t, bx = sr.left - base.left, by = sr.top - base.top
         const fine = v => Math.round(v * 64)
         // the building is the floor shown: its walls, its decks – and what the other floors build over
         const covered = builtOver()
         const shape = [faceCache.key, st.floorId, JSON.stringify(st.plan.decks.map(d => d.pts)), groundCache.rev].join('|')
-        const key = [m.a, m.b, m.c, m.d, fine(ox), fine(oy), fine(bx), fine(by), sr.width, sr.height, shape].join('|')
+        const key = [m.a, m.b, m.c, m.d, fine(ox), fine(oy), fine(bx), fine(by), sr.width, sr.height, over.r, over.b, shape].join('|')
         if (maskCache.key === key) return maskCache.val
         const T = p => [m.a * p[0] + m.c * p[1] + ox, m.b * p[0] + m.d * p[1] + oy]
         // view = how plan units become pixels (origin and scale): with it puddles lie fixed on the ground;
         // shape = id of the building (stays the same during camera moves);
         // decks = balconies and terraces of this floor (outside: the weather passes over them), covered = areas of the
         // other floors – on neither of them a puddle of the ground may lie
-        const val = { box: { x: bx, y: by, w: sr.width + 2 * over, h: sr.height + 2 * over },
+        const val = { box: { x: bx, y: by, w: sr.width + over.l + over.r, h: sr.height + over.t + over.b },
           polys: faces().map(f => f.poly.map(T)), walls: st.plan.walls.map(w => flatten(w).map(T)),
           decks: st.plan.decks.map(d => flatten(d).map(T)), covered: covered.map(poly => poly.map(T)),
           wall: 4.5 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape }

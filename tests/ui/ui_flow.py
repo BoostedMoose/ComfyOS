@@ -150,6 +150,8 @@ def run(p, engine, name, mobile=False, **ctx_args):
     page.goto(BASE + "/#flow")
     page.wait_for_selector('text=Automatisierungen')
     check(page.locator('[data-tab="flow"]').count() >= 1, "Flow fehlt in der Navigation")
+    # since 0.33.1: "Export" stands beside "Import" (without a flow there is nothing to save)
+    check(page.locator('.section-head [data-act="import"] + [data-act="export"]').count() == 1, "Export fehlt neben Import")
     if mobile:
         tap('[data-act="new"]')
         page.wait_for_selector("#promptVal")
