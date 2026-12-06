@@ -27,7 +27,7 @@ Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum n
 ## Bedienung überall
 
 - Jede Taste, die schaltet oder speichert, zeigt einen drehenden Ring, bis der Befehl durch ist.
-- Am Handy schließt du einen Dialog, indem du ihn am Griff oben nach unten ziehst.
+- Jeden Dialog schließt du auch, indem du ihn am Griff oben nach unten ziehst – mit Finger, Stift oder Maus.
 - Der Helligkeitsregler eines Raums ändert nur die Lampen, die an sind. Ist keine an, schaltet er den Raum ein.
 
 ## Widget-Ansicht

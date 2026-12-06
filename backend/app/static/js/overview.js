@@ -2004,7 +2004,14 @@
     const box = document.getElementById('pvPeek')
     if (!box) return
     box.classList.toggle('hidden', !peek)
-    box.innerHTML = peek ? peekHTML() : ''
+    // the info can be pulled down by its grip like every popup (since 0.33.3). The grip stays while the content is
+    // written anew with every live message – a finger that holds it keeps its element.
+    if (!box.__pull) {
+      box.__pull = true
+      box.innerHTML = '<div class="pull-grip"></div><div></div>'
+      HO.pullToClose(box, { panel: () => box, grip: '.pull-grip', close: () => { box.style.transform = ''; showPeek(null) } })
+    }
+    box.lastChild.innerHTML = peek ? peekHTML() : ''
   }
   // Show a room in the bubble and highlight it in the plan (without an argument: close the bubble).
   function showPeek(r) {

@@ -4,6 +4,21 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.33.3 – every popup has the grip and can be pulled away
+
+- **`HO.pullToClose(root, {panel, grip, close, dim})`** (`core.js`; up to 0.33.2 a private `pullToClose(bg)` for bottom
+  sheets below 700 px, touch and pen only): the listeners sit on `root` (an element that stays), `grip` is a selector
+  inside it, `panel()` returns what moves. Finger, pen and mouse (the mouse captures the pointer on the grip; a finger
+  never – rule of `CLAUDE.md`). Past 28 % of the height / 110 px or with a flick the panel slides out through the lower
+  edge of the window and `close()` runs.
+- **Sheets** (`HO.sheet`): grip `.sheet-head`, shown in every width (`.sheet-head::before`, no longer hidden from
+  700 px); closing still clicks the sheet's own `[data-close]`, so `HO.confirm` & co. resolve as with the button.
+- **Room info of the plan** (`#pvPeek`, `overview.js renderPeek`): a grip of its own (`.pull-grip`) that stays while
+  the content beside it is rewritten with every live message – a grip inside rewritten HTML would lose the finger.
+  A new popup that is not a sheet does the same: persistent `.pull-grip` + `HO.pullToClose`.
+- **Not closable on purpose:** `.overlay` ("ComfyOS startet neu", `settings.js`) – it waits for the server.
+- `ui/ui_panel` section 4 (finger, phone) and section 6 (grip shown, mouse pulls the dialog away on a wide screen).
+
 ## Since 0.33.2 – the view "Home" keeps clear of its corners
 
 `--cp-inset` (24 px, 30 px from 700 px width; `app.css` next to `.cp`) is the distance of everything that stands on

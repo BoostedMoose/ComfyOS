@@ -299,8 +299,8 @@ input[type=time] { color-scheme: dark; }
   justify-content: center; animation: fade .15s; }
 .sheet { width: 100%; max-height: 92vh; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line-2);
   border-radius: 22px 22px 0 0; box-shadow: var(--shadow); animation: up .2s ease-out; padding-bottom: var(--safe-b); }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 8px; }
-.sheet-head::before { content: ""; position: absolute; left: 50%; margin-left: -20px; margin-top: -26px; width: 40px; height: 4px;
+.sheet-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 8px; }
+.sheet-head::before, .pull-grip::before { content: ""; position: absolute; left: 50%; top: 6px; margin-left: -20px; width: 40px; height: 4px;
   border-radius: 4px; background: var(--line-2); }
 .sheet-body { padding: 8px 18px 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .sheet-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
@@ -309,11 +309,16 @@ input[type=time] { color-scheme: dark; }
   .sheet-bg { align-items: center; padding: 24px; }
   .sheet { max-width: 560px; border-radius: 22px; padding-bottom: 0; }
   .sheet.wide { max-width: 760px; }
-  .sheet-head::before { display: none; }
   .sheet-foot .btn { flex: none; }
 }
-/* pull the sheet down by its head to close it (phone, since 0.31; pullToClose in core.js) */
-@media (max-width: 699px) { .sheet-head { touch-action: none; } }
+/* pull a popup down by its grip to close it (since 0.31; every popup in every width and with the mouse since 0.33.3;
+   HO.pullToClose in core.js). .pull-grip = a grip of its own for popups without a sheet head (room info of the plan) */
+.sheet-head, .pull-grip { touch-action: none; -webkit-user-select: none; user-select: none; }
+.pull-grip { position: relative; height: 18px; margin: -12px 0 0; }
+.pull-grip::before { top: 5px; }
+@media (pointer: fine) { .sheet-head, .pull-grip { cursor: grab; } .pulling .sheet-head, .pulling .pull-grip { cursor: grabbing; } }
+.pv-peek.pulling { transition: none; }
+.pv-peek.settling { transition: transform .17s ease-out; }
 .sheet.pulling { transition: none; animation: none; }
 .sheet.settling { transition: transform .17s ease-out; animation: none; }
 @keyframes fade { from { opacity: 0; } }

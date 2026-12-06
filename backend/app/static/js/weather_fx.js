@@ -18,6 +18,8 @@
      getMask()  = {box: {x, y, w, h}, polys: [[[x, y], …]], walls: [[[x, y], …]], wall: px,
                    view: {x, y, s} (plan unit -> pixel), shape: id of the building,
                    decks: [[[x, y], …]], covered: [[[x, y], …]]}   (CSS pixels of the canvas)
+                   ground: {x0, y0, x1, y1} or null (plan units, since 0.33.3): all the ground that can ever come
+                   into view – puddles and hoarfrost are laid out for it; without it for the image and the building
      overscan   = {l, t, r, b}: pixels the canvas reaches beyond the container on each side (since 0.32, per side
                   since 0.33.1; default none): mask and shift then count from the corner of the canvas, `box` is the
                   larger area. A moved image (follow) so has no empty edge. The controller's place(o) lays it anew.
@@ -891,6 +893,7 @@
     let shift = null                      // offset of the painted plan in the frame being drawn right now (getShift)
     let movedOf = { mask: null, k: 0, x: 0, y: 0, val: null }
     let lastView = null                   // position of the plan in the frame drawn last (carry takes the weather along)
+    let fallSlant = 0                     // how far rain and hail move sideways per pixel they fall (wind; carry)
     let rayPan = [0, 0]                   // the sun rays have moved this far with the plan (pixels)
     let rayDrift = 0                      // … and this far across the light with the wind, like the clouds (pixels)
     const inRays = {}                     // the shafts behind every window (by its index), alive like the rays outside
@@ -1082,8 +1085,11 @@
     function groundSpots(mask, o) {
       const v = mask.view, box = mask.box, spots = []
       if (!v || !(v.s > 0)) return spots
-      // where they may lie: in the visible section and around the building (even if the camera moves later)
-      let x0 = (box.x - v.x) / v.s, y0 = (box.y - v.y) / v.s, x1 = x0 + box.w / v.s, y1 = y0 + box.h / v.s
+      // where they may lie: on all the ground the camera can show (mask.ground, since 0.33.3 – before, in the section
+      // shown when they were laid out, so a plan opened zoomed in had none further out); without it in the image –
+      // and around the building in any case
+      const g = mask.ground
+      let x0 = g ? g.x0 : (box.x - v.x) / v.s, y0 = g ? g.y0 : (box.y - v.y) / v.s, x1 = g ? g.x1 : x0 + box.w / v.s, y1 = g ? g.y1 : y0 + box.h / v.s
       const polys = (mask.polys || []).concat(o.decks ? [] : mask.decks || [], mask.covered || []).filter(p => p.length >= 3)
         .map(p => p.map(q => [(q[0] - v.x) / v.s, (q[1] - v.y) / v.s]))
       for (const p of polys) for (const q of p) { x0 = Math.min(x0, q[0] - 6); y0 = Math.min(y0, q[1] - 6); x1 = Math.max(x1, q[0] + 6); y1 = Math.max(y1, q[1] + 6) }
@@ -1129,21 +1135,65 @@
 
     /* The weather is attached to the plot: if the plan has moved in the frame or changed its scale (from -> to,
        each {x, y, s}), everything under way in the image moves along – drops with their target, ripples, flakes,
-       leaves, wind lines with tail, clouds and fog (which grow along when zooming), stars and hoarfrost. What leaves
-       the frame that way is brought back in by the image on the other side. */
+       leaves, wind lines with tail, clouds and fog (which grow along when zooming), stars and hoarfrost.
+       The image is endless (since 0.33.3): what the plan pushes out of it on one side comes back in on the other at
+       once, as it is – a drop in its fall, a wind line with its tail. Before, such a particle began anew somewhere and
+       faded in, so the side the plan came from stayed empty for a moment: effects "appeared after moving" wherever
+       the image does not cover all the camera can reach (zoomed in, large screens, frugal devices; report of the
+       operator). Zooming out draws everything towards the plan and would leave an empty rim: the matching share of
+       the particles (1 − r²) moves into that rim, so the image stays evenly filled. */
     function carry(from, to, box) {
       const r = to.s / from.s
       const toX = x => (x - from.x) * r + to.x, toY = y => (y - from.y) * r + to.y
       const around = v => v - Math.floor(v)
-      for (const list of [drops, pellets]) {
-        for (const d of list) { if (!d.fresh) { d.x = toX(d.x); d.y = toY(d.y); d.y0 = toY(d.y0); d.ly = toY(d.ly) } }
+      const bx1 = box.x + box.w, by1 = box.y + box.h
+      // how far a point has to jump to be back in the image (0 while it is inside); pad = how far out it may be
+      const backX = (x, pad) => x < box.x - pad || x > bx1 + pad ? box.x - pad + around((x - box.x + pad) / (box.w + 2 * pad)) * (box.w + 2 * pad) - x : 0
+      const backY = (y, pad) => y < box.y - pad || y > by1 + pad ? box.y - pad + around((y - box.y + pad) / (box.h + 2 * pad)) * (box.h + 2 * pad) - y : 0
+      // zooming out: where the old image lies now (ix0…iy1, cut to the image) – around it the rim that needs filling
+      const shrink = r < 1 - 1e-6 ? 1 - r * r : 0
+      const ix0 = clamp(toX(box.x), box.x, bx1), ix1 = clamp(toX(bx1), box.x, bx1), iy0 = clamp(toY(box.y), box.y, by1), iy1 = clamp(toY(by1), box.y, by1)
+      const rims = [(ix0 - box.x) * box.h, (bx1 - ix1) * box.h, (ix1 - ix0) * (iy0 - box.y), (ix1 - ix0) * (by1 - iy1)]
+      const rim = rims[0] + rims[1] + rims[2] + rims[3]
+      const spot = [0, 0]
+      // A random place in the rim (into `spot`): left and right strips over the full height, top and bottom between them.
+      const rimSpot = () => {
+        let pick = Math.random() * rim
+        if ((pick -= rims[0]) < 0) { spot[0] = rnd(box.x, ix0); spot[1] = rnd(box.y, by1) }
+        else if ((pick -= rims[1]) < 0) { spot[0] = rnd(ix1, bx1); spot[1] = rnd(box.y, by1) }
+        else if ((pick -= rims[2]) < 0) { spot[0] = rnd(ix0, ix1); spot[1] = rnd(box.y, iy0) }
+        else { spot[0] = rnd(ix0, ix1); spot[1] = rnd(iy1, by1) }
       }
-      for (const list of [ripples, flakes, leaves]) for (const p of list) { p.x = toX(p.x); p.y = toY(p.y) }
-      for (const list of [clouds, banks]) for (const c of list) { c.x = toX(c.x); c.y = toY(c.y); c.w *= r; c.h *= r }
+      // Where the particle at x, y goes beyond its move with the plan (into `spot`, as an offset): back into the image
+      // if it left it (pad = how far out it may be: particles start and end a little outside), into the rim if it is
+      // one of the share that fills it. False if it stays where it is.
+      const jump = (x, y, pad) => {
+        if (shrink && rim > 1 && Math.random() < shrink) { rimSpot(); spot[0] -= x; spot[1] -= y; return true }
+        spot[0] = backX(x, pad); spot[1] = backY(y, pad)
+        return spot[0] !== 0 || spot[1] !== 0
+      }
+      for (const list of [drops, pellets]) {
+        for (const d of list) {
+          if (d.fresh) continue
+          d.x = toX(d.x); d.y = toY(d.y); d.y0 = toY(d.y0); d.ly = toY(d.ly)
+          // a drop belongs where it lands (it starts above the image and slanted beside it)
+          if (jump(d.x + fallSlant * (d.ly - d.y), d.ly, 0)) { d.x += spot[0]; d.y += spot[1]; d.y0 += spot[1]; d.ly += spot[1] }
+        }
+      }
+      for (const p of ripples) { p.x = toX(p.x); p.y = toY(p.y) }
+      for (const list of [flakes, leaves]) {
+        for (const p of list) { p.x = toX(p.x); p.y = toY(p.y); if (jump(p.x, p.y, 4)) { p.x += spot[0]; p.y += spot[1] } }
+      }
+      // clouds and fog banks are large and few: they only come back in once they are out entirely
+      for (const list of [clouds, banks]) {
+        for (const c of list) { c.x = toX(c.x); c.y = toY(c.y); c.w *= r; c.h *= r; c.x += backX(c.x, c.w / 2); c.y += backY(c.y, c.h / 2) }
+      }
       for (const p of wisps) {
         if (p.fresh) continue
         p.x = toX(p.x); p.y = toY(p.y)
-        for (let i = 0; i < p.n; i++) { p.h[2 * i] = toX(p.h[2 * i]); p.h[2 * i + 1] = toY(p.h[2 * i + 1]) }
+        const hop = jump(p.x, p.y, 20)
+        if (hop) { p.x += spot[0]; p.y += spot[1] }
+        for (let i = 0; i < p.n; i++) { p.h[2 * i] = toX(p.h[2 * i]) + (hop ? spot[0] : 0); p.h[2 * i + 1] = toY(p.h[2 * i + 1]) + (hop ? spot[1] : 0) }
       }
       for (const list of [stars, glints]) {
         for (const s of list) { s.u = around((toX(box.x + s.u * box.w) - box.x) / box.w); s.v = around((toY(box.y + s.v * box.h) - box.y) / box.h) }
@@ -1874,7 +1924,7 @@
       // 8) Rain: fine, slanted strokes in two depths; slant by wind, density and speed by rain strength.
       //    Drizzle falls shorter and slower. Every drop has its target on the ground somewhere in the image: there it ends,
       //    and exactly there its ripple spreads – no ripple without a drop, no drop without a ripple.
-      const slant = clamp(wv[0] * (0.25 + wind * 0.9), -0.9, 0.9)
+      const slant = fallSlant = clamp(wv[0] * (0.25 + wind * 0.9), -0.9, 0.9)
       // A drop or hailstone lands: a ripple on the ground – and if it hits a puddle, a wave across its water (position
       // and reach in radii of the puddle, so it stays in it while the plan moves).
       const land = (x, y, R, life) => {

@@ -910,51 +910,55 @@ window.HO = window.HO || {};
     else HO.toast(okText + ' · Abgleich: ' + (sync.reason || 'ausstehend'), 'warn', 5200)
   }
 
-  /* Pull a bottom sheet down to close it (since 0.31): on the phone the sheet carries a grip at its top – a finger that
-     drags the head downwards takes the sheet along; let go beyond PULL_CLOSE of its height (or PULL_MIN pixels, or with
-     a quick flick) it slides out and closes, otherwise it springs back. Closing goes through the close button, so
-     every dialog ends the way its "X" ends it. Only as a bottom sheet (narrow screens) and only for finger and pen;
-     the head has `touch-action: none` there (app.css), so the page behind neither scrolls nor reloads. */
+  /* Pull a popup down to close it (since 0.31; since 0.33.3 every popup on every device, wish of the operator): it
+     carries a grip at its top – finger, pen or mouse that drags the grip downwards takes the popup along; let go
+     beyond PULL_CLOSE of its height (or PULL_MIN pixels, or with a quick flick) it slides out and closes, otherwise
+     it springs back. Up to 0.33.2 only the bottom sheet of the phone had the grip, and only finger and pen pulled it.
+     The grip has `touch-action: none` (app.css), so the page behind neither scrolls nor reloads.
+       HO.pullToClose(root, {panel, grip, close, dim})
+         root  = element that stays while the popup is open (it hears the pointer)
+         panel = () => the element that moves, grip = selector of the part to pull at (inside root)
+         close = () => close the popup, dim = element whose background fades along (optional) */
   const PULL_CLOSE = 0.28, PULL_MIN = 110, PULL_FLICK = 0.6     // share of the height, pixels, pixels per millisecond
-  // Let the sheet in `bg` be pulled down by its head (see above).
-  function pullToClose(bg) {
-    const sheet = bg.querySelector('.sheet'), head = bg.querySelector('.sheet-head')
+  HO.pullToClose = function (root, o) {
     let drag = null
-    const narrow = () => !window.matchMedia('(min-width: 700px)').matches
-    const place = dy => {
-      sheet.style.transform = dy ? `translateY(${dy.toFixed(1)}px)` : ''
-      bg.style.backgroundColor = dy ? `rgba(5, 6, 9, ${(0.62 * Math.max(0.25, 1 - dy / sheet.offsetHeight)).toFixed(3)})` : ''
+    const place = (panel, dy) => {
+      panel.style.transform = dy ? `translateY(${dy.toFixed(1)}px)` : ''
+      if (o.dim) o.dim.style.backgroundColor = dy ? `rgba(5, 6, 9, ${(0.62 * Math.max(0.25, 1 - dy / panel.offsetHeight)).toFixed(3)})` : ''
     }
-    head.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'mouse' || !narrow() || e.target.closest('button, a, input, select')) return
-      drag = { id: e.pointerId, y: e.clientY, dy: 0, at: e.timeStamp, speed: 0 }
-      sheet.classList.remove('settling')
-      sheet.classList.add('pulling')
+    root.addEventListener('pointerdown', e => {
+      const grip = e.target.closest ? e.target.closest(o.grip) : null
+      if (!grip || !root.contains(grip) || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button, a, input, select, textarea')) return
+      const panel = o.panel()
+      if (!panel) return
+      drag = { id: e.pointerId, y: e.clientY, dy: 0, at: e.timeStamp, speed: 0, panel, grip }
+      // the mouse may leave the grip while it pulls (a finger keeps its element by itself)
+      if (e.pointerType === 'mouse' && grip.setPointerCapture) { try { grip.setPointerCapture(e.pointerId) } catch (err) { /* the pointer is gone already: the pull simply ends */ } }
+      panel.classList.remove('settling')
+      panel.classList.add('pulling')
     })
-    head.addEventListener('pointermove', e => {
+    root.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return
       const dy = Math.max(0, e.clientY - drag.y), dt = e.timeStamp - drag.at
       if (dt > 0) drag.speed = drag.speed * 0.6 + ((dy - drag.dy) / dt) * 0.4
       drag.dy = dy; drag.at = e.timeStamp
-      place(dy)
+      place(drag.panel, dy)
     })
-    // The finger lifts: far or fast enough closes, otherwise the sheet springs back.
+    // The pointer lifts: far or fast enough closes, otherwise the popup springs back.
     const release = e => {
       if (!drag || e.pointerId !== drag.id) return
-      const was = drag
+      const was = drag, panel = was.panel
       drag = null
-      sheet.classList.remove('pulling')
-      sheet.classList.add('settling')
-      const far = was.dy > Math.min(PULL_MIN, sheet.offsetHeight * PULL_CLOSE) || (was.dy > 24 && was.speed > PULL_FLICK)
-      if (e.type !== 'pointerup' || !far) return place(0)
-      place(sheet.offsetHeight)
-      setTimeout(() => {
-        const x = bg.querySelector('[data-close]')
-        if (bg.parentNode && x) x.click()
-      }, 170)
+      panel.classList.remove('pulling')
+      panel.classList.add('settling')
+      const far = was.dy > Math.min(PULL_MIN, panel.offsetHeight * PULL_CLOSE) || (was.dy > 24 && was.speed > PULL_FLICK)
+      if (e.type !== 'pointerup' || !far) return place(panel, 0)
+      // out through the lower edge of the window – a dialog in the middle of the screen has further to go than a bottom sheet
+      place(panel, Math.max(panel.offsetHeight, window.innerHeight - panel.getBoundingClientRect().top + was.dy))
+      setTimeout(() => { panel.classList.remove('settling'); if (document.body.contains(root)) o.close(panel) }, 170)
     }
-    head.addEventListener('pointerup', release)
-    head.addEventListener('pointercancel', release)
+    root.addEventListener('pointerup', release)
+    root.addEventListener('pointercancel', release)
   }
 
   /* ---------- Sheet (Bottom-Sheet am Handy, Dialog am Desktop) */
@@ -984,7 +988,9 @@ window.HO = window.HO || {};
         finally { b.disabled = false }
       }
     })
-    pullToClose(bg)
+    // closing goes through the close button, so every dialog ends the way its "X" ends it (HO.confirm and others)
+    HO.pullToClose(bg, { panel: () => bg.querySelector('.sheet'), grip: '.sheet-head', dim: bg,
+      close: () => { const x = bg.querySelector('[data-close]'); if (x) x.click() } })
     document.body.appendChild(bg)
     if (onMount) onMount(api)
     const first = bg.querySelector('input:not([type=hidden])')

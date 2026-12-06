@@ -6,6 +6,7 @@
     2  the plan stored on the server stays as drawn although the view shows it turned
     3  "Automatisch drehen" (Schaltzentrale → Ansicht) puts the plan back as drawn and turns it again
     4  a figure of the capsule opens its list; the sheet can be pulled down by its head and closes
+       (since 0.33.3 also in section 6: the dialog of the wide screen shows the grip and the mouse pulls it away)
     5  feedback at once: a tapped control that sends a command (home/away in the dialog "Schaltzentrale") carries the
        mark `tap-busy` until it is through
     6  wide screen: the plan stands as drawn (it fits better that way) in the middle of the stage that fills the
@@ -19,7 +20,7 @@
 
     python tests/ui/ui_panel.py [path-to-comfyos]
 
-Screenshots: tests/shots/panel_phone.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png.
+Screenshots: tests/shots/panel_phone.png, panel_phone_sheet.png, panel_phone_hub.png, panel_wide.png, panel_wide_sheet.png.
 """
 import sys
 import time
@@ -125,12 +126,13 @@ def phone(p):
     still = page.evaluate("""() => ({ y: window.pageYOffset, flow: getComputedStyle(document.documentElement).overflowY,
       fixed: getComputedStyle(document.querySelector('#cp')).position, top: document.querySelector('.cp-stage').getBoundingClientRect().top })""")
     check(still == {"y": 0, "flow": "hidden", "fixed": "fixed", "top": 0}, f"1 the page scrolls under the plan: {still}")
-    # since 0.33.1: the image of the effects covers the frame and what the camera can reach around it (at most 1.75 times)
+    # since 0.33.1: the image of the effects covers the frame and what the camera can reach around it (since 0.33.3 at
+    # most four times its area)
     fx = page.evaluate("""() => { const c = document.querySelector('#cpStage canvas.fp-fx'); if (!c) return null
       const r = c.getBoundingClientRect(), s = document.querySelector('#cpStage').getBoundingClientRect()
       return { covers: r.left <= s.left + 1 && r.top <= s.top + 1 && r.right >= s.right - 1 && r.bottom >= s.bottom - 1,
         wide: r.width / s.width, high: r.height / s.height } }""")
-    check(fx is None or (fx["covers"] and fx["wide"] * fx["high"] > 1.2 and fx["wide"] <= 1.76 and fx["high"] <= 1.76), f"1 the image of the effects does not reach around the frame: {fx}")
+    check(fx is None or (fx["covers"] and 1.2 < fx["wide"] * fx["high"] <= 4.05), f"1 the image of the effects does not reach around the frame: {fx}")
     outside = page.evaluate("""() => Array.prototype.filter.call(document.querySelectorAll('.cp-top > *, #cpTools > *, #cpFacts'), el => {
       const r = el.getBoundingClientRect(), s = document.querySelector('.cp-stage').getBoundingClientRect()
       return r.width && (r.left < s.left - 1 || r.right > s.right + 1 || r.top < s.top - 1 || r.bottom > s.bottom + 1) }).length""")
@@ -186,6 +188,23 @@ def wide(p):
     check(box[1] >= box[7] - 1 and abs((box[8] + box[0]) / 2 - (box[9] + box[5]) / 2) < 40, f"6 the plan is not centred above the capsule: {box}")
     check(abs(box[2] - box[3]) <= 1 and abs(box[5] - box[6]) <= 1 and box[4] <= box[3] + 1, f"6 the stage does not fill the window: {box}")
     page.screenshot(path=str(SHOTS / "panel_wide.png"))
+    # since 0.33.3: every popup carries the grip and can be pulled away, with the mouse too
+    page.click("#cpFacts [data-fact=lights]")
+    page.wait_for_selector(".sheet-bg .sheet")
+    page.wait_for_timeout(300)
+    grip = page.evaluate("""() => { const h = document.querySelector('.sheet-bg .sheet-head'), g = getComputedStyle(h, '::before'), r = h.getBoundingClientRect()
+      return { shown: g.display !== 'none' && parseFloat(g.width) >= 30, x: r.left + 60, y: r.top + 10 } }""")
+    check(grip["shown"], "6 the dialog of the wide screen shows no grip")
+    page.screenshot(path=str(SHOTS / "panel_wide_sheet.png"))
+    for far, closes in ((30, False), (260, True)):
+        page.mouse.move(grip["x"], grip["y"])
+        page.mouse.down()
+        for i in range(1, 11):
+            page.mouse.move(grip["x"], grip["y"] + far * i / 10)
+            page.wait_for_timeout(20)
+        page.mouse.up()
+        page.wait_for_timeout(500)
+        check((page.query_selector(".sheet-bg") is None) == closes, f"6 pulling the dialog {far} px down with the mouse: closed is not {closes}")
     # 7
     fitted = page.evaluate(PLANE)
     spot = page.evaluate("() => { const r = document.querySelector('#cpStage .fp-plane').getBoundingClientRect(); return [r.left + r.width * 0.52, r.top + r.height * 0.3] }")

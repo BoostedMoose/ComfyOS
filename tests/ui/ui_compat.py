@@ -34,7 +34,7 @@ FIXED = datetime(2026, 11, 18, 12, 0, 0)
 # elements whose size says nothing – with the reason
 ERLAUBT = {
     "mz-col": "column of the tile grid: its height depends on which tiles gather in it",
-    "fp-fx": "weather canvas: a browser without flex gap is an old device (tier 'Sparsam') and gets no overscan (since 0.32)",
+    "fp-fx": "weather canvas: a browser without flex gap is an old device (tier 'Sparsam') and gets a smaller overscan (since 0.33.3; none before)",
 }
 
 # This is how the browser pretends not to know `gap` in flex containers: every flex container gets gap: 0.

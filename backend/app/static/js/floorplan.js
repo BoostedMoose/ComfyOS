@@ -2216,30 +2216,42 @@
         }
         return groundCache.polys
       }
-      // the weather image is at most FX_SPAN times the frame per axis, at least FX_LEAST pixels beyond it per side and
-      // at least FX_SHARP pixels dense where the budget allows; NO_OVER = an image exactly as large as the frame
-      const FX_SPAN = 1.75, FX_SHARP = 1.25, FX_LEAST = 64, NO_OVER = { l: 0, t: 0, r: 0, b: 0 }
+      // the weather image covers at most FX_MOST times the area of the frame (FX_MOST_LOW on frugal devices), reaches at
+      // least FX_LEAST pixels beyond it per side and is at least FX_SHARP pixels dense where the budget allows;
+      // NO_OVER = an image exactly as large as the frame
+      const FX_MOST = 4, FX_MOST_LOW = 2.25, FX_SHARP = 1.25, FX_LEAST = 64, NO_OVER = { l: 0, t: 0, r: 0, b: 0 }
+      // One axis of the area the camera can be moved to (clampCam): c = frame (px), size = plan (units), s = scale
+      // -> [first, last] in plan units.
+      const camReach = (c, size, s) => { const v = c / s; return [Math.min(-0.25 * v, size / 2 - v / 2), Math.max(size + 0.25 * v, size / 2 + v / 2)] }
       /* Under the camera the weather image covers the whole area the camera can be moved to at this zoom (since
          0.33.1; 0.32 gave it a narrow rim of 64…200 px): {l, t, r, b} = pixels it reaches beyond the frame on each side,
          from the section shown to the limits of clampCam. Whatever comes into view while the plan is moved is then
          already there – puddles, hoarfrost, wind, precipitation – instead of being laid out when it arrives (wish of
-         the operator). Zoomed in, that area grows beyond any image: the image is at most FX_SPAN times the frame per
-         axis and lies around the section shown, with more of it on the side that has more room. Frugal devices
-         (HO.perf.low) and plans without a camera keep the exact size, the larger image costs memory and time. */
+         the operator). Since 0.33.3 on every device, the frugal ones too (they had the exact size, and their image
+         showed an empty edge between two of its frames), and by area instead of per axis: at the overall view the
+         whole area fits everywhere. Zoomed in, that area grows beyond any image: the image is then a window of FX_MOST
+         times the frame around the section shown, with more of it on the side that has more room – what the plan
+         pushes out of it on one side comes back in on the other (weather_fx.js `carry`), so nothing is laid out late
+         there either. Plans without a camera (the editor) keep the exact size. */
       function fxOverscan() {
-        if (!cam || !cam.s || HO.perf.low) return NO_OVER
+        if (!cam || !cam.s || still) return NO_OVER   // a plan that stands still (widget) moves nothing into view
         // the image keeps within the pixels the effects can afford (weather_fx.js PIXELS) at a density of FX_SHARP at
         // least: on a very large frame it reaches less far, but never less than FX_LEAST pixels per side
-        const sharp = Math.min(window.devicePixelRatio || 1, FX_SHARP), room = (HO.weatherFx.PIXELS || 7e6) / (sharp * sharp)
-        const span = clamp(Math.sqrt(room / Math.max(1, cam.cw * cam.ch)), 1, FX_SPAN)
-        // one axis: c = frame (px), size = plan (units), at = centre of the camera -> [before, after] in pixels
-        const axis = (c, size, at) => {
-          const v = c / cam.s, lo = Math.min(-0.25 * v, size / 2 - v / 2), hi = Math.max(size + 0.25 * v, size / 2 + v / 2)
-          const before = Math.max(0, (at - v / 2 - lo) * cam.s), after = Math.max(0, (hi - at - v / 2) * cam.s), most = Math.max((span - 1) * c, Math.min(2 * FX_LEAST, (FX_SPAN - 1) * c))
-          const a = Math.min(before, Math.max(most / 2, most - after))
-          return [Math.round(a), Math.round(Math.min(after, most - a))]
+        const low = HO.perf.low, sharp = Math.min(window.devicePixelRatio || 1, low ? 1 : FX_SHARP), room = (HO.weatherFx.PIXELS || 7e6) / (sharp * sharp)
+        const most = clamp(room / Math.max(1, cam.cw * cam.ch), 1, low ? FX_MOST_LOW : FX_MOST)
+        // one axis: pixels from the section shown to the limits of the camera -> [before, after]
+        const need = (c, size, at) => { const v = c / cam.s, lim = camReach(c, size, cam.s); return [Math.max(0, (at - v / 2 - lim[0]) * cam.s), Math.max(0, (lim[1] - at - v / 2) * cam.s)] }
+        const nx = need(cam.cw, st.plan.width, cam.cx), ny = need(cam.ch, st.plan.height, cam.cy)
+        // how many times the frame each axis would need, and what it gets if both together are too much
+        const wx = 1 + (nx[0] + nx[1]) / cam.cw, wy = 1 + (ny[0] + ny[1]) / cam.ch
+        let sx = wx, sy = wy
+        if (wx * wy > most) { sx = Math.min(wx, Math.max(Math.sqrt(most), most / wy)); sy = Math.min(wy, most / sx) }
+        // share an axis' pixels between its two sides: [before, after]
+        const axis = (c, span, want, n) => {
+          const all = Math.max((span - 1) * c, Math.min(2 * FX_LEAST, (want - 1) * c)), a = Math.min(n[0], Math.max(all / 2, all - n[1]))
+          return [Math.round(a), Math.round(Math.min(n[1], all - a))]
         }
-        const x = axis(cam.cw, st.plan.width, cam.cx), y = axis(cam.ch, st.plan.height, cam.cy)
+        const x = axis(cam.cw, sx, wx, nx), y = axis(cam.ch, sy, wy, ny)
         return { l: x[0], t: y[0], r: x[1], b: y[1] }
       }
       // Lay the weather image over the area the camera reaches from the section shown now and draw it there at once.
@@ -2251,6 +2263,13 @@
         st.fxOver = now
         st.fxView.place(now)
         return true
+      }
+      // The ground the weather may lie on (plan units, {x0, y0, x1, y1}): everything the camera can ever show – its reach
+      // at the smallest zoom. Puddles and hoarfrost are laid out for it once, whatever section is shown at that moment.
+      function fxGround() {
+        if (!cam || !cam.fit) return null
+        const x = camReach(cam.cw, st.plan.width, cam.fit * 0.8), y = camReach(cam.ch, st.plan.height, cam.fit * 0.8)
+        return { x0: x[0], y0: y[0], x1: x[1], y1: y[1] }
       }
       // Outline of the building in pixels of the weather image (for the weather effects, which only draw outside);
       // remembered per section. The image begins fxOver pixels outside the frame (over).
@@ -2277,7 +2296,7 @@
         const val = { box: { x: bx, y: by, w: sr.width + over.l + over.r, h: sr.height + over.t + over.b },
           polys: faces().map(f => f.poly.map(T)), walls: st.plan.walls.map(w => flatten(w).map(T)),
           decks: st.plan.decks.map(d => flatten(d).map(T)), covered: covered.map(poly => poly.map(T)),
-          wall: 4.5 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape }
+          wall: 4.5 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape, ground: fxGround() }
         maskCache = { key, val }
         return val
       }

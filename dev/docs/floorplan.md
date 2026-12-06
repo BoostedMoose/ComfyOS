@@ -67,6 +67,27 @@ large canvas each of them costs a whole frame or more (`dev/perf.md`, "0.32.3").
 `ui/ui_home` reports the first two on every large image (canvas of the effects, intermediate image, stencils).
 New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `mask`, `wall`, `box`, `view`).
 
+## Since 0.33.3 – the weather image is endless, on every device
+
+- **Report:** effects were there while the plan was moved only on the operator's desktop; on the phone and elsewhere
+  they "appeared after moving". Cause: particles are carried along with the plan (`carry`), and one that left the
+  image began anew somewhere and faded in – the side the plan came from stayed empty until then. That only stays
+  unseen while the image covers all the camera can reach: at the overall view, on a device that is not frugal
+  (`HO.perf.low` had no overscan at all), within `FX_SPAN`.
+- **Endless image** (`weather_fx.js` `carry`): what leaves the image on one side comes back in on the other in the
+  same frame, as it is (`jump`: drops by where they land – `fallSlant` –, flakes and leaves by their place, wind lines
+  with their tail; clouds and fog banks once they are out entirely). Zooming out (`r < 1`) would leave an empty rim:
+  the share `1 − r²` of the particles moves to a random place in that rim (`rimSpot`). **A new particle kind that
+  `carry` moves has to go through `jump` too.**
+- **Coverage by area** (`floorplan.js` `fxOverscan`): the image covers the camera's reach (`camReach`) up to `FX_MOST`
+  (4) times the area of the frame, `FX_MOST_LOW` (2.25 – the overall view) on frugal devices, within `PIXELS` at
+  `FX_SHARP` as before; `FX_SPAN` per axis is gone. A plan that stands still (widget) gets no overscan.
+- **Ground** (`fxGround` → `mask.ground`, plan units): puddles and hoarfrost are laid out for the camera's reach at the
+  smallest zoom, not for the section shown when they were laid out.
+- **Not measured** (`Roadmap.md`): up to 4 instead of 3.06 times the particles zoomed in; frugal devices up to 2.25
+  times the pixels and particles. If the self-regulation steps back because of it, lower `FX_MOST`/`FX_MOST_LOW` –
+  the endless image does not depend on them.
+
 ## Since 0.33.2 – what Firefox needs (measured: `dev/perf.md`, "0.33.2")
 
 - **No clip per light source.** The light of a lamp or window is not cut to an outline when drawn any more: `castField`
@@ -79,7 +100,7 @@ New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `
   circles). A stroke of several hundred pieces throws the canvas onto the software path.
 - **Pixels:** the canvas has at most `PIXELS` (7e6); `fxOverscan` keeps the overscan within that budget at a density
   of at least `FX_SHARP` (1.25) and never below `FX_LEAST` (64 px) per side – on a very large frame the image reaches
-  less far than `FX_SPAN`.
+  less far than `FX_MOST` (0.33.2: `FX_SPAN`) allows.
 - **Images for all views:** generated images that depend only on a colour come from `shared(key, make)`; `destroy`
   sets every canvas of the view to size 0. A new per-view canvas must be freed there too.
 - **Self-regulation:** `WARM_FRAMES` not judged, the fast pace ends after `FAST_STRIKES` checks and is asked for again
@@ -90,6 +111,8 @@ New names inside `mount` must not shadow a variable of `draw` (it has `stamp`, `
   they slide along the house (`solidAt`) – inside it the flow field only knows the free wind at full pace.
 
 ## Since 0.33.1 – the weather image covers what the camera can reach
+
+(Limits and frugal devices changed in 0.33.3, see above.)
 
 - **Why:** with the rim of 0.32 (64…200 px) effects still appeared late while the plan was moved (report of the
   operator): puddles and hoarfrost are laid out once for the area of the image, and particles carried along with the

@@ -2,6 +2,20 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.33.3 – 2026-12-06
+
+### Verbessert
+
+- **Effekte sind beim Verschieben überall schon da – auf jedem Gerät.** Bisher galt das nur, solange das Bild der Effekte den ganzen Verschiebebereich abdeckte, also in der Gesamtansicht auf einem Gerät mit voller Leistungsstufe. Hineingezoomt, am Handy und in der Stufe „Sparsam“ erschienen Regen, Schnee, Windlinien, Blätter und Wolken am Rand erst nach und nach. Jetzt ist das Bild endlos: Was der Grundriss beim Verschieben auf der einen Seite hinausschiebt, kommt auf der anderen sofort wieder herein – mitten im Fall, mit seiner Spur. Auch beim Herauszoomen bleibt der Rand gefüllt.
+- **Größeres Bild der Effekte in der Stufe „Sparsam“.** Auch dort reicht es jetzt über den Verschiebebereich der Gesamtansicht statt nur über das Sichtfeld.
+- **Pfützen und Raureif liegen überall, wohin sich der Grundriss schieben lässt** – auch wenn die Ansicht hineingezoomt geöffnet wurde.
+- **Jedes Fenster lässt sich wegziehen.** Alle Dialoge tragen oben den Griff, auch am Tablet und am Rechner: daran nach unten ziehen – mit Finger, Stift oder Maus – schließt das Fenster. Kurz gezogen springt es zurück. Das gilt auch für die Kurzinfo eines Raums im Grundriss.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Die Hinweise „ComfyOS startet neu“ lassen sich weiterhin nicht schließen – sie warten, bis ComfyOS wieder erreichbar ist.
+
 ## 0.33.2 – 2026-12-06
 
 ### Verbessert
