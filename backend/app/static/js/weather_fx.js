@@ -135,11 +135,15 @@
      is loaded again) as soon as the frames arrive late or cost more than that. fastOk: null = not yet known, true =
      proven on this device (later views start fast), false = too dear. More frames only where they cost little. */
   const FAST = { fps: 60, calm: 30 }
-  /* No limit at all (since 0.31, wish of the operator): with the tier "Voll" chosen by hand under System → Diagnose
-     (HO.perf.unlimited) every view draws with every frame the screen offers – at rest, for a calm image and during a
-     gesture – and never regulates itself down. Read live, so the choice applies at once. FULL_FPS only stands in
-     where a pace is needed as a number (the time step of a first frame). Reduced motion still wins. */
-  const FULL_FPS = 120
+  /* No fixed limit (since 0.31, wish of the operator): with the tier "Voll" chosen by hand under System → Diagnose
+     (HO.perf.unlimited) no pace is prescribed and nothing steps back in quality (STEPS) – a view draws as often as
+     the device can afford, up to every frame of the screen (FULL_FPS is the ceiling). Since 0.31.2 "can afford" is
+     measured: 0.31.0 drew every frame of the screen whatever it cost, which took the page's time – on a phone the
+     plan itself, zooming most of all, dropped to half its frames (dev/perf.md, "0.31.2"). Now the frames of the
+     weather may take FULL_SHARE of the time at rest; during a gesture the same rules hold as for every tier
+     (GESTURE_SHARE, the beat of the screen), only without the ceiling of the fast pace. Read live, so the choice
+     applies at once. Reduced motion still wins. */
+  const FULL_FPS = 120, FULL_SHARE = 0.5
   const full = () => !REDUCED && !!(HO.perf && HO.perf.unlimited)
   let fastOk = OLD || REDUCED ? false : null
   /* During a gesture a frame is dearer than at rest (the plan lies moved below the canvas and has to be put together
@@ -2285,11 +2289,11 @@
     const running = () => alive && animated() && visible && !document.hidden
     // after every frame: average delay and cost; every CHECK_EVERY frames decide whether a step back is needed
     function govern(gap, interval, spent) {
-      if (full()) return     // no limit chosen: nothing is measured against a pace, nothing steps back
       if (gap) lag = lag * 0.9 + (gap / interval) * 0.1
       cost = cost * 0.9 + (spent / interval) * 0.1
       whole = whole * 0.9 + ((spent + shownMs) / interval) * 0.1
       restMs = restMs ? restMs * 0.9 + (spent + shownMs) * 0.1 : spent + shownMs
+      if (full()) return     // "Voll": the cost sets the pace (intervalNow), nothing steps back in quality
       if (++sinceCheck < CHECK_EVERY) return
       sinceCheck = 0
       const late = lag > LAG_LIMIT || cost > COST_LIMIT || whole > SHOW_LIMIT
@@ -2335,11 +2339,11 @@
     // step (the plan moves, the image should follow closely), but never more frames than the device brings to the
     // screen in GESTURE_SHARE of the time.
     function intervalNow() {
-      if (full()) return 0   // every frame of the screen, also during a gesture
-      if (!moving) return 1000 / fpsNow()
+      // "Voll" at rest: as many frames as take FULL_SHARE of the time – every frame of the screen if they are cheap
+      if (!moving) return 1000 / (full() && restMs ? clamp(FULL_SHARE * 1000 / restMs, GESTURE_MIN, FULL_FPS) : fpsNow())
       const wanted = Math.max(fpsNow(), paceOf().fps)
       const dear = movingMs || restMs * GESTURE_GUESS
-      const byCost = dear ? clamp(GESTURE_SHARE * 1000 / dear, GESTURE_MIN, FAST.fps) : wanted
+      const byCost = dear ? clamp(GESTURE_SHARE * 1000 / dear, GESTURE_MIN, full() ? FULL_FPS : FAST.fps) : wanted
       return 1000 / Math.min(wanted, byCost, moveFps || wanted)
     }
     // Feel the beat of the screen (gap = ms since its last frame): at rest it is remembered; during a gesture it is

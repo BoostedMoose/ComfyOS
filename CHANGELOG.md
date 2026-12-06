@@ -2,6 +2,16 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.31.2 – 2026-12-06
+
+### Behoben
+
+- **Ruckeln in der Leistungsstufe „Voll“.** Seit 0.31.0 zeichneten die Wettereffekte in dieser Stufe jedes Bild des Bildschirms, egal wie teuer es war. Auf großen Flächen – vor allem in der Ansicht „Grundriss“ am Handy – blieb dem Grundriss selbst zu wenig Zeit: Ziehen und Zoomen stockten. Jetzt richtet sich der Takt nach dem, was das Gerät schafft: so viele Bilder wie möglich, aber nie auf Kosten der Bedienung. Die Qualität der Effekte wird in „Voll“ weiterhin nicht zurückgenommen.
+
+### Hinweise
+
+- Wer es am ruhigsten möchte, bleibt bei „Automatisch“ (*System → Einstellungen → Diagnose dieses Geräts*). Nach dem Update die Seite einmal neu laden.
+
 ## 0.31.1 – 2026-12-06
 
 ### Neu

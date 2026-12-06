@@ -124,7 +124,7 @@
       <section class="card" id="diagPerf"><div class="card-head"><div><div class="eyebrow">Leistung</div><h3>Stufe: <span id="diagTier">${HO.perf.low ? 'sparsam' : 'voll'}</span></h3></div>${HO.icon('gauge')}</div>
         <p class="small muted">Sparsam verzichtet auf Unschärfe hinter Flächen und auf Weichzeichner im Grundriss; Wettereffekte laufen mit weniger Bildpunkten.
           „Automatisch“ richtet sich nach dem Browser und danach, ob die Wettereffekte auf diesem Gerät pünktlich mitkommen (jetzt: <span id="diagWhy">${HO.perf.reason}</span>).
-          „Voll“ hebt zusätzlich jede Begrenzung der Bildrate auf: Animationen im Grundriss laufen so flüssig, wie Gerät und Bildschirm es hergeben – das kostet mehr Rechenleistung und Akku.</p>
+          „Voll“ hebt zusätzlich die feste Begrenzung der Bildrate auf: Animationen im Grundriss laufen so flüssig, wie das Gerät es sich leisten kann, ohne dass die Bedienung stockt – das kostet mehr Rechenleistung und Akku.</p>
         <div class="seg" id="diagMode" role="group" aria-label="Leistungsstufe">${[['auto', 'Automatisch'], ['high', 'Voll'], ['low', 'Sparsam']]
           .map(([m, label]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'active' : ''}" aria-pressed="${mode === m}">${label}</button>`).join('')}</div>
         <div class="form-actions" style="margin-top:14px"><button class="btn" data-act="frames">${HO.icon('gauge', 'sm')} Bildrate messen</button>
@@ -159,7 +159,7 @@
         page.querySelectorAll('#diagMode button').forEach(x => { const on = x === modeBtn; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on) })
         page.querySelector('#diagTier').textContent = HO.perf.low ? 'sparsam' : 'voll'
         page.querySelector('#diagWhy').textContent = HO.perf.reason
-        HO.toast(HO.perf.unlimited ? 'Volle Geschwindigkeit: Animationen laufen ab sofort ohne Begrenzung der Bildrate.' : 'Gilt ab sofort; Grundriss und Wettereffekte übernehmen die Stufe nach dem Neuladen.')
+        HO.toast(HO.perf.unlimited ? 'Volle Geschwindigkeit: Animationen laufen ab sofort ohne feste Begrenzung der Bildrate.' : 'Gilt ab sofort; Grundriss und Wettereffekte übernehmen die Stufe nach dem Neuladen.')
       } else if (act && act.act === 'reload') location.reload()
       else if (act && act.act === 'frames') {
         const line = page.querySelector('#diagFrames')

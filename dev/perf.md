@@ -230,3 +230,28 @@ first, then change – and only when it bothers on a small Pi.
 **Still open:** measurement with a paired Echo (subscriptions, sessions) and the additional load in the core through the running
 live reconciliation: as long as the Matter plugin listens (`context.on_change`), `core.live_loop` reconciles the device state every
 3 s – as before only with an open page.
+
+## 0.31.2 – level "Voll" paced by cost
+
+Report of the operator after 0.31.1: the view "Grundriss" is "super laggy" when dragging and zooming. Measured on
+Windows with Chromium (Playwright), phone size 390 × 760 at device pixel ratio 3, processor throttled 6×, demo world
+with rain at night and lamp light; frames of the page per second (requestAnimationFrame) over 3 s, at rest and while
+pinching with two fingers:
+
+| | level | at rest | pinching |
+|---|---|---|---|
+| view "Grundriss", 0.31.1 | Voll | 26 | 26 |
+| full screen, 0.31.1 | Voll | 34 | 38 |
+| view "Grundriss", 0.31.1 | Automatisch | 49 | 51 |
+| full screen, 0.31.1 | Automatisch | 61 | 60 |
+| view "Grundriss", 0.31.2 | Voll | 48 | 48 |
+| full screen, 0.31.2 | Voll | 57 | 61 |
+
+Cause: since 0.31.0 "Voll" drew the weather with every frame of the screen and switched the governor off
+(`intervalNow` 0, no `govern`) – on a large canvas the weather took the time of the plan. Fix: the cost sets the
+pace (`FULL_SHARE` at rest, the gesture rules of every tier while moving); quality still never steps back.
+
+Looked for and not found: a cost of the view "Grundriss" itself. With single suspects switched off (turned plan,
+`backdrop-filter`, the glow of the stage, capsule and line of text) and with live data arriving five times a second
+it measures like the full screen (47–60 frames/s in every variant, no rebuild of the SVG). What a phone's graphics
+chip makes of it is not measured here.

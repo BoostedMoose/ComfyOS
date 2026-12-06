@@ -1201,7 +1201,7 @@
          every three seconds: PULSE_FPS frames per second look just the same. Therefore the clock of the SVG is paused and
          a tick of our own advances it. During a gesture and with a hidden tab the pulse stands still entirely. */
       // (tier "Voll" chosen by hand, since 0.31: no limit – every frame of the screen)
-      const PULSE_FPS = HO.perf.low ? 4 : HO.perf.unlimited ? 60 : 8
+      const PULSE_FPS = HO.perf.low ? 4 : HO.perf.unlimited ? 30 : 8     // "Voll": 30, not 60 (0.31.2) – every beat repaints the SVG
       const pulse = {
         timer: 0,
         step() { if (!live && !document.hidden) { try { svg.setCurrentTime(performance.now() / 1000) } catch (err) { } } },
