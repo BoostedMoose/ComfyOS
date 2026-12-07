@@ -1,5 +1,7 @@
 # Licht und Szenen
 
+Lampen schaltest du einzeln, je Raum oder über Szenen, egal ob sie an Hue, FRITZ!Box, Home Base oder MQTT hängen. Dazu kommen Effekte wie Kerze und Kaminfeuer und die Gerätesperre.
+
 ## Lampen schalten
 
 - **Raumkarte:** ein Schalter und ein Helligkeitsregler für alle Lampen des Raums, darunter jede Lampe einzeln.

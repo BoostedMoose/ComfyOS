@@ -1,5 +1,7 @@
 # Sicherheit und Datenschutz
 
+Wie ComfyOS dein Zuhause vor fremdem Zugriff schützt, welche Daten das Heimnetz verlassen und welche nie.
+
 ## Anmeldung
 
 ComfyOS hat **ein** Passwort, das du beim ersten Aufruf festlegst (siehe [Erste Schritte](01-erste-schritte.md)).

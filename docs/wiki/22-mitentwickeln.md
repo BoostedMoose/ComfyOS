@@ -1,5 +1,7 @@
 # Mitentwickeln und Tests
 
+Wie an ComfyOS gearbeitet wird, welche Regeln für Beiträge gelten und wie die Testsuite läuft.
+
 ## Wie gearbeitet wird
 
 ComfyOS wird mit KI-Unterstützung entwickelt. Damit das über viele Versionen sauber bleibt, steht das Wissen in Dateien, nicht in Chatverläufen. Ein Leitfaden für die KI fasst die Regeln zusammen, die überall gelten; die wichtigsten stehen unten. Alles andere liegt hier:

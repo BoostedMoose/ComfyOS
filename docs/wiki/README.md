@@ -1,6 +1,6 @@
 # ComfyOS-Wiki
 
-Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst. Jede Seite steht für sich. Du musst nichts von vorne nach hinten lesen.
+Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst – die lokale Smart-Home-Zentrale für Philips Hue, FRITZ!Box, Magenta SmartHome Home Base, Zigbee2MQTT, Matter und Sonos. Jede Seite steht für sich. Du musst nichts von vorne nach hinten lesen.
 
 > Die Installation fehlt hier noch mit Absicht: Sie wird mit dem Docker-Image (Version 0.26) neu beschrieben. Die Seiten setzen voraus, dass ComfyOS bereits läuft.
 

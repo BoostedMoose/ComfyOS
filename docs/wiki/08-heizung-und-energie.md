@@ -1,5 +1,7 @@
 # Heizung und Energie
 
+Heizpläne je Raum, Zuhause/Abwesend, Temperaturverlauf und Stromverbrauch – für Thermostate an FRITZ!Box, Zigbee2MQTT und Home Base gleichermaßen.
+
 ## Heizplan
 
 Unter **Heizplan** legst du Heizroutinen an. Eine Routine ist ein Wochenplan je Raum, dargestellt als Zeitleisten.

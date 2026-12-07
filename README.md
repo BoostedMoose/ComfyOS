@@ -1,6 +1,6 @@
 # ComfyOS
 
-**Die lokale Smart-Home-Zentrale mit Grundriss.** ComfyOS bringt Philips Hue, FRITZ!Box, die Magenta SmartHome Home Base, Zigbee2MQTT, Matter und Sonos in eine Oberfläche. Alles läuft im eigenen Heimnetz, ohne Cloud-Konto und ohne Konfigurationsdateien.
+**Die lokale Smart-Home-Zentrale mit Grundriss.** ComfyOS bringt Philips Hue, FRITZ!Box, die Magenta SmartHome Home Base (QIVICON), Zigbee2MQTT, Matter und Sonos in eine Oberfläche. Es läuft auf einem Raspberry Pi oder einem Rechner mit Windows, Linux oder macOS, ganz im eigenen Heimnetz, ohne Cloud-Konto und ohne Konfigurationsdateien. ComfyOS ist kostenlos, die Plugins sind quelloffen.
 
 ![Startseite der Demo-Wohnung bei Nacht: Lampen leuchten im Grundriss in ihren Farben, der Lautsprecher sendet Schallwellen, draußen Regen und Wind](docs/screenshot.png)
 
@@ -118,9 +118,27 @@ Beim ersten Aufruf legst du ein Passwort fest. Wie es weitergeht, steht unter [E
 
 ComfyOS sendet keine Telemetrie, keine Statistik und keine Absturzberichte. Eine frische Installation baut keine einzige Verbindung ins Internet auf. Nur Funktionen, die du einschaltest, verlassen das Heimnetz, etwa das Wetter. Jede davon steht mit Ziel und gesendeten Daten unter *System → Externe Verbindungen*. Die vollständige Liste steht im [Wiki](docs/wiki/10-sicherheit-und-datenschutz.md).
 
+## Häufige Fragen
+
+### Ist ComfyOS eine Alternative zu Home Assistant oder openHAB?
+
+Für alle, die ihr Zuhause lieber zusammenklicken als konfigurieren: ja. ComfyOS kann weniger als Home Assistant, openHAB oder ioBroker, dafür richtest du alles mit ein paar Klicks ein, ohne YAML und ohne Add-ons. Wer Hunderte Integrationen braucht, ist dort besser aufgehoben. Beide lassen sich auch nebeneinander betreiben, etwa mit Zigbee2MQTT am selben MQTT-Broker.
+
+### Kann ich die Magenta SmartHome Home Base lokal steuern?
+
+Ja. ComfyOS spricht direkt mit der Home Base 2 (QIVICON) im Heimnetz, ein Telekom-Konto ist dafür nicht nötig. Thermostate, Zwischenstecker, Rollläden, Fenster-, Bewegungs- und Rauchmelder erscheinen im Grundriss, den Heizplan führt ComfyOS selbst aus, und neue Geräte lernst du in ComfyOS an. Wer die Magenta-App weiter nutzt, gleicht Heizroutinen und Zuhause/Abwesend auf Wunsch ab. Mehr unter [Plugins einrichten](docs/wiki/03-plugins.md#home-base-magenta-smarthome).
+
+### Funktioniert ComfyOS mit Alexa, Apple Home und Google Home?
+
+Über das Matter-Plugin: ComfyOS wird zur Matter-Bridge, und deine Geräte erscheinen in Alexa, Apple Home und Google Home, ohne Skill und ohne Konto. Die Bridge ist nicht zertifiziert. Die Apps zeigen beim Koppeln deshalb einen Hinweis, und einzelne Echo-Modelle lehnen solche Bridges ab.
+
+### Welche Hardware brauche ich?
+
+Einen Raspberry Pi oder einen anderen Rechner mit Python 3.10 oder neuer, der dauerhaft im Heimnetz läuft; für Matter ein 64-Bit-System. Bedient wird im Browser auf dem Handy, dem PC oder einem Tablet, auch einem älteren iPad ab iPadOS 13.
+
 ## Projektstand
 
-Aktuell ist **Version 0.30**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
+Aktuell ist **Version 0.35**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
 
 Als Nächstes folgt ein Docker-Image mit Installation per Einzeiler. Bis Version 1.0 ist ComfyOS eine Vorabversion für erste Tester.
 
