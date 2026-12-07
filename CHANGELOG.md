@@ -2,6 +2,19 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.35.1 – 2026-12-07
+
+### Verbessert
+
+- **„Objekt“ statt „Verbraucher“.** Was du im Grundriss ohne eigene Steuerung aufstellst – die Stehlampe, das Radio, den Kühlschrank –, heißt jetzt überall „Objekt“.
+- **Boards ziehst du auf ein Objekt.** Im Grundriss-Editor stehen Boards der Pinnwand, die noch an keinem Objekt hängen, unter dem Plan in der neuen Gruppe „Nicht verknüpft“. Zieh eines auf ein Objekt – es rastet am nächsten ein, das dabei markiert wird –, oder tipp es an und dann das Objekt. Auf freier Fläche abgelegt, bringt es gleich ein neues Objekt mit. Im Objekt trennst du das Board mit „Trennen“ wieder; „Hängt an“ zeigt nur noch Geräte.
+- **Ein Objekt kann an einem Gerät hängen und zugleich ein Board tragen**, etwa der Kühlschrank am Zwischenstecker mit der Einkaufsliste daran. Ein Tipp öffnet das Board.
+- **Größeres Fenster für Boards.** Öffnest du ein Board aus dem Grundriss oder einem Widget, ist das Fenster am Rechner deutlich breiter und höher, sodass Kanban-Spalten nebeneinander Platz haben. Am Handy bleibt es das gewohnte Fenster von unten.
+
+### Behoben
+
+- Kanban-Spalten, die nicht ganz passen, zeigen keinen Scrollbalken mehr, sondern laufen am Rand sanft aus – so sieht man, dass es weitergeht. Dasselbe gilt für die Leisten unter dem Grundriss-Editor.
+
 ## 0.35.0 – 2026-12-07
 
 ### Neu

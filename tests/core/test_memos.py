@@ -12,7 +12,7 @@
        not to the writer, not to browsers that switched it off, never the text of a private note; nothing from a board
        without push or in Basic
     8  backup, demo, floor plan: memos.json is a backup file; the demo writes its own and sends no push; a load of the
-       floor plan carries a board only without a device
+       floor plan keeps a board with a checked id – since 0.35.1 also next to a device
 
     python tests/core/test_memos.py [path-to-comfyos]
 """
@@ -308,9 +308,9 @@ clean = fps.clean({"width": 10, "height": 8, "loads": [
     {"id": "l3", "x": 3, "y": 3, "kind": "appliance", "device_id": "dect:plug:1", "board": "b0000000002"},
     {"id": "l4", "x": 4, "y": 4, "kind": "appliance"}]})
 by = {ld["id"]: ld for ld in clean["loads"]}
-assert by["l1"]["board"] == "b0000000001" and "board" not in by["l2"] and "board" not in by["l3"] \
+assert by["l1"]["board"] == "b0000000001" and "board" not in by["l2"] and by["l3"]["board"] == "b0000000002" \
     and by["l3"]["device_id"] == "dect:plug:1" and "board" not in by["l4"] and "device_id" not in by["l4"]
 print("8 backup file; the demo writes its own memos.json, seeds a shopping list on the fridge and sends no push; "
-      "a load carries a board only without a device")
+      "a load keeps a board with a checked id, also next to a device (since 0.35.1)")
 
 print("OK test_memos")

@@ -18,7 +18,7 @@ floorplan.json:
                                                                # wall (first point repeated at the end); they are outside
     "stairs":   [ {"id", "a": [x, y], "b": [x, y], "width"} ],   # staircase from its foot `a` up to its head `b`; the
                                                                  # floor above shows the stairwell at the same place
-    "loads":    [ {"id", "x", "y", "kind", "device_id" | "board", "name", "tone" | "color", "brightness",   # since 0.29, only
+    "loads":    [ {"id", "x", "y", "kind", "device_id", "board", "name", "tone" | "color", "brightness",   # since 0.29, only
                    "icon" | "furniture", "size", "rot", "stretch"} ],   # stored when there are any: appliances without
                                                                # intelligence of their own, only for the picture (below)
     "floor_id": "ground", "floor_name": "",    # since 0.25: id and name of the floor stored at the top level (level 0)
@@ -38,8 +38,9 @@ the plan for the picture only – no device of ComfyOS, nothing switches them. `
 switchable device it hangs on (optional; it is on while that one is on), `tone` or – since 0.29.1 – `color` and
 `brightness` = its light (the tone of its kind and 100 are not stored), a plan symbol like a device (`furniture` with
 `size`, `rot`, `stretch`) or – since 0.29.1 – a bubble with a symbol of its own (`icon`). Additive: a floor without loads
-stores no list, so a plan from before reads and writes as before. Since 0.35 a load without a device may carry a board
-of the pinboard instead (`board`, its id in memos.json): tapping it opens the board, its mark counts what is new there.
+stores no list, so a plan from before reads and writes as before. Since 0.35 a load may carry a board
+of the pinboard (`board`, its id in memos.json; since 0.35.1 also one that hangs on a device): tapping it opens the
+board, its mark counts what is new there.
 Additive as well – an older ComfyOS drops the field and shows the load as before.
 
 Units are grid cells (freely chosen, e.g. 1 cell = 0.5 m).
@@ -190,13 +191,14 @@ def _load(raw: dict, width, height) -> dict[str, Any]:
     tone (the one of its kind – candle light for candles, otherwise warm – is not stored) or since 0.29.1 an own colour
     `color` (then without a tone), its brightness (100 % is not stored) – and its look: a plan symbol, or a bubble with
     a symbol of its own (`icon`, since 0.29.1, only without a plan symbol) – and since 0.35 the board of the
-    pinboard it carries (`board`, only without a device). An unknown kind becomes a lamp."""
+    pinboard it carries (`board`; up to 0.35.0 only without a device, since 0.35.1 also next to one). An unknown kind
+    becomes a lamp."""
     entry: dict[str, Any] = {"id": str(raw.get("id") or "")[:40] or "l", "x": _num(raw.get("x"), 0, width, 0),
                              "y": _num(raw.get("y"), 0, height, 0),
                              "kind": raw.get("kind") if raw.get("kind") in LOAD_KINDS else "lamp"}
     if raw.get("device_id"):
         entry["device_id"] = str(raw["device_id"])[:160]
-    elif isinstance(raw.get("board"), str) and LOAD_BOARD.match(raw["board"]):
+    if isinstance(raw.get("board"), str) and LOAD_BOARD.match(raw["board"]):
         entry["board"] = raw["board"]
     if _name(raw.get("name")):
         entry["name"] = _name(raw.get("name"))

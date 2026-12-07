@@ -497,7 +497,7 @@
 
   const TOOLS = [['select', 'pointer', 'Auswählen'], ['wall', 'wall', 'Wand'], ['door', 'door', 'Tür'],
     ['window', 'contact', 'Fenster'], ['passage', 'passage', 'Durchbruch'], ['radiator', 'radiator', 'Heizkörper'],
-    ['deck', 'deck', 'Balkon'], ['stair', 'stairs', 'Treppe'], ['load', 'light', 'Verbraucher']]
+    ['deck', 'deck', 'Balkon'], ['stair', 'stairs', 'Treppe'], ['load', 'light', 'Objekt']]
   const HINTS = {
     select: 'Antippen zum Bearbeiten. Bei einer ausgewählten Wand: Punkte ziehen (verbundene Wände ziehen mit), Mitte ziehen = Bogen, Mitte doppelt antippen = neuer Punkt, Punkt doppelt antippen = löschen.',
     wall: 'Punkte nacheinander antippen. Ist eine Fläche rundum von Wänden umschlossen, wird sie automatisch ein Raum. Ersten Punkt erneut antippen schließt den Zug; „Fertig“ oder Doppeltippen beendet ihn. Shift = 45°-Schritte.',
@@ -507,7 +507,7 @@
     radiator: 'Entlang einer Wand ziehen – der Heizkörper sitzt auf der Raumseite. Mit einem Thermostat verknüpfbar.',
     stair: 'Von der untersten zur obersten Stufe ziehen. Im Stockwerk darüber erscheint an derselben Stelle der Abgang. In der Ansicht wechselt Antippen der Treppe das Stockwerk.',
     deck: 'Balkon oder Terrasse: Ecken nacheinander antippen, den ersten Punkt erneut antippen schließt die Fläche („Fertig“ ebenso). Rastet an Wänden ein. Die Fläche liegt außen – Regen, Schnee und Sonne ziehen darüber hinweg.',
-    load: 'Antippen stellt einen Verbraucher auf: ein Gerät ohne eigene Steuerung wie die Stehlampe am Zwischenstecker, die Lichterkette oder das Radio. Hängt er an einem Gerät, das ComfyOS schaltet, leuchtet oder spielt er im Plan, solange es an ist. Er dient nur dem Bild – in Listen, Szenen und Flows erscheint er nicht.'
+    load: 'Antippen stellt ein Objekt auf: etwas ohne eigene Steuerung wie die Stehlampe am Zwischenstecker, die Lichterkette, das Radio oder den Kühlschrank. Hängt es an einem Gerät, das ComfyOS schaltet, leuchtet oder spielt es im Plan, solange das Gerät an ist; ein Board der Pinnwand ziehst du aus „Nicht verknüpft“ darauf. Es dient nur dem Bild – in Listen, Szenen und Flows erscheint es nicht.'
   }
   const OPEN_LABEL = { door: 'Tür', window: 'Fenster', passage: 'Durchbruch', radiator: 'Heizkörper' }
   const HOME_DEFAULT = 'Wohnung', MAX_MEMBERS = 24
@@ -890,9 +890,9 @@
       // The device a load hangs on (a row of the home) or null; `on` = it is reachable and on.
       const carrierOf = (l, db) => (l && l.device_id && db[l.device_id]) || null
       const loadOn = (l, db) => { const d = carrierOf(l, db); return !!(d && d.online && d.on === true) }
-      // State class like HO.devClass: on with its device, grey when the device is not reachable, neutral without one.
-      // a board of the pinboard on a load without a device (since 0.35) – null while it is unknown or gone
-      const boardOf = l => (l && l.board && !l.device_id && HO.memos && HO.memos.board(l.board)) || null
+      // a board of the pinboard on a load (since 0.35; since 0.35.1 also on one that hangs on a device) – null while it
+      // is unknown or gone
+      const boardOf = l => (l && l.board && HO.memos && HO.memos.board(l.board)) || null
       const boardGone = l => !!(l && l.board && HO.memos && HO.memos.data && !HO.memos.board(l.board))
       // state of a load: as its device; without one it carries a board ("memo") or is only a picture ("passive", since 0.35)
       const loadClass = (l, db) => {
@@ -914,16 +914,55 @@
         : sel.type === 'load' ? loadById(sel.id) : null
       // The same for the single selection: what frame, handles and panel scale and turn.
       const symEntry = () => st.msel.length ? null : symEntryOf(st.sel)
-      // Tool "Verbraucher": a new lamp at the tapped place – with the plan symbol of its kind where symbols are allowed
-      // (Pro "Gerätedarstellung"), otherwise as a bubble. It is selected at once, the panel asks what it hangs on.
-      function addLoad(p) {
-        if (st.plan.loads.length >= MAX_LOADS) return HO.toast(`Höchstens ${MAX_LOADS} Verbraucher je Stockwerk.`, 'warn')
+      // Tool "Objekt" (before 0.35.1 "Verbraucher"): a new lamp at the tapped place – with the plan symbol of its kind
+      // where symbols are allowed (Pro "Gerätedarstellung"), otherwise as a bubble. It is selected at once, the panel asks
+      // what it hangs on. With a board (dropped on empty space, since 0.35.1) it is an appliance with the board's name
+      // and a bubble with the cart or the note.
+      function addLoad(p, board) {
+        if (st.plan.loads.length >= MAX_LOADS) { HO.toast(`Höchstens ${MAX_LOADS} Objekte je Stockwerk.`, 'warn'); renderTools(); return }
         const load = { id: uid('l'), x: r3(clamp(p[0], 0, st.plan.width)), y: r3(clamp(p[1], 0, st.plan.height)), kind: 'lamp' }
-        if (HO.can('custom_appearance')) load.furniture = LOAD_KINDS.lamp.symbol
+        if (board) Object.assign(load, { kind: 'appliance', name: board.name.slice(0, 40), icon: board.layout === 'shopping' ? 'cart' : 'note', board: board.id })
+        else if (HO.can('custom_appearance')) load.furniture = LOAD_KINDS.lamp.symbol
         st.plan.loads.push(load)
         st.tool = 'select'; st.sel = { type: 'load', id: load.id }
         save(); render()
       }
+
+      /* ---------- Boards of the pinboard on Objekte (since 0.35.1): dragged from "Nicht verknüpft" onto an Objekt, or
+         tapped there and the Objekt tapped – like a device is placed. Up to 0.35.0 they were chosen at "Hängt an". */
+      // boards that hang on no Objekt of any floor – the tray group "Nicht verknüpft"
+      function unlinkedBoards() {
+        if (!HO.memos || !HO.memos.data) return []
+        const used = {}
+        for (const f of levels()) for (const l of f.loads || []) if (l.board) used[l.board] = true
+        return HO.memos.boards().filter(b => !used[b.id]).sort((a, b) => HO.byName(a.name, b.name))
+      }
+      // The Objekt a board dropped at p snaps onto: the nearest one whose edge lies within about 48 screen pixels.
+      function boardTarget(p) {
+        const ctm = svg.getScreenCTM(), reach = 48 / ((ctm && ctm.a) || st.ppu || 1)
+        let best = null
+        for (const l of st.plan.loads) {
+          const box = symbolBox(l, 1 / st.ppu), ext = box ? Math.max(box.hw, box.hh) : 0
+          const d = dist(p, [l.x, l.y]) - ext
+          if (d < reach && (!best || d < best.d)) best = { l, d }
+        }
+        return best && best.l
+      }
+      // Hang the board on the Objekt at p (one it had goes back to the tray), or bring a new Objekt along on empty space.
+      function linkBoard(bid, p) {
+        const b = HO.memos && HO.memos.board(bid)
+        if (!b) return renderTools()
+        const l = boardTarget(p)
+        if (!l) return addLoad(p, b)
+        l.board = bid
+        st.tool = 'select'; st.sel = { type: 'load', id: l.id }
+        save(); render()
+      }
+      // What a tapped or dragged chip of the tray carries: a device id, or {board} for a board of the pinboard.
+      const armOf = chip => chip.dataset.armBoard ? { board: chip.dataset.armBoard } : chip.dataset.arm
+      const sameArm = (a, b) => a === b || !!(a && b && a.board && a.board === b.board)
+      // Put down what was armed or dragged from the tray at p.
+      const placeArm = (arm, p) => arm.board ? linkBoard(arm.board, p) : placeDevice(arm, p)
 
       /* ---------- Groups (like folders): drag a device onto a device or a group */
       function mergeTarget(id, p) {
@@ -1829,7 +1868,8 @@
         }
         // loads (since 0.29): like a device – a bubble with the symbol of their kind or a plan symbol, the shadow, the
         // place on top of the inside layer –, but without marks; the status dot only when they hang on a device. One
-        // that carries a board of the pinboard counts what is new there (since 0.35, the mark of a group)
+        // that carries a board of the pinboard counts what is new there (since 0.35, the mark of a group; since 0.35.1
+        // also next to a device – the count then sits in the other upper corner)
         for (const l of st.plan.loads) {
           const carrier = carrierOf(l, db), box = symbolBox(l, u), board = boardOf(l)
           const news = board && !st.editing ? HO.memos.unread(board.id) : 0   // what is new on its board (since 0.35)
@@ -1841,10 +1881,11 @@
             shadows.push({ p: [l.x, l.y], r: (box.hw + box.hh) * 0.45, sym: { rot: box.rot, m: box.m, parts: shape.parts } })
             st.symbols.push({ x: l.x, y: l.y, key: l.furniture, rot: box.rot, m: box.m, ax: box.ax, ay: box.ay })
             if (carrier) st.bubbles.push({ x: l.x + cx, y: l.y - cy, r: R * DOT })
-            if (news) st.bubbles.push({ x: l.x + cx, y: l.y - cy, r: R * COUNT_MARK })
+            const nx = carrier ? -cx : cx   // the count leaves the corner of the status dot to it (since 0.35.1)
+            if (news) st.bubbles.push({ x: l.x + nx, y: l.y - cy, r: R * COUNT_MARK })
             s += `<g class="${cls} symbol" ${at}><rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
               <g class="fp-sym" transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)">${shape.svg}</g>
-              ${carrier ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${news ? markSVG('count', cx, -cy, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`
+              ${carrier ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${news ? markSVG('count', nx, -cy, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`
           } else {
             const gs = R * 1.22
             shadows.push({ p: [l.x, l.y], r: R })
@@ -2375,17 +2416,17 @@
       }
       // Brightness of a light of a load in per cent (100 is not stored).
       const loadBrightness = l => clamp(Math.round(+l.brightness || 100), 10, 100)
-      // Panel of a load (since 0.29): name, kind, the device it hangs on, light colour (white tone or – since 0.29.1 – an own
-      // colour) and brightness of a light, symbol (a bubble with a symbol of its own since 0.29.1, or a plan symbol).
+      // Panel of a load (since 0.29): name, kind, the device it hangs on, its board with "Trennen" (since 0.35.1), light
+      // colour (white tone or – since 0.29.1 – an own colour) and brightness of a light, symbol (a bubble with a symbol of
+      // its own since 0.29.1, or a plan symbol).
       function loadPanelHTML(l, db) {
         const kind = LOAD_KINDS[l.kind] || LOAD_KINDS.lamp, box = symbolBox(l, 1 / st.ppu), list = carriers(), carrier = carrierOf(l, db)
         const colored = HEX.test(l.color || '')
         const gone = l.device_id && !list.some(d => d.id === l.device_id)
-        const boards = HO.memos ? HO.memos.boards() : [], board = boardOf(l)
-        const hint = carrier ? `Gerade: ${HO.esc(HO.devState(carrier))} – der Verbraucher ist an, solange es an ist.`
-          : board ? 'Antippen öffnet das Board; die Zahl am Symbol zeigt, was dort neu ist.'
-          : 'Ein Zwischenstecker, Schaltaktor oder eine Lampe, die ComfyOS schaltet – oder ein Board der Pinnwand, etwa die Einkaufsliste am Kühlschrank. Ohne beides ist er nur ein Symbol.'
-        return `<div class="fp-panel"><div class="row between"><h4>Verbraucher</h4>
+        const board = boardOf(l)
+        const hint = carrier ? `Gerade: ${HO.esc(HO.devState(carrier))} – das Objekt ist an, solange es an ist.`
+          : 'Ein Zwischenstecker, Schaltaktor oder eine Lampe, die ComfyOS schaltet. Ohne Gerät ist das Objekt nur ein Symbol.'
+        return `<div class="fp-panel"><div class="row between"><h4>Objekt</h4>
             <button class="btn sm ghost danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div>
           <label class="field mt10"><span>Name</span><input type="text" data-f="lname" maxlength="40" placeholder="${HO.esc(kind.label)}" value="${HO.esc(l.name || '')}" autocomplete="off"></label>
           <label class="field"><span>Art</span><select data-f="lkind">${Object.keys(LOAD_KINDS).map(k =>
@@ -2393,11 +2434,13 @@
           <label class="field"><span>Hängt an</span><select data-f="ldev"><option value="">Nichts – nur ein Symbol</option>
             <optgroup label="Geräte">${list.map(d =>
             `<option value="${HO.esc(d.id)}" ${d.id === l.device_id ? 'selected' : ''}>${HO.esc(d.name)}${d.room ? ' · ' + HO.esc(d.room) : ''}</option>`).join('')}
-            ${gone ? `<option value="${HO.esc(l.device_id)}" selected>Gerät nicht mehr vorhanden</option>` : ''}</optgroup>
-            ${boards.length || l.board ? `<optgroup label="Pinnwand">${boards.map(b =>
-              `<option value="board:${HO.esc(b.id)}" ${!l.device_id && b.id === l.board ? 'selected' : ''}>${HO.esc(b.name)}</option>`).join('')}
-              ${!l.device_id && l.board && !board ? `<option value="board:${HO.esc(l.board)}" selected>Board nicht mehr vorhanden</option>` : ''}</optgroup>` : ''}</select>
+            ${gone ? `<option value="${HO.esc(l.device_id)}" selected>Gerät nicht mehr vorhanden</option>` : ''}</optgroup></select>
             <span class="hint">${hint}</span></label>
+          <div class="field"><span>Board der Pinnwand</span>${l.board ? `<div class="row between g8">
+              <span class="row g6 grow">${HO.icon(board ? HO.memos.icon(board) : 'note', 'sm')}<b class="mrow-sub">${board ? HO.esc(board.name) : 'Board nicht mehr vorhanden'}</b></span>
+              <button type="button" class="btn sm ghost" data-act="unlinkBoard">Trennen</button></div>
+            <span class="hint">Antippen in der Ansicht öffnet das Board; die Zahl am Symbol zeigt, was dort neu ist.</span>`
+            : '<span class="hint">Keins. Ein Board – etwa die Einkaufsliste – ziehst du aus „Nicht verknüpft“ unter dem Plan auf das Objekt; neue legst du auf der Pinnwand an.</span>'}</div>
           ${kind.light ? `<label class="field"><span>Lichtfarbe</span><select data-f="ltone">${Object.keys(LOAD_TONES).map(k =>
             `<option value="${k}" ${!colored && loadTone(l) === k ? 'selected' : ''}>${LOAD_TONES[k][0]} (${LOAD_TONES[k][1]} K)</option>`).join('')}
             <option value="color" ${colored ? 'selected' : ''}>Eigene Farbe</option></select></label>
@@ -2407,8 +2450,8 @@
           ${symbolPicker(HO.planSymbols[l.furniture] ? l.furniture : l.icon && HO.iconPaths[l.icon] ? l.icon : '', 'Standard', HO.icon(kind.icon), LOAD_ICONS)}
           ${HO.can('custom_appearance') ? '' : '<p class="tiny muted m0 mt6">Die Blasen sind frei, Symbole in Draufsicht gehören zu ComfyOS Pro.</p>'}
           ${box ? symbolControlsHTML(box) : ''}
-          <p class="small muted m0 mt10">Nur für das Bild: ein Verbraucher erscheint in keiner Liste, keiner Szene und keinem Flow
-            und schaltet nichts. In der Ansicht öffnet Antippen das Gerät oder das Board, an dem er hängt; ohne beides ist er ein ruhiges, gestricheltes Symbol.
+          <p class="small muted m0 mt10">Nur für das Bild: ein Objekt erscheint in keiner Liste, keiner Szene und keinem Flow
+            und schaltet nichts. In der Ansicht öffnet Antippen sein Board oder das Gerät, an dem es hängt; ohne beides ist es ein ruhiges, gestricheltes Symbol.
             Sein Licht und seine Schallwellen zeigt die Ansicht mit „Effekte“.</p></div>`
       }
       // Second line of the toolbar: the floors to switch between (bottom to top), "add a floor" and – with a
@@ -2474,7 +2517,7 @@
         if (st.newFloor) panel = newFloorHTML()
         else if (st.msel.length) {
           const cnt = t => st.msel.filter(x => x.type === t).length
-          const parts = [['room', 'Raum', 'Räume'], ['wall', 'Wand', 'Wände'], ['open', 'Element', 'Elemente'], ['deck', 'Balkon', 'Balkone'], ['stair', 'Treppe', 'Treppen'], ['dev', 'Gerät', 'Geräte'], ['group', 'Gruppe', 'Gruppen'], ['load', 'Verbraucher', 'Verbraucher']]
+          const parts = [['room', 'Raum', 'Räume'], ['wall', 'Wand', 'Wände'], ['open', 'Element', 'Elemente'], ['deck', 'Balkon', 'Balkone'], ['stair', 'Treppe', 'Treppen'], ['dev', 'Gerät', 'Geräte'], ['group', 'Gruppe', 'Gruppen'], ['load', 'Objekt', 'Objekte']]
             .map(([t, one, many]) => [cnt(t), one, many]).filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
           panel = `<div class="fp-panel"><div class="row between"><h4>Auswahl</h4><div class="row">
               <button class="btn sm ghost" data-act="selnone">Aufheben</button>
@@ -2589,12 +2632,22 @@
         }
         side.innerHTML = panel
         // bar right below the plan (one line, swipe sideways – like the nodes in the flow editor)
-        const scrolled = (trayBox.querySelector('.chips') || {}).scrollLeft || 0
+        renderTray(unplaced)
+      }
+      // The bar right below the plan (one line each, swipe sideways – like the nodes in the flow editor): devices that are
+      // not placed, and – since 0.35.1, only when there are some – boards of the pinboard that hang on no Objekt.
+      function renderTray(unplaced) {
+        if (!unplaced) unplaced = st.devices.filter(d => !isPlaced(d.id)).sort((a, b) => HO.byName(a.room + a.name, b.room + b.name))
+        const boards = unlinkedBoards(), rows = trayBox.querySelectorAll('.chips')
+        const scrolled = [0, 1].map(i => (rows[i] || {}).scrollLeft || 0)
+        const armedBoard = !!(st.armed && st.armed.board)
         trayBox.innerHTML = `<div class="row between fp-tray-head"><h4>Nicht platziert (${unplaced.length})</h4>
-          ${st.armed ? `<span class="badge accent">Jetzt auf den Plan tippen</span>` : unplaced.length ? `<span class="small muted">antippen oder auf den Plan ziehen</span>` : ''}</div>
-          <div class="chips scroll">${unplaced.map(d => `<span class="chip ${st.armed === d.id ? 'armed' : ''}" data-arm="${HO.esc(d.id)}">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)} <span class="muted">· ${HO.esc(d.room)}</span></span>`).join('') || '<span class="muted small">Alle Geräte sind platziert.</span>'}</div>`
-        const row = trayBox.querySelector('.chips')
-        if (row && scrolled) row.scrollLeft = scrolled
+          ${st.armed && !armedBoard ? `<span class="badge accent">Jetzt auf den Plan tippen</span>` : unplaced.length ? `<span class="small muted">antippen oder auf den Plan ziehen</span>` : ''}</div>
+          <div class="chips scroll">${unplaced.map(d => `<span class="chip ${st.armed === d.id ? 'armed' : ''}" data-arm="${HO.esc(d.id)}">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)} <span class="muted">· ${HO.esc(d.room)}</span></span>`).join('') || '<span class="muted small">Alle Geräte sind platziert.</span>'}</div>
+          ${boards.length ? `<div class="row between fp-tray-head mt10"><h4>Nicht verknüpft (${boards.length})</h4>
+            ${armedBoard ? `<span class="badge accent">Jetzt ein Objekt antippen</span>` : `<span class="small muted">auf ein Objekt ziehen</span>`}</div>
+          <div class="chips scroll">${boards.map(b => `<span class="chip ${armedBoard && st.armed.board === b.id ? 'armed' : ''}" data-arm-board="${HO.esc(b.id)}">${HO.icon(HO.memos.icon(b), 'sm')}${HO.esc(b.name)}</span>`).join('')}</div>` : ''}`
+        trayBox.querySelectorAll('.chips').forEach((row, i) => { if (scrolled[i]) row.scrollLeft = scrolled[i]; HO.fadeEdges(row) })
       }
       const render = () => { renderSVG(); renderTools() }
 
@@ -2947,7 +3000,7 @@
           return   // panning and zooming: camera gestures at the frame (further down)
         }
         e.preventDefault()
-        if (st.armed) { const id = st.armed; st.armed = null; return placeDevice(id, p) }
+        if (st.armed) { const arm = st.armed; st.armed = null; return placeArm(arm, p) }
         const tool = st.tool
         if (tool === 'wall' || tool === 'deck') {
           // The first point swaps the toolbar ("Fertig", "Abbrechen") and the plan shifts under the finger: the click
@@ -3014,7 +3067,7 @@
           st.drag = { mode: 'symrot', sel: { ...st.sel }, moved: false }   // knob above the frame: turn the plan symbol
           return
         }
-        if (tool === 'load' && kind !== 'load') return addLoad(p)       // tool "Verbraucher": a new one at this place
+        if (tool === 'load' && kind !== 'load') return addLoad(p)       // tool "Objekt": a new one at this place
         if (kind === 'load') {
           const l = loadById(target.dataset.id)
           if (l) {
@@ -3294,11 +3347,14 @@
         }
         if (g && g.dataset.kind === 'load') {
           // a load: its kind and the device it hangs on with that one's state (since 0.29)
-          const l = loadById(g.dataset.id), carrier = carrierOf(l, devById())
+          const l = loadById(g.dataset.id), carrier = carrierOf(l, devById()), board = boardOf(l)
           if (!l) { tip.classList.add('hidden'); return }
           place([l.x, l.y])
-          tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Verbraucher · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
-            <div class="mt4">${carrier ? `an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}` : boardOf(l) ? `Pinnwand: ${HO.esc(boardOf(l).name)}${HO.memos.unread(l.board) ? ` · ${HO.memos.unread(l.board)} neu` : ''}` : 'nur Symbol'}</div>`
+          const news = board ? HO.memos.unread(board.id) : 0
+          tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Objekt · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
+            ${carrier ? `<div class="mt4">an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}</div>` : ''}
+            ${board ? `<div class="mt4">Board: ${HO.esc(board.name)}${news ? ` · ${news} neu` : ''}</div>` : ''}
+            ${carrier || board ? '' : '<div class="mt4">nur Symbol</div>'}`
           tip.classList.remove('hidden')
           return
         }
@@ -3321,10 +3377,18 @@
       /* ---------- Drag & drop from "Nicht platziert" */
       let tray = null
       trayBox.addEventListener('pointerdown', e => {
-        const chip = e.target.closest('[data-arm]')
+        const chip = e.target.closest('[data-arm],[data-arm-board]')
         if (!chip || !st.editing || e.button > 0) return
-        tray = { id: chip.dataset.arm, x: e.clientX, y: e.clientY, ghost: null, chip, touch: e.pointerType === 'touch' }
+        tray = { arm: armOf(chip), x: e.clientX, y: e.clientY, ghost: null, chip, touch: e.pointerType === 'touch', snap: null }
       })
+      // A board dragged over the plan marks the Objekt it would snap onto (class merge, without drawing anew – looked up
+      // on every move, so a plan drawn anew in between gets the mark back).
+      function snapMark(l) {
+        const old = svg.querySelector('.fp-load.merge'), now = l && svg.querySelector(`[data-kind="load"][data-id="${HO.esc(l.id)}"]`)
+        if (old && old !== now) old.classList.remove('merge')
+        if (now) now.classList.add('merge')
+        tray.snap = l ? l.id : null
+      }
       // Drag a device out of the bar: only after some distance does the image appear under the finger – on a touch device
       // only when dragging upwards, swiping sideways scrolls the bar.
       const trayMove = e => {
@@ -3340,17 +3404,20 @@
         e.preventDefault()
         tray.ghost.style.left = e.clientX + 'px'; tray.ghost.style.top = e.clientY + 'px'
         const r = svg.getBoundingClientRect()
-        wrap.classList.toggle('drop', e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
+        const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+        wrap.classList.toggle('drop', over)
+        if (tray.arm.board) snapMark(over ? boardTarget(toPlan(e)) : null)
       }
       // Release a device from the bar: over the plan it is dropped there.
       const trayUp = e => {
         if (!tray) return
+        if (tray.snap) snapMark(null)
         const t = tray; tray = null
         wrap.classList.remove('drop')
         if (!t.ghost) return                     // only tapped -> normal click (select, then tap on the plan)
         t.ghost.remove(); st.suppressClick = true; setTimeout(() => { st.suppressClick = false }, 0)
         const r = svg.getBoundingClientRect()
-        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) placeDevice(t.id, toPlan(e))
+        if (e.type !== 'pointercancel' && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) placeArm(t.arm, toPlan(e))
         else renderTools()
       }
       document.addEventListener('pointermove', trayMove, { passive: false })
@@ -3359,11 +3426,11 @@
 
       /* ---------- Klicks in Werkzeugleiste/Seitenleiste */
       el.addEventListener('click', e => {
-        const t = e.target.closest('[data-tool],[data-act],[data-arm],[data-floor]')
+        const t = e.target.closest('[data-tool],[data-act],[data-arm],[data-arm-board],[data-floor]')
         if (!t || !st.editing || st.suppressClick) return
         if (t.dataset.floor) { setFloor(t.dataset.floor); return }
         if (t.dataset.tool) { st.tool = t.dataset.tool; st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.newFloor = null; render(); return }
-        if (t.dataset.arm) { st.armed = st.armed === t.dataset.arm ? null : t.dataset.arm; st.tool = 'select'; st.draft = null; renderTools(); return }
+        if (t.dataset.arm || t.dataset.armBoard) { const arm = armOf(t); st.armed = sameArm(st.armed, arm) ? null : arm; st.tool = 'select'; st.draft = null; renderTools(); return }
         const act = t.dataset.act, it = selItem()
         if (act === 'finish') finishDraft()
         else if (act === 'undo') { if (st.draft && st.draft.pts) { st.draft.pts.pop(); if (!st.draft.pts.length) st.draft = null } render() }
@@ -3390,6 +3457,9 @@
         else if (act === 'selall') { selectAll(); return }
         else if (act === 'selnone') { st.msel = []; render(); return }
         else if (act === 'delete') deleteSelection()
+        else if (act === 'unlinkBoard' && st.sel && st.sel.type === 'load') {   // the board goes back to "Nicht verknüpft"
+          const l = loadById(st.sel.id); if (l) { delete l.board; save(); render() }
+        }
         else if (act === 'unplace') { delete st.plan.devices[st.sel.id]; st.sel = null; save(); render() }
         else if (act === 'sym') {
           // symbol picker: plan symbol of the selected device (empty = standard bubble) or symbol of the selected group
@@ -3486,10 +3556,9 @@
           it.kind = t.value
           save(); render()
         } else if (t.dataset.f === 'ldev' && st.sel.type === 'load') {
-          // a device or a board of the pinboard (since 0.35, "board:<id>") – one of the two at most
-          delete it.device_id; delete it.board
-          if (t.value.indexOf('board:') === 0) it.board = t.value.slice(6)
-          else if (t.value) it.device_id = t.value
+          // the device it hangs on – a board stays (since 0.35.1 it is linked by dragging, linkBoard)
+          delete it.device_id
+          if (t.value) it.device_id = t.value
           save(); render()
         } else if (t.dataset.f === 'ltone' && st.sel.type === 'load') {
           // a white tone (the one of its kind is not stored) or an own colour, starting from the light it has now
@@ -3654,8 +3723,12 @@
         if (Math.abs(w - lastW) > 6 || (cam && Math.abs(h - lastH) > 6)) { lastW = w; lastH = h; requestAnimationFrame(() => renderSVG()) }
       }) : null
       if (ro) ro.observe(wrap)
-      // what is new on the pinboard changes the count on a load that carries a board (since 0.35)
-      const memoOff = HO.memos ? HO.memos.onChange(() => { if (!st.drag && st.plan.loads.some(l => l.board)) renderSVG() }) : null
+      // what is new on the pinboard changes the count on a load that carries a board (since 0.35); in the editor a board
+      // that was added, renamed or deleted changes the tray group "Nicht verknüpft" (since 0.35.1, not during a drag)
+      const memoOff = HO.memos ? HO.memos.onChange(() => {
+        if (st.editing && !tray) renderTray()
+        if (!st.drag && st.plan.loads.some(l => l.board)) renderSVG()
+      }) : null
       render()
 
       return {

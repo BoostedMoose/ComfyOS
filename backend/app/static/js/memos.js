@@ -8,7 +8,8 @@
 
      HO.memos.start()          once after login: load, follow the live stream, tell the server the push subscription
      HO.memos.load()           read the pinboard anew (GET /api/memos)
-     HO.memos.board(id)        a board, HO.memos.unread(id) what is new on it, HO.memos.total() on all of them
+     HO.memos.board(id)        a board, HO.memos.unread(id) what is new on it, HO.memos.total() on all of them,
+                               HO.memos.icon(board) the symbol of its layout
      HO.memos.onChange(fn)     redraw when the pinboard or what is new changed; returns the function to unregister
      HO.memos.sheet(id)        a board as a dialog (from the floor plan and the widget)
      HO.memos.linkPush(force)  tell the server which push subscription this browser has (System → Benachrichtigungen)
@@ -63,6 +64,7 @@
   M.onChange = fn => { listeners.push(fn); return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1) } }
   M.boards = () => (M.data && M.data.boards) || []
   M.board = id => M.boards().find(b => b.id === id) || null
+  M.icon = b => layoutOf(b.layout)[2]   // the symbol of a board's layout (the floor plan editor, since 0.35.1)
   M.seenAt = id => (seen && seen[id]) || 0
   M.isNew = (b, c, since) => !!c.dev && c.dev !== M.dev && (c.updated || 0) > (since == null ? M.seenAt(b.id) : since)
   M.unread = id => { const b = M.board(id); return b ? b.cards.filter(c => M.isNew(b, c)).length : 0 }
@@ -242,6 +244,7 @@
       if (!b) { HO.setHTML(body, `<div class="empty">${HO.icon('note')}<div>Dieses Board gibt es nicht mehr.</div></div>`); return }
       input.placeholder = PLACEHOLDER[b.layout] || PLACEHOLDER.list
       HO.setHTML(body, bodyHTML(b, since, openDone))
+      HO.fadeEdges(body.querySelector('.memo-cols'))   // Kanban: fade where columns are cut off
       M.viewing = bid
       M.markSeen(bid)
     }
@@ -445,7 +448,7 @@
       <div class="row between g12 mt14"><div class="minw0"><b>Push-Nachrichten</b> ${HO.proTag('memo_push')}
         <div class="small muted">Neue Einträge auf die Geräte melden, die Push für die Pinnwand eingeschaltet haben.</div></div>
         <button type="button" class="room-switch${st.notify ? ' on' : ''}" data-notify role="switch" aria-checked="${st.notify}" aria-label="Push-Nachrichten für dieses Board"></button></div>
-      ${isNew ? '' : '<p class="small muted m0 mt14">Im Grundriss: einen Verbraucher setzen – etwa einen Kühlschrank – und bei „Hängt an“ dieses Board wählen.</p>'}
+      ${isNew ? '' : '<p class="small muted m0 mt14">An ein Objekt hängen, etwa den Kühlschrank: im Grundriss-Editor aus „Nicht verknüpft“ darauf ziehen.</p>'}
       <div class="err mt8" id="mbErr"></div>`
     // keep what was typed before the dialog draws itself anew
     const keep = s => {
@@ -530,7 +533,7 @@
   M.sheet = function (bid) {
     const b = M.board(bid)
     if (!b) { HO.toast('Dieses Board gibt es nicht mehr.', 'warn'); return }
-    const s = HO.sheet({ title: b.name, wide: b.layout === 'kanban' || b.layout === 'notes',
+    const s = HO.sheet({ title: b.name, size: 'xl',
       body: '<div class="memo-board in-sheet"></div>',
       actions: [{ label: 'Pinnwand öffnen', kind: 'ghost', onClick: () => { location.hash = 'memos?board=' + encodeURIComponent(bid) } },
         { label: 'Fertig', kind: 'primary' }] })

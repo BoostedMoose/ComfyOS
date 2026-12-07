@@ -1221,8 +1221,8 @@
     const manyFloors = HO.floorplan.floorsOf(HO.state.overview.floorplan).length > 1
     const loadName = l => `${l.name || l.kind_label}${manyFloors ? ' (' + l.floor_label + ')' : ''}`
     const loadNote = loads.length ? `<div class="notice mb14">${HO.icon('link', 'sm')}<div>
-      ${loads.length === 1 ? `Der Verbraucher <b>${HO.esc(loadName(loads[0]))}</b> hängt an diesem Gerät – er leuchtet bzw. läuft im Grundriss, solange das Gerät an ist.`
-    : 'Verbraucher an diesem Gerät: ' + loads.map(l => `<b>${HO.esc(loadName(l))}</b>`).join(', ') + ' – sie leuchten bzw. laufen im Grundriss, solange das Gerät an ist.'}</div></div>` : ''
+      ${loads.length === 1 ? `Das Objekt <b>${HO.esc(loadName(loads[0]))}</b> hängt an diesem Gerät – es leuchtet bzw. läuft im Grundriss, solange das Gerät an ist.`
+    : 'Objekte an diesem Gerät: ' + loads.map(l => `<b>${HO.esc(loadName(l))}</b>`).join(', ') + ' – sie leuchten bzw. laufen im Grundriss, solange das Gerät an ist.'}</div></div>` : ''
     const s = HO.sheet({ title: d.name, body: `<div class="row mb14"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div><div><b>${HO.esc(HO.devState(d))}</b></div></div>
       ${issues.length ? `<div class="dev-issues">${issues.map(i => `<div class="t-flag ${i.k} wide">${HO.icon(i.k === 'battery' ? 'battery' : i.k === 'offline' ? 'offline' : 'warn', 'sm')}<span>${HO.esc(i.t)}</span>${i.k === 'error' ? `<button class="btn-ack" data-ack-error="${HO.esc(i.t)}" title="Ausblenden">${HO.icon('close', 'sm')}</button>` : ''}</div>`).join('')}</div>` : ''}${loadNote}${ctl}
       <dl class="kv">${kv.map(([k, v]) => `<dt>${HO.esc(k)}</dt><dd>${HO.esc(v)}</dd>`).join('')}</dl>
@@ -1663,18 +1663,8 @@
       <button type="button" class="cp-glyph cp-glyph-more" data-act="cpHub" title="Schaltzentrale: alle Kennzahlen, Ansicht, Vollbild" aria-label="Schaltzentrale">${HO.icon('more', 'sm')}</button>`
   }
   // The capsule may be wider than the screen and then scrolls sideways: the side that holds more fades out (classes
-  // more-l / more-r, app.css) – so it shows that there is more instead of ending in a cut symbol. Bound once per capsule.
-  function fadeBar(bar) {
-    if (!bar) return
-    // Set the two classes from where the capsule is scrolled to right now.
-    const mark = () => {
-      const rest = bar.scrollWidth - bar.clientWidth
-      bar.classList.toggle('more-l', rest > 2 && bar.scrollLeft > 2)
-      bar.classList.toggle('more-r', rest > 2 && bar.scrollLeft < rest - 2)
-    }
-    if (!bar.__fade) { bar.__fade = true; bar.addEventListener('scroll', mark, { passive: true }) }
-    mark()
-  }
+  // more-l / more-r, app.css) – so it shows that there is more instead of ending in a cut symbol (HO.fadeEdges, core.js).
+  function fadeBar(bar) { HO.fadeEdges(bar) }
   // The floors, bottom right on the stage – nothing if the home has one floor only.
   const panelToolsHTML = ov => floorSwitchHTML(ov, 'pv-btn')
   // Write the frame of the view "Grundriss" and mount the floor plan with a camera; drawPanel() keeps it up to date.

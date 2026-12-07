@@ -29,5 +29,5 @@ Mit **Pro** kommen neue Einträge auch als Push aufs Handy. Dafür Push unter *S
 
 ## Am Kühlschrank und auf der Startseite
 
-- **Grundriss:** Setz einen [Verbraucher](05-grundriss.md#verbraucher) – etwa einen Kühlschrank – und wähle bei „Hängt an“ ein Board. Gibt es dort Neues, zeigt das Symbol die Anzahl; ein Tipp öffnet die Liste.
+- **Grundriss:** Im Grundriss-Editor stehen Boards, die noch an keinem [Objekt](05-grundriss.md#objekte) hängen, unter dem Plan bei „Nicht verknüpft“. Zieh die Einkaufsliste auf den Kühlschrank – oder tipp sie an und dann den Kühlschrank. Gibt es dort Neues, zeigt das Symbol die Anzahl; ein Tipp öffnet die Liste in einem großen Fenster.
 - **Widget „Pinnwand“:** zeigt die offenen Einträge eines Boards auf der [Widget-Startseite](04-startseite-und-widgets.md); ein Tipp öffnet das Board.

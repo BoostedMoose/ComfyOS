@@ -7,10 +7,10 @@ the path of the test environment is in CLAUDE.md and dev/README.md, section Test
 The app runs in its own temp directories (test world tests/support/world_demo.py). Two sessions look at it:
 
   * a session in the demo home (demo.py, demo_world.py – the same sample flat a user sees under System → Demo-Wohnung
-    ansehen). The home is set to an evening (`cosy`): the scene "Polarlicht" in the living room (blue, violet and a warm
-    floor lamp next to the pink night light, the warm bedside lamp and the cool kitchen light), kitchen, bedside and
-    hallway lamps on, the speaker in the living room playing – so the floor plan shows the light of the lamps in their
-    colours and the sound waves (button "Effekte"). Weather and time of day are previews of the effects (HO.state.fxPreview,
+    ansehen). The home is set to an evening (`cosy`): the lamps in one calm fade from warm in the west to cool in the
+    east (`EVENING`: candle light, amber, warm white, coral, lilac, neutral and cool white – one mood per room, since
+    0.35.1 instead of the scene "Polarlicht" next to random colours), the speaker in the living room playing – so the
+    floor plan shows the light of the lamps in their colours and the sound waves (button "Effekte"). Weather and time of day are previews of the effects (HO.state.fxPreview,
     HO.state.fxTime – the same switches as `#home?fx=rain&time=night`), so every picture looks the same at every time
     of day: HERO_FX/HERO_TIME (rain at night – the lamps stand out most against the dark surroundings) for the pictures
     with the lamps, "day" with the demo's own weather for the heat map.
@@ -60,15 +60,39 @@ def shot(name: str) -> str:
     return str(OUT.with_name(name))
 
 
+# The evening light of the pictures (wish of the operator, 0.35.1): one calm fade across the flat instead of random
+# colours – warm in the west, cool in the east, the colours in between. Each room keeps one mood: candle light in the
+# bedroom, amber at the sofa, warm white in the hallway, rose coral at the dining table, lilac for the night light, neutral
+# white in the study (the reading lamp is a load in "neutral"), cool white in the kitchen. The mirror light stays off,
+# so an off lamp is in the picture too. Positions in the plan: demo_world.py (west = small x).
+EVENING = (
+    ("nachttisch", {"on": True, "brightness": 35, "kelvin": 2200}),     # bedroom, far west
+    ("stehlampe", {"on": True, "brightness": 60, "kelvin": 2500}),      # living room, west
+    ("decke", {"on": True, "brightness": 65, "color": "#ffa24a"}),      # sofa: amber …
+    ("strip", {"on": True, "brightness": 55, "color": "#ff8a4c"}),      # … a little deeper
+    ("flurlicht", {"on": True, "brightness": 50, "kelvin": 2700}),      # hallway, the middle
+    ("esstisch", {"on": True, "brightness": 70, "color": "#ff8095"}),   # dining table: rose coral
+    ("nachtlicht", {"on": True, "brightness": 30, "color": "#a77bff"}),  # children's room: lilac
+    ("schreibtisch", {"on": True, "brightness": 85, "kelvin": 4000}),   # study, east
+    ("kueche", {"on": True, "brightness": 90, "kelvin": 5500}),         # kitchen, far east
+)
+
+
 def cosy(api) -> None:
-    """Set the demo home to an evening: the scene "Polarlicht" in the living room, three more lamps on in their white
-    tones, the speaker in the living room a little louder (sound waves). `api` is a signed-in client in the demo."""
-    applied = api.post("/api/scenes/polarlicht/apply", json={"room_ids": ["wohnen"]})
-    assert applied.status_code == 200, applied.text
-    for dev, state in (("kueche", {"on": True}), ("nachttisch", {"on": True}), ("flurlicht", {"on": True}),
-                       ("lautsprecher", {"volume": 32})):
+    """Set the demo home to an evening: the lamps in one fade from warm (west) to cool (east) – EVENING –, the speaker
+    in the living room a little louder (sound waves). `api` is a signed-in client in the demo."""
+    for dev, state in EVENING + (("lautsprecher", {"volume": 32}),):
         r = api.post(f"/api/devices/demo:{dev}/command", json={"state": state})
         assert r.status_code == 200, (dev, r.text)
+    # the floor plan widget of the demo shows the heat map; in the picture the lamp light stands alone (the heat map has
+    # its own picture) – written through the API of the demo session, so only the demo's copy changes
+    pages = api.get("/api/widgets").json()["pages"]
+    for page in pages:
+        for w in page.get("widgets", []):
+            if w.get("type") == "floorplan":
+                w.setdefault("opts", {})["heat"] = False
+    r = api.put("/api/widgets", json={"pages": pages})
+    assert r.status_code == 200, r.text
 
 
 def classic_home(page, fx=HERO_FX, tm=HERO_TIME, effects=True, heat=False) -> None:

@@ -4,6 +4,29 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35.1 – "Objekt" instead of "Verbraucher"; boards are dragged onto Objekte
+
+- **Wish of the operator:** loads are called „Objekt“ in the interface (tool, panel, tooltip, counts, toast, the device
+  details in `overview.js`); internally they stay `loads`. A board is linked like a device is placed, not chosen at
+  "Hängt an".
+- **Tray group "Nicht verknüpft"** (`renderTray`, below "Nicht platziert", only when there are some): boards that hang
+  on no load of any floor (`unlinkedBoards`), chips with the symbol of the layout (`HO.memos.icon`) and
+  `data-arm-board`. Drawn anew on `HO.memos.onChange` while editing (not during a drag from the tray). Both rows of the
+  tray fade at the cut edge (`HO.fadeEdges`).
+- **Linking:** a chip is dragged onto the plan (mouse, pen; a finger only upwards, as for devices) or tapped (armed:
+  `st.armed = {board}`, a device stays a string id; `armOf`, `sameArm`, `placeArm`) and the plan tapped. `linkBoard`
+  snaps to the nearest load whose edge lies within about 48 screen pixels (`boardTarget`) – one board per load, one it
+  had goes back to the tray; while dragging that load carries the class `merge` (`snapMark`, `.fp-load.merge` in
+  app.css). On empty space `addLoad(p, board)` brings a new load along: kind "Anderes Gerät", the board's name, the
+  bubble with the cart (shopping) or the note.
+- **Panel:** "Hängt an" offers devices only (choosing one keeps the board); the line "Board der Pinnwand" shows the
+  board with "Trennen" (`data-act="unlinkBoard"`).
+- **A board next to a device:** the store keeps `board` also with `device_id` (`_load`, additive – a 0.35.0 dropped it
+  there, nothing to read differently). The load then draws the state of its device, the count mark moves to the other
+  upper corner of a plan symbol (the status dot keeps its own), the tooltip names both, a tap in the view opens the board.
+- **Tests:** `test_memos` section 8 (a board next to a device stays), `ui_memos` (the tray group, drag with the mark of
+  the target on the desktop, tap and tap on the phone, "Trennen", a new Objekt on empty space).
+
 ## Since 0.35 – passive symbols, and loads that carry a board of the pinboard
 
 - **Wish of the operator:** a fridge or a washing machine may stand in the plan without hanging on a device, shown so

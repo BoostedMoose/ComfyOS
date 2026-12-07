@@ -925,6 +925,25 @@ window.HO = window.HO || {};
     else HO.toast(okText + ' · Abgleich: ' + (sync.reason || 'ausstehend'), 'warn', 5200)
   }
 
+  // A row that scrolls sideways fades on the side that holds more (classes more-l / more-r, app.css) instead of ending
+  // in a cut item. Call after every draw; scroll and – where the browser has it – a change of size are bound once.
+  HO.fadeEdges = function (el) {
+    if (!el) return
+    if (el.__fade) { el.__fade(); return }
+    let ro = null
+    // set the two classes from where the row is scrolled to right now; a row that left the page lets go of its observer
+    const mark = () => {
+      if (ro && !document.body.contains(el)) { ro.disconnect(); ro = null; return }
+      const rest = el.scrollWidth - el.clientWidth
+      el.classList.toggle('more-l', rest > 2 && el.scrollLeft > 2)
+      el.classList.toggle('more-r', rest > 2 && el.scrollLeft < rest - 2)
+    }
+    el.__fade = mark
+    el.addEventListener('scroll', mark, { passive: true })
+    if (window.ResizeObserver) { ro = new ResizeObserver(mark); ro.observe(el) }   // compat.js replaces it on Safari 13.0
+    mark()
+  }
+
   /* Pull a popup down to close it (since 0.31; since 0.33.3 every popup on every device, wish of the operator): it
      carries a grip at its top – finger, pen or mouse that drags the grip downwards takes the popup along; let go
      beyond PULL_CLOSE of its height (or PULL_MIN pixels, or with a quick flick) it slides out and closes, otherwise
@@ -979,10 +998,12 @@ window.HO = window.HO || {};
   /* ---------- Sheet (Bottom-Sheet am Handy, Dialog am Desktop) */
   let sheetSeq = 0
   const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  HO.sheet = function ({ title, body = '', actions = [], wide = false, onMount }) {
+  // size: '' (forms), 'wide' (tables, pickers) or 'xl' (a whole working view, e.g. a board) – wide: true = 'wide'
+  HO.sheet = function ({ title, body = '', actions = [], wide = false, size = '', onMount }) {
     const bg = document.createElement('div'), titleId = 'sheetTitle' + (++sheetSeq), opener = document.activeElement
+    const cls = size === 'xl' || size === 'wide' ? size : wide ? 'wide' : ''
     bg.className = 'sheet-bg'
-    bg.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
+    bg.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
       <div class="sheet-head"><h3 id="${titleId}">${HO.esc(title)}</h3><button class="btn-icon plain" data-close aria-label="Schließen">${HO.icon('x')}</button></div>
       <div class="sheet-body">${body}</div>
       ${actions.length ? `<div class="sheet-foot">${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-a="${i}">${a.icon ? HO.icon(a.icon, 'sm') : ''}${HO.esc(a.label)}</button>`).join('')}</div>` : ''}

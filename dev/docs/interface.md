@@ -14,7 +14,9 @@ PIN per note), push per device and only in Pro, a board can hang on a load in th
   connection pill) with the count of what is new (`.memo-count`, also in its `aria-label`). A tap opens `#memos`, a second
   one goes back to the top.
 - **`HO.memos`** (loads before the pages, `HO.memos.start()` in the boot of `app.js`): `load()`, `board(id)`, `unread(id)`,
-  `total()`, `onChange(fn)` (returns the function to unregister), `sheet(id)` (a board as a dialog), `linkPush(force)`.
+  `total()`, `onChange(fn)` (returns the function to unregister), `sheet(id)` (a board as a dialog – since 0.35.1 the
+  large one, `HO.sheet({size: 'xl'})`: up to 1040 px wide and 88 % high on wide screens, the bottom sheet on the phone),
+  `icon(board)` (the symbol of its layout, since 0.35.1), `linkPush(force)`.
   One live subscription for the app: a message `memos` reads anew; a short toast "Neu an der Pinnwand: …" when another
   browser wrote and that board is not open. Back from the background (`visibilitychange`) it reads anew too.
 - **"New" without persons:** `ho.memoDev` (random mark of the browser, sent with every write), `ho.memoSeen` (board id →
@@ -27,7 +29,8 @@ PIN per note), push per device and only in Pro, a board can hang on a load in th
 - **A board (`boardView`)**, on the page and in a dialog: the input line on top (shopping list: several items at once,
   separated by comma, semicolon or line break); list and shopping list as rows with a round tick, done ones in a
   collapsible group with "Erledigte löschen"; the shopping list offers what was bought lately as chips ("Zuletzt"); notes
-  as a grid of cards; Kanban as columns that scroll sideways (`data-scrolls`), with a mouse a card is dragged to another
+  as a grid of cards; Kanban as columns that scroll sideways (`data-scrolls`; since 0.35.1 without a scrollbar and fading
+  at the cut edge, `HO.fadeEdges` after every draw), with a mouse a card is dragged to another
   column (HTML5 drag and drop – a finger moves it in its dialog). Ticking off shows at once and rolls back with a toast.
 - **Dialogs:** an entry (title, text, column, colour `.sc-sw` + `.memo-c-sN`, due date, pinned, private with the PIN twice);
   a private note asks for the PIN first. A board (name, layout as a segmented control, folder, Kanban columns, push).
@@ -84,7 +87,8 @@ change to what the user sees. What that changed in the code of this area:
   `.cp-glyph-layer`): heat map, effects of the devices and weather switch with one tap in the view "Home" – the same
   functions as the dialog "Ansicht" (`fp.setHeat`, `toggleEffects`, `toggleFx`), which stays for auto turn and device
   names. Below 480 px the glyphs of the capsule stand tighter; if it is still too wide it scrolls sideways and the
-  side that holds more fades out (`fadeBar`, classes `more-l`/`more-r`). **Shape rule (wish of the operator): a group
+  side that holds more fades out (`fadeBar` → since 0.35.1 the shared `HO.fadeEdges` of core.js, which also follows a
+  change of size; classes `more-l`/`more-r`). **Shape rule (wish of the operator): a group
   of controls is a rounded rectangle with the numbers of `.seg` (radius 14, padding 4, parts radius 10) – the capsule
   and its home button too; only a single floating button is round.**
   `ui/ui_panel` section 4.

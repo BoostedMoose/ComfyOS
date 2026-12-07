@@ -7,8 +7,11 @@ is created in one go and takes several items in one line, in their order; tickin
 removing the done ones offers it again under "Zuletzt"; script text stays text; what another browser writes shows as a
 number on the button in the top bar and on the tile, and is seen once the board is open; a notes board takes a note
 that becomes private with a PIN (a wrong PIN is refused, the right one shows the text) and the file holds no plain
-text; a Kanban board shows its columns without the page growing sideways; in the floor plan a passive symbol stays
-passive and the fridge carrying the shopping list counts what is new and opens the list. Screenshots in tests/shots/.
+text; a Kanban board shows its columns without the page growing sideways, without a scrollbar and fading where they are
+cut off; in the floor plan a passive symbol stays passive and the fridge carrying the shopping list counts what is new
+and opens the list in the large dialog; in the editor boards on no Objekt wait under "Nicht verknüpft", one is dragged
+(desktop) or tapped and the Objekt tapped (phone) onto the washing machine – which is marked while dragging –,
+"Trennen" gives it back, and one put on empty space brings a new Objekt along (since 0.35.1). Screenshots in tests/shots/.
 """
 import sys
 from pathlib import Path
@@ -55,6 +58,20 @@ def plan_with_fridge(board_id):
                           "openings": [], "devices": {},
                           "loads": [{"id": "l1", "x": 9, "y": 5, "kind": "appliance", "name": "Kühlschrank", "board": board_id},
                                     {"id": "l2", "x": 10.5, "y": 9.5, "kind": "appliance", "name": "Waschmaschine"}]})
+
+
+def loads_now():
+    """The loads of all floors as stored right now, by id."""
+    return {ld["id"]: ld for f in floorplan_store.floors(floorplan_store.get()) for ld in f.get("loads", [])}
+
+
+def wait_store(page, check, seconds=4.0):
+    """Poll the stored plan until check(loads) holds – the editor saves a moment after the gesture."""
+    for _ in range(int(seconds * 10)):
+        if check(loads_now()):
+            return True
+        page.wait_for_timeout(100)
+    return False
 
 
 def run(p, engine, name, **ctx_args):
@@ -193,6 +210,12 @@ def run(p, engine, name, **ctx_args):
         problems.append(f"{name}: the Kanban board does not show its three columns")
     if page.evaluate(WIDE_JS):
         problems.append(f"{name}: the Kanban board makes the page wider than the screen")
+    cols = page.evaluate("""() => { const c = document.querySelector('#memoBoard .memo-cols')
+      return { bar: c.offsetHeight - c.clientHeight, over: c.scrollWidth - c.clientWidth > 2, r: c.classList.contains('more-r') } }""")
+    if cols["bar"] > 0:
+        problems.append(f"{name}: the Kanban columns show a scrollbar")
+    if cols["over"] != cols["r"]:
+        problems.append(f"{name}: the Kanban columns do not fade where they are cut off ({cols})")
     page.screenshot(path=str(SHOTS / f"memos-{name}-5-kanban.png"), full_page=True)
 
     # floor plan: the washing machine is only a symbol, the fridge carries the shopping list and counts what is new
@@ -212,11 +235,79 @@ def run(p, engine, name, **ctx_args):
     page.click('#fpHost .fp-load[data-id="l1"]')
     try:
         page.wait_for_selector('.sheet .memo-board.in-sheet .memo-row:has-text("Joghurt")', timeout=8000)
+        size = page.evaluate("""() => { const s = document.querySelector('.sheet')
+          return { xl: s.classList.contains('xl'), w: s.getBoundingClientRect().width, vw: innerWidth } }""")
+        if not size["xl"] or size["w"] > size["vw"] + 1 or (size["vw"] >= 1100 and size["w"] < 900):
+            problems.append(f"{name}: the board opened from the plan is not the large dialog ({size})")
         page.locator(".sheet").screenshot(path=str(SHOTS / f"memos-{name}-7-liste-im-grundriss.png"))
         page.click(".sheet .sheet-foot .btn.primary")
         page.wait_for_selector(".sheet", state="detached")
     except Exception:
         problems.append(f"{name}: a tap on the fridge does not open its shopping list")
+
+    # editor: boards on no Objekt wait under "Nicht verknüpft"; one is dragged (mouse) or tapped and the Objekt tapped
+    # (phone) onto the washing machine, "Trennen" gives it back, put on empty space it brings a new Objekt along
+    ids = {b["name"]: b["id"] for b in memos_store.get()["boards"]}
+    page.click('[data-act="fpEdit"]')
+    page.wait_for_selector(".fp-tray [data-arm-board]")
+    page.evaluate("() => document.querySelector('#fpHost').scrollIntoView({ block: 'start' })")
+    head = page.locator('.fp-tray h4:has-text("Nicht verknüpft")').text_content() or ""
+    if "(2)" not in head or page.locator(f'.fp-tray [data-arm-board="{ids["Einkauf"]}"]').count():
+        problems.append(f"{name}: \"Nicht verknüpft\" does not list exactly the two boards on no Objekt ({head})")
+    to_screen = lambda x, y: page.evaluate("""([x, y]) => { const m = document.querySelector('#fpHost svg.fp-svg').getScreenCTM()
+        return [m.a * x + m.e, m.d * y + m.f] }""", [x, y])  # noqa: E731
+
+    def put(bid, sel=None, at=None, shot=None):
+        """Put a board of the tray onto an Objekt (sel) or a place of the plan (at): dragged with the mouse on the
+        desktop, tapped and then the target tapped on the phone."""
+        chip = f'.fp-tray [data-arm-board="{bid}"]'
+        if name == "desktop":
+            # plan and bar in view (a click on "Trennen" before scrolled the page to the panel)
+            page.evaluate("() => document.querySelector('#fpHost').scrollIntoView({ block: 'start' })")
+            a = page.locator(chip).bounding_box()
+            if sel:
+                b = page.locator(sel).bounding_box()
+                tx, ty = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+            else:
+                tx, ty = to_screen(*at)
+            page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(tx, ty + 40, steps=8)
+            page.mouse.move(tx + 4, ty + 4, steps=4)
+            if sel and not page.locator(sel + ".merge").count():
+                problems.append(f"{name}: dragging a board does not mark the Objekt it snaps onto")
+            if shot:
+                page.screenshot(path=str(SHOTS / f"memos-{name}-{shot}.png"))
+            page.mouse.up()
+        else:
+            page.click(chip)
+            page.wait_for_selector(chip + ".armed")
+            if sel:
+                page.click(sel)
+            else:
+                page.mouse.click(*to_screen(*at))
+
+    washer = '#fpHost .fp-load[data-id="l2"]'
+    put(ids["Haushalt"], sel=washer, shot="8-ziehen")
+    if not wait_store(page, lambda loads: loads.get("l2", {}).get("board") == ids["Haushalt"]):
+        problems.append(f"{name}: the board does not hang on the washing machine after putting it there")
+    try:
+        page.wait_for_selector('.fp-panel [data-act="unlinkBoard"]', timeout=5000)
+        if "(1)" not in (page.locator('.fp-tray h4:has-text("Nicht verknüpft")').text_content() or ""):
+            problems.append(f"{name}: a linked board stays in \"Nicht verknüpft\"")
+        page.screenshot(path=str(SHOTS / f"memos-{name}-9-verknuepft.png"))
+        page.click('.fp-panel [data-act="unlinkBoard"]')
+        if not wait_store(page, lambda loads: "board" not in loads.get("l2", {"board": 1})):
+            problems.append(f"{name}: \"Trennen\" does not take the board off the Objekt")
+        page.wait_for_selector('.fp-tray h4:has-text("Nicht verknüpft (2)")', timeout=5000)
+    except Exception:
+        problems.append(f"{name}: the panel of the Objekt offers no \"Trennen\" for its board, or the tray does not follow")
+    put(ids["Familie"], at=(20, 12))
+    if not wait_store(page, lambda loads: any(ld.get("board") == ids["Familie"] and ld["id"] not in ("l1", "l2")
+                                            and ld.get("name") == "Familie" for ld in loads.values())):
+        problems.append(f"{name}: a board put on empty space brings no new Objekt along")
+    page.click('[data-act="fpEdit"]')
+    page.wait_for_selector(".fp-tray", state="hidden")
 
     print(f"{name}: console errors: {len(errs)}")
     problems.extend(f"{name} Konsole: {e}" for e in errs)

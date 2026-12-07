@@ -349,6 +349,8 @@ input[type=time], input[type=date] { color-scheme: dark; }
   .sheet-bg { align-items: center; padding: 24px; }
   .sheet { max-width: 560px; border-radius: var(--r-sheet); padding-bottom: 0; }
   .sheet.wide { max-width: 760px; }
+  .sheet.xl { max-width: 1040px; min-height: 60vh; max-height: 88vh; }
+  .sheet.xl .sheet-body { flex: 1; }
   .sheet-foot .btn { flex: none; }
 }
 /* pull a popup down by its grip to close it (since 0.31; every popup in every width and with the mouse since 0.33.3;
@@ -982,6 +984,8 @@ polyline.fp-draft { fill: none; }
 .fp-load.passive .fp-sym .f { fill: var(--line); }
 .fp-load.passive .fp-sym .l { fill: none; }
 .fp-load.passive .fp-sym .k { fill: var(--text-2); stroke: none; }
+/* the Objekt a board dragged from "Nicht verknüpft" snaps onto (since 0.35.1) – the mark of a group target, also over a passive one */
+.fp-load.merge .bg { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
 .fp-badge.count circle { fill: var(--accent); }
 .fp-badge.count text { fill: var(--on-accent); font-weight: 700; }
 /* symbol picker of the editor */
@@ -1944,8 +1948,15 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .memo-note .memo-label { font-size: 14px; font-weight: 600; }
 .memo-note .memo-sub { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
 .memo-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
-/* Kanban: columns side by side, the row scrolls sideways on the phone */
-.memo-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+/* Kanban: columns side by side; what does not fit scrolls sideways without a scrollbar and fades at the cut edge
+   (more-l / more-r, HO.fadeEdges, like the capsule bar of the plan – and the bar below the plan editor, since 0.35.1) */
+.memo-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 12px; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
+.memo-cols::-webkit-scrollbar { display: none; }
+.memo-cols.more-l, .fp-tray .chips.more-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, black 34px); mask-image: linear-gradient(90deg, transparent 0, black 34px); }
+.memo-cols.more-r, .fp-tray .chips.more-r { -webkit-mask-image: linear-gradient(270deg, transparent 0, black 34px); mask-image: linear-gradient(270deg, transparent 0, black 34px); }
+.memo-cols.more-l.more-r, .fp-tray .chips.more-l.more-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, black 34px, black calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, black 34px, black calc(100% - 34px), transparent 100%); }
 .memo-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: var(--r); border: 1px solid var(--line);
   background: var(--card-2); transition: border-color var(--t-fast); }
 .memo-col.drop { border-style: dashed; border-color: var(--accent-line); }
