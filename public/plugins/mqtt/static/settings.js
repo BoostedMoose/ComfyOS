@@ -37,8 +37,8 @@
   function notSupportedList(notes) {
     if (!notes.length) return ''
     return `<details class="mgroup" data-g="Nicht unterstützt"><summary><span>Nicht unterstützt</span><span class="badge">${notes.length}</span></summary>
-      <p class="tiny muted" style="margin:4px 0 6px">${HINT_NOT_SUPPORTED}</p>
-      <ul class="small muted" style="margin:0 0 8px 18px">${notes.map(note => `<li>${HO.esc(note)}</li>`).join('')}</ul></details>`
+      <p class="tiny muted m0 mt4 mb6">${HINT_NOT_SUPPORTED}</p>
+      <ul class="small muted note-list">${notes.map(note => `<li>${HO.esc(note)}</li>`).join('')}</ul></details>`
   }
 
   /* One row per device the user created by hand. */
@@ -53,14 +53,14 @@
   function manualFormHTML(status) {
     const kindOptions = (status.manual_kinds || []).map(([kind, label]) => `<option value="${HO.esc(kind)}">${HO.esc(label)}</option>`).join('')
     return `<details class="mgroup" data-g="Eigenes Gerät anlegen"><summary><span>Eigenes Gerät anlegen</span></summary>
-      <form data-manual-form style="margin-top:8px">
+      <form data-manual-form class="mt8">
         <label class="field"><span>Name</span><input type="text" name="name" maxlength="60" required autocomplete="off"></label>
         <label class="field"><span>Art</span><select name="kind">${kindOptions}</select></label>
         <label class="field"><span>Zustands-Topic</span><input type="text" name="state_topic" maxlength="200" placeholder="z. B. shellies/kueche/relay/0" autocomplete="off"></label>
         <label class="field" data-only-switchable><span>Befehls-Topic</span><input type="text" name="command_topic" maxlength="200" placeholder="z. B. shellies/kueche/relay/0/command" autocomplete="off"></label>
         <div class="row">
-          <label class="field" style="flex:1"><span>Wert für an / offen</span><input type="text" name="payload_on" maxlength="60" value="ON" autocomplete="off"></label>
-          <label class="field" style="flex:1"><span>Wert für aus / zu</span><input type="text" name="payload_off" maxlength="60" value="OFF" autocomplete="off"></label>
+          <label class="field grow"><span>Wert für an / offen</span><input type="text" name="payload_on" maxlength="60" value="ON" autocomplete="off"></label>
+          <label class="field grow"><span>Wert für aus / zu</span><input type="text" name="payload_off" maxlength="60" value="OFF" autocomplete="off"></label>
         </div>
         <label class="field"><span>JSON-Schlüssel (optional)</span><input type="text" name="json_key" maxlength="170" placeholder="z. B. temperature" autocomplete="off">
           <span class="hint tiny muted">Nur wenn die Nachricht JSON ist: der Schlüssel, unter dem der Wert steht.</span></label>
@@ -70,15 +70,15 @@
   }
 
   function contentHTML(ui, tools, status, devices) {
-    if (!status.configured) return `<p class="small muted" style="margin-top:4px">${HINT_NOT_CONFIGURED}</p>`
+    if (!status.configured) return `<p class="small muted mt4">${HINT_NOT_CONFIGURED}</p>`
     const shown = devices.devices || [], found = devices.new || []
     const toCheck = shown.filter(device => device.status !== 'ok'), connected = shown.filter(device => device.status === 'ok')
     const problem = status.connected ? devices.error : (status.message || devices.error)
     return `
-      ${problem ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>${HO.esc(problem)}</div></div>` : ''}
-      <dl class="kv" style="margin-bottom:14px"><dt>Broker</dt><dd>${HO.esc(status.host || '')}</dd>
+      ${problem ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>${HO.esc(problem)}</div></div>` : ''}
+      <dl class="kv mb14"><dt>Broker</dt><dd>${HO.esc(status.host || '')}</dd>
         <dt>Geräte in ComfyOS</dt><dd>${shown.length}${toCheck.length ? ` · ${toCheck.length} zu prüfen` : ''}${found.length ? ` · ${found.length} neu` : ''}</dd></dl>
-      <div class="form-actions" style="margin-top:4px"><button class="btn" data-act="mqttReload">${HO.icon('refresh', 'sm')} Neu einlesen</button>
+      <div class="form-actions mt4"><button class="btn" data-act="mqttReload">${HO.icon('refresh', 'sm')} Neu einlesen</button>
         ${found.length > 1 ? `<button class="btn primary" data-act="mqttAdoptAll">${HO.icon('plus', 'sm')} Alle ${found.length} übernehmen</button>` : ''}</div>
       <div class="mgroups">
         ${ui.mGroup('Neu gefunden', found.map(device => newDeviceRow(ui, tools, device)), found.length > 0 && found.length <= 6,
@@ -91,7 +91,7 @@
         ${ui.mGroup('Eigene Geräte', (status.manual || []).map(device => manualDeviceRow(ui, device)), false,
           'Von dir angelegt. Löschen entfernt das Gerät auch aus ComfyOS.')}
         ${manualFormHTML(status)}</div>
-      <p class="tiny muted" style="margin-top:12px">${HINT_DISCOVERY}</p>`
+      <p class="tiny muted mt12">${HINT_DISCOVERY}</p>`
   }
 
   /* Show the command topic only for kinds that can be switched. */
@@ -131,7 +131,7 @@
         return tools.reload()
       }
       if (target.dataset.manualDel) {
-        const confirmed = await HO.confirm(`„${target.dataset.name}" löschen? Das Gerät verschwindet auch aus ComfyOS.`,
+        const confirmed = await HO.confirm(`„${target.dataset.name}“ löschen? Das Gerät verschwindet auch aus ComfyOS.`,
           { title: 'Eigenes Gerät löschen', ok: 'Löschen', danger: true })
         if (!confirmed) return
         await tools.api('manual/' + encodeURIComponent(target.dataset.manualDel), { method: 'DELETE' })

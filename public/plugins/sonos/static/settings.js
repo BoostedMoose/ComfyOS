@@ -18,16 +18,16 @@
   function hostRow() {
     return `<label class="field"><span>Oder die Adresse eines Lautsprechers</span>
       <div class="row"><input type="text" id="sonosHost" placeholder="192.168.178.x" autocomplete="off" maxlength="120"
-        style="flex:1;min-width:0"><button class="btn" data-act="sonosConnect">Übernehmen</button></div></label>`
+        class="grow"><button class="btn" data-act="sonosConnect">Übernehmen</button></div></label>`
   }
 
   function startHTML(status, removedGroup) {
     const known = (status.suggested || {}).count || 0
-    return `${known ? `<div class="notice" style="margin-bottom:12px">${HO.icon('info', 'sm')}<div>Ein anderes Plugin kennt
+    return `${known ? `<div class="notice mb12">${HO.icon('info', 'sm')}<div>Ein anderes Plugin kennt
         ${known === 1 ? 'einen Sonos-Lautsprecher' : known + ' Sonos-Lautsprecher'}. Nach der Suche steuert ComfyOS sie direkt.</div></div>` : ''}
-      <div class="form-actions" style="margin-top:0"><button class="btn primary" data-act="sonosSearch">${HO.icon('refresh', 'sm')} Lautsprecher suchen</button></div>
+      <div class="form-actions mt0"><button class="btn primary" data-act="sonosSearch">${HO.icon('refresh', 'sm')} Lautsprecher suchen</button></div>
       ${hostRow()}
-      <p class="small muted" style="margin-top:12px">${HINT_START}</p>
+      <p class="small muted mt12">${HINT_START}</p>
       <p class="tiny muted">${HINT_UPNP}</p>${removedGroup}`
   }
 
@@ -49,8 +49,8 @@
       <div class="mrow-body">
         <dl class="kv small"><dt>Adresse</dt><dd>${HO.esc(room.host)}</dd>
           <dt>Boxen</dt><dd>${room.boxes}</dd><dt>Gruppe</dt><dd>${HO.esc(together)}</dd></dl>
-        ${groupControls ? `<div class="row wrap" style="margin-top:10px">${groupControls}</div>` : ''}
-        ${adopted ? '' : '<p class="tiny muted" style="margin-top:8px">Erst nach dem Übernehmen lässt sich der Raum gruppieren.</p>'}
+        ${groupControls ? `<div class="row wrap mt10">${groupControls}</div>` : ''}
+        ${adopted ? '' : '<p class="tiny muted mt8">Erst nach dem Übernehmen lässt sich der Raum gruppieren.</p>'}
       </div></details>`
   }
 
@@ -66,11 +66,11 @@
     const notAdopted = new Set(found.map(device => device.id))
     const toCheck = shown.filter(device => device.status !== 'ok'), connected = shown.filter(device => device.status === 'ok')
     return `
-      ${status.problem ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>${HO.esc(status.problem)}</div></div>` : ''}
-      <dl class="kv" style="margin-bottom:14px"><dt>Räume</dt><dd>${status.rooms.length}</dd>
+      ${status.problem ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>${HO.esc(status.problem)}</div></div>` : ''}
+      <dl class="kv mb14"><dt>Räume</dt><dd>${status.rooms.length}</dd>
         <dt>Favoriten</dt><dd>${status.favorites}</dd></dl>
-      <div class="mlist" style="margin-bottom:12px">${status.rooms.map(room => householdRow(room, status.rooms, !notAdopted.has(room.device_id))).join('')}</div>
-      <div class="form-actions" style="margin-top:4px"><button class="btn" data-act="sonosSearch">${HO.icon('refresh', 'sm')} Neu suchen</button>
+      <div class="mlist mb12">${status.rooms.map(room => householdRow(room, status.rooms, !notAdopted.has(room.device_id))).join('')}</div>
+      <div class="form-actions mt4"><button class="btn" data-act="sonosSearch">${HO.icon('refresh', 'sm')} Neu suchen</button>
         ${found.length > 1 ? `<button class="btn primary" data-act="sonosAdoptAll">${HO.icon('plus', 'sm')} Alle übernehmen</button>` : ''}
         <button class="btn ghost danger" data-act="sonosForget">Vergessen</button></div>
       <div class="mgroups">
@@ -79,7 +79,7 @@
         ${ui.mGroup('Zu prüfen', toCheck.map(device => ui.mRow(device, device.status, ui.removeBtn(device))), false)}
         ${ui.mGroup('Verbunden', connected.map(device => ui.mRow(device, 'ok', ui.removeBtn(device))), false)}
         ${removedGroup}</div>
-      <p class="tiny muted" style="margin-top:12px">${HINT_UPNP}</p>`
+      <p class="tiny muted mt12">${HINT_UPNP}</p>`
   }
 
   function foundText(answer) {

@@ -423,7 +423,7 @@ def run(p, engine, name, **ctx_args):
         page.click('[data-act="fpEdit"]')
         page.wait_for_selector('.fp-tools [data-act="selall"]')
         page.click('[data-act="gridsnap"]')
-        if page.evaluate("localStorage.getItem('ho.fpSnap')") != "0" or page.locator('[data-act="gridsnap"].primary').count():
+        if page.evaluate("localStorage.getItem('ho.fpSnap')") != "0" or page.locator('[data-act="gridsnap"].on').count():
             bad("Raster-Schalter schaltet nicht aus")
         page.click('[data-act="gridsnap"]')
         if not page.locator('[data-f="north"]').count() or not page.locator('[data-f="shadow"]').count():

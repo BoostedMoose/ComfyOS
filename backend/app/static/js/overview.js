@@ -38,7 +38,7 @@
      floor plan and below it home/away (homeHTML, #homeBox). Below the main tile: light in the whole house and the
      key figures (infoHTML). That way the floor plan is visible as completely as possible on opening. */
   function heroHTML(ov) {
-    return `<div class="section-head home-head"><div><div class="eyebrow">${greeting()}</div><h2 style="margin:0">${dateLong()}</h2></div></div>`
+    return `<div class="section-head home-head"><div><div class="eyebrow">${greeting()}</div><h2 class="m0">${dateLong()}</h2></div></div>`
   }
   // Title in the top bar: "ComfyOS" on the phone, greeting and date on the desktop (the sidebar already names ComfyOS)
   function setTitle() {
@@ -58,9 +58,9 @@
         <button data-home="PRESENT" class="${home.state !== 'AWAY' ? 'active' : ''}">${HO.icon('home')} Zuhause</button>
         <button data-home="AWAY" class="${home.state === 'AWAY' ? 'active' : ''}">${HO.icon('away')} Abwesend</button>
       </div>
-      <div class="hero-sub">${active ? `Heizroutine: <b style="color:var(--text)">${HO.esc(active.name)}</b>` : 'Keine Heizroutine aktiv'}
+      <div class="hero-sub">${active ? `Heizroutine: <b class="c-text">${HO.esc(active.name)}</b>` : 'Keine Heizroutine aktiv'}
         ${home.present_name || home.away_name ? ` · Zuhause → ${HO.esc(home.present_name || '–')}, Abwesend → ${HO.esc(home.away_name || '–')}` : ''}
-        ${home.pending ? ' · <span style="color:var(--warn)">wird übertragen …</span>' : ''}</div>`
+        ${home.pending ? ' · <span class="c-warn">wird übertragen …</span>' : ''}</div>`
   }
 
   /* Below the main tile (two tiles since 0.19.2): "Licht im ganzen Haus" (house scene and all lights on/off) and
@@ -213,7 +213,7 @@
         ${w.description ? `<p>${HO.esc(w.description)}</p>` : ''}${w.instruction ? `<p class="small muted">${HO.esc(w.instruction)}</p>` : ''}
         ${w.windows ? warnTipHTML(ov, w, anyOpen(ov)) : ''}</div>`
     }).join('') : '<p class="muted">Für deinen Ort liegt gerade keine Warnung vor.</p>')
-      + `<p class="tiny muted" style="margin-top:14px">Quelle: ${HO.esc(warnSource())}, amtliche Warnungen für deinen Ort. Übertragen werden nur die gerundeten Koordinaten.
+      + `<p class="tiny muted mt14">Quelle: ${HO.esc(warnSource())}, amtliche Warnungen für deinen Ort. Übertragen werden nur die gerundeten Koordinaten.
         Abschaltbar im Grundriss unter „Bearbeiten“.</p>` })
   }
   // Hide the current weather warnings (remembered on this device); the warning sign stays.
@@ -269,10 +269,10 @@
   // wind and hours (Pro) or the hint about it
   function wxProHTML(w) {
     if (!HO.can('floorplan_weather')) {
-      return `<div class="notice" style="margin-top:12px">${HO.icon('cloud', 'sm')}<div>Windbericht und Stundenprognose gehören mit den Wettereffekten zu ComfyOS Pro.</div></div>`
+      return `<div class="notice mt12">${HO.icon('cloud', 'sm')}<div>Windbericht und Stundenprognose gehören mit den Wettereffekten zu ComfyOS Pro.</div></div>`
     }
-    return `${windHTML(w)}${(w.today || []).length ? `<div class="eyebrow" style="margin:14px 0 8px">Die nächsten Stunden</div>${hoursHTML(w)}
-      <div class="tiny muted" style="margin-top:6px">Balken = Regenwahrscheinlichkeit, darunter der Wind</div>` : ''}`
+    return `${windHTML(w)}${(w.today || []).length ? `<div class="eyebrow m0 mt14 mb8">Die nächsten Stunden</div>${hoursHTML(w)}
+      <div class="tiny muted mt6">Balken = Regenwahrscheinlichkeit, darunter der Wind</div>` : ''}`
   }
   // Dialog "Wetter": current values, wind and hours (Pro), origin of the data.
   function weatherSheet() {
@@ -281,7 +281,7 @@
     return HO.sheet({ title: `Wetter in ${w.place}`, wide: true, body: `<div class="wx-now">${HO.icon('wx-' + w.icon, 'lg')}
         <div><b>${wxTemp(w.temperature)}</b><span>${HO.esc(w.label)}</span></div><div class="wx-facts">${wxFactsHTML(w)}</div></div>
       ${wxProHTML(w)}
-      <p class="tiny muted" style="margin-top:14px">Open-Meteo · übertragen wird nur der Ort${wxWarnings().length ? ' · Warnungen: ' + HO.esc(warnSource()) : ''}</p>` })
+      <p class="tiny muted mt14">Open-Meteo · übertragen wird nur der Ort${wxWarnings().length ? ' · Warnungen: ' + HO.esc(warnSource()) : ''}</p>` })
   }
 
   // Block below the floor plan: address, weather and warning sign, plus the hint about room changes not transferred yet
@@ -290,7 +290,7 @@
     // address; weather and warning sign in a group of their own – on the phone they share the line below the address
     const addr = (ov.floorplan && ov.floorplan.address) || '', warnChip = addr ? warnChipHTML() : '', wx = addr ? wxInline() : ''
     return `<div class="fp-foot">
-      <div class="fp-loc"><div class="fp-addr">${addr ? `${HO.icon('pin', 'sm')}<span>${HO.esc(addr)}</span>` : `<span class="muted small">${editing ? '' : 'Adresse im Grundriss unter „Bearbeiten" eintragen'}</span>`}</div>
+      <div class="fp-loc"><div class="fp-addr">${addr ? `${HO.icon('pin', 'sm')}<span>${HO.esc(addr)}</span>` : `<span class="muted small">${editing ? '' : 'Adresse im Grundriss unter „Bearbeiten“ eintragen'}</span>`}</div>
         ${wx || warnChip ? `<div class="fp-wxrow">${wx}${warnChip ? `<div class="fp-pills">${warnChip}</div>` : ''}</div>` : ''}</div>
       ${ov.room_pending && ov.room_pending.count ? `<button class="fp-pending small" data-act="roomPending">${HO.icon('cloud', 'sm')}
         ${ov.room_pending.count} Raumänderung${ov.room_pending.count === 1 ? '' : 'en'} noch nicht übertragen (${HO.esc(hubName())})</button>` : ''}
@@ -336,7 +336,7 @@
             <small><button class="link-btn" data-act="pwReset">Zurücksetzen</button></small></div>
           <div class="pw-stat"><span>Heute</span><b>${kwhText(data.kwh_today)}${est}</b><small>seit 0:00 Uhr</small></div>
         </div>
-        <div class="list" style="margin-top:12px">${rows.map(r => `<div class="dev-row ${r.online ? '' : 'off'}" data-dev="${HO.esc(r.id)}">
+        <div class="list mt12">${rows.map(r => `<div class="dev-row ${r.online ? '' : 'off'}" data-dev="${HO.esc(r.id)}">
           <div class="dev-ic ${r.online ? (r.on ? 'on' : '') : 'off'}">${HO.icon(r.kind || 'switch')}</div>
           <div class="r-main"><div class="r-name">${HO.esc(r.name)}</div>
             <div class="r-state">${HO.esc(r.room || 'Nicht zugeordnet')}${r.kwh_since_reset != null ? ` · seit ${HO.esc(sinceText(data.since))} ${r.estimated ? '≈ ' : ''}${HO.esc(kwhText(r.kwh_since_reset))}` : ''}</div></div>
@@ -344,14 +344,14 @@
           || '<p class="muted">Kein Gerät meldet gerade Verbrauch.</p>'}</div>
         <p class="tiny muted">Gezeigt wird, was die Geräte selbst messen. Mit Zähler ist der Verbrauch exakt; meldet ein Gerät nur die Leistung,
           schätzt ComfyOS den Verbrauch aus Leistung × Zeit${data.estimated ? ' (mit ≈ markiert)' : ''}. Zeiten, in denen ComfyOS aus war, zählen dabei nicht.</p>
-        <div class="section-head" style="margin-top:16px;flex-wrap:wrap;gap:8px"><h3 style="font-size:15px">Verlauf ${HO.proTag('energy_analytics')}</h3>
+        <div class="section-head mt16"><h3 class="h-sm">Verlauf ${HO.proTag('energy_analytics')}</h3>
           ${canGraph ? `<div class="row wrap g8"><div class="seg sm">${[['sum', 'Alle zusammen'], ['each', 'Pro Gerät']].map(([k, l]) =>
             `<button data-pwmode="${k}" class="${k === pwMode ? 'active' : ''}">${l}</button>`).join('')}</div>
             <div class="seg sm">${[[24, '24 h'], [168, '7 T'], [744, '31 T']].map(([h, l]) =>
             `<button data-pwh="${h}" class="${h === pwHours ? 'active' : ''}">${l}</button>`).join('')}</div></div>` : ''}</div>
         <div id="pwChart"></div>
-        ${canGraph ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="pwExport">${HO.icon('download', 'sm')} Als CSV speichern</button></div>`
-          : `<div class="notice" style="margin-top:8px">${HO.icon('bolt', 'sm')}<div>Der Verlauf als Graph und der CSV-Export gehören zu ComfyOS Pro.</div></div>`}`
+        ${canGraph ? `<div class="row mt10"><button class="btn sm" data-act="pwExport">${HO.icon('download', 'sm')} Als CSV speichern</button></div>`
+          : `<div class="notice mt8">${HO.icon('bolt', 'sm')}<div>Der Verlauf als Graph und der CSV-Export gehören zu ComfyOS Pro.</div></div>`}`
       if (canGraph) drawChart()
     }
     // Load and draw the history – in total or per device, for the chosen period.
@@ -432,7 +432,7 @@
       <div class="t-top"><div class="dev-ic ${cls}" ${lampTint(d)}>${HO.icon(d.kind)}</div></div>
       <div class="t-name">${HO.esc(d.name)}</div>
       ${iss.filter(i => i.k === 'error' || i.k === 'alarm').map(i => `<div class="t-issue">${HO.esc(i.t)}</div>`).join('')}
-      <div class="row between" style="margin-top:auto"><div class="t-state">${HO.esc(HO.devState(d))}</div>${act}</div></div>`
+      <div class="row between mt-auto"><div class="t-state">${HO.esc(HO.devState(d))}</div>${act}</div></div>`
   }
 
   // Display name of a plugin (from the status line of the overview), otherwise its id
@@ -663,7 +663,7 @@
   function render(page) {
     const ov = HO.state.overview
     if (!ov.status.configured) {
-      page.innerHTML = `<section class="card hero"><div class="empty">${HO.icon('home', 'lg')}<h2 style="margin:8px 0">Noch nichts verbunden</h2>
+      page.innerHTML = `<section class="card hero"><div class="empty">${HO.icon('home', 'lg')}<h2 class="m0 mt8 mb8">Noch nichts verbunden</h2>
         <p class="muted">Richte unter System → Plugins ein, was du hast: Home Base, Hue Bridge, MQTT oder Geräte im Netzwerk.</p>
         <button class="btn primary" data-goto="settings?tab=plugins">Zu den Plugins</button></div></section>`
       return
@@ -684,13 +684,13 @@
       <section class="card home-card">
         <div class="card-head"><div><h3>Grundriss</h3><div class="small muted">${editing ? 'Bearbeiten – Änderungen werden automatisch gespeichert' : 'Antippen für Details'}</div></div>
         <div class="row fp-tools fp-toolscroll">${hasPlan && !editing ? `${floorSwitchHTML(ov, 'btn-icon sm')}<button class="btn-icon sm" data-act="fpZoomOut" title="Verkleinern" aria-label="Verkleinern">−</button><button class="btn-icon sm" data-act="fpZoomIn" title="Vergrößern" aria-label="Vergrößern">+</button><button class="btn-icon sm" data-act="fpFit" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen">${HO.icon('fit', 'sm')}</button>
-          ${tool('fpNames', 'type', 'Namen')}${tool('fpFull', 'maximize', 'Vollbild')}${tool('fpHeat', 'flame', 'Heatmap', heat ? 'primary' : '').replace('<button ', `<button aria-pressed="${heat}" `)}${HO.weatherFx ? `<button class="btn sm fp-tool ${fxOn(ov) ? 'primary' : ''}" data-act="fpFx" aria-pressed="${fxOn(ov)}" aria-label="Wetter"
-            title="Wettereffekte rund um den Grundriss: Regen, Schnee, Wind, Sonne, Sterne">${HO.icon('cloud', 'sm')}<span class="lbl">Wetter</span>${HO.proTag('floorplan_weather')}</button>` : ''}${effectsButton('btn sm fp-tool', 'primary', 'fpEffects', true)}` : ''}
+          ${tool('fpNames', 'type', 'Namen')}${tool('fpFull', 'maximize', 'Vollbild')}${tool('fpHeat', 'flame', 'Heatmap', heat ? 'on' : '').replace('<button ', `<button aria-pressed="${heat}" `)}${HO.weatherFx ? `<button class="btn sm fp-tool ${fxOn(ov) ? 'on' : ''}" data-act="fpFx" aria-pressed="${fxOn(ov)}" aria-label="Wetter"
+            title="Wettereffekte rund um den Grundriss: Regen, Schnee, Wind, Sonne, Sterne">${HO.icon('cloud', 'sm')}<span class="lbl">Wetter</span>${HO.proTag('floorplan_weather')}</button>` : ''}${effectsButton('btn sm fp-tool', 'on', 'fpEffects', true)}` : ''}
         ${tool('roomManage', 'layers', 'Räume')}
         ${tool('fpEdit', editing ? 'check' : 'edit', editing ? 'Fertig' : 'Bearbeiten', editing ? 'primary' : '')}</div></div>
         <div id="fpEmpty" class="${hasPlan || editing ? 'hidden' : ''}"><div class="empty">${HO.icon('map', 'lg')}
-          <div style="margin:6px 0 14px">Zeichne deinen Grundriss und setze die Geräte hinein – mit Raumtemperaturen auf einen Blick.</div>
-          <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn primary" data-act="fpAuto">${HO.icon('wand', 'sm')} Räume automatisch anlegen</button>
+          <div class="m0 mt6 mb14">Zeichne deinen Grundriss und setze die Geräte hinein – mit Raumtemperaturen auf einen Blick.</div>
+          <div class="row jc-center fwrap"><button class="btn primary" data-act="fpAuto">${HO.icon('wand', 'sm')} Räume automatisch anlegen</button>
           <button class="btn" data-act="fpEdit">${HO.icon('wall', 'sm')} Wände zeichnen</button></div></div></div>
         <div id="fpHost" class="${hasPlan || editing ? '' : 'hidden'}"></div>
         <div id="fpFoot">${footHTML(ov)}</div>
@@ -702,7 +702,7 @@
         <button class="btn sm" data-act="arrangeAuto" hidden title="Eigene Anordnung für diese Spaltenzahl vergessen">${HO.icon('refresh', 'sm')} Automatisch</button>
         <button class="btn sm" data-act="arrange" aria-pressed="false" title="Raumkacheln frei anordnen – je Spaltenzahl merkt sich ComfyOS eine eigene Anordnung">${HO.icon('move', 'sm')} Anordnen</button>
         <div class="seg"><button data-view="tiles" class="${view === 'tiles' ? 'active' : ''}" title="Kacheln" aria-label="Kacheln">${HO.icon('grid', 'sm')}</button><button data-view="list" class="${view === 'list' ? 'active' : ''}" title="Liste" aria-label="Liste">${HO.icon('list', 'sm')}</button></div></div></div>
-        <div class="chips scroll" style="margin-bottom:14px">${[['all', 'Alle'], ['heat', 'Heizung'], ['power', 'Licht & Strom'], ['contact', 'Fenster & Sensoren'], ['issues', 'Probleme']]
+        <div class="chips scroll mb14">${[['all', 'Alle'], ['heat', 'Heizung'], ['power', 'Licht & Strom'], ['contact', 'Fenster & Sensoren'], ['issues', 'Probleme']]
           .map(([k, l]) => `<span class="chip ${filter === k ? 'active' : ''}" data-filter="${k}">${l}</span>`).join('')}</div>
         <div id="devBox">${devicesHTML(ov)}</div></section>`
     mountRooms(page)
@@ -1080,8 +1080,8 @@
 
   // Remove a device from ComfyOS after a confirmation (it stays at its source).
   async function removeDevice(d) {
-    if (!await HO.confirm(d.adopted ? `„${d.name}" aus ComfyOS entfernen? Das Gerät bleibt bei seiner Quelle und lässt sich unter System bei seinem Plugin wieder übernehmen.`
-      : `„${d.name}" aus ComfyOS entfernen? Seine Quelle (Home Base, Bridge …) bleibt unverändert; unter System lässt es sich wiederherstellen.`,
+    if (!await HO.confirm(d.adopted ? `„${d.name}“ aus ComfyOS entfernen? Das Gerät bleibt bei seiner Quelle und lässt sich unter System bei seinem Plugin wieder übernehmen.`
+      : `„${d.name}“ aus ComfyOS entfernen? Seine Quelle (Home Base, Bridge …) bleibt unverändert; unter System lässt es sich wiederherstellen.`,
     { title: 'Aus ComfyOS entfernen', ok: 'Entfernen', danger: true })) return
     try { await HO.api('devices/remove', { method: 'POST', body: { device_id: d.id, removed: true } }); HO.toast(`${d.name} entfernt`) } catch (e) { HO.toast(e.message, 'bad') }
     return refresh(true)
@@ -1102,7 +1102,7 @@
   function pendingSheet() {
     const p = HO.state.overview.room_pending || {}
     const li = (arr, f) => arr.map(x => `<li>${f(x)}</li>`).join('')
-    const sh = HO.sheet({ title: `Noch nicht übertragen (${hubName()})`, body: `<p class="small muted" style="margin-top:0">Der Grundriss ist der Master. Räume und Zuordnungen schreibt ComfyOS
+    const sh = HO.sheet({ title: `Noch nicht übertragen (${hubName()})`, body: `<p class="small muted mt0">Der Grundriss ist der Master. Räume und Zuordnungen schreibt ComfyOS
       dorthin, wo die Räume geführt werden (${HO.esc(hubName())}) – dessen App zeigt dann dieselbe Raumliste. Diese Punkte sind dort noch nicht angekommen:</p>
       ${p.moves && p.moves.length ? `<h4>Geräte verschieben</h4><ul class="plist">${li(p.moves, m => `<b>${HO.esc(m.device)}</b>: ${HO.esc(m.from)} → ${HO.esc(m.to)}`)}</ul>` : ''}
       ${p.creates && p.creates.length ? `<h4>Räume anlegen</h4><ul class="plist">${li(p.creates, c => `<b>${HO.esc(c.name)}</b>`)}</ul>` : ''}
@@ -1132,12 +1132,12 @@
       let input
       if (c.type === 'action') input = `<button class="btn sm" data-xact="${k}" ${can ? '' : 'disabled'}>Ausführen</button>`
       else if (!can) input = `<b>${v == null ? '–' : c.type === 'bool' ? (v ? 'Ja' : 'Nein') : HO.esc(String(v)) + unit}</b>`
-      else if (c.type === 'bool') input = `<button class="btn sm ${v ? 'primary' : ''}" data-xbool="${k}" data-on="${v ? 0 : 1}" aria-pressed="${!!v}">${v == null ? 'Unbekannt' : v ? 'Ja' : 'Nein'}</button>`
+      else if (c.type === 'bool') input = `<button class="btn sm ${v ? 'on' : ''}" data-xbool="${k}" data-on="${v ? 0 : 1}" aria-pressed="${!!v}">${v == null ? 'Unbekannt' : v ? 'Ja' : 'Nein'}</button>`
       else if (c.type === 'enum') input = `<select data-xsel="${k}" aria-label="${HO.esc(c.label)}">${v == null ? '<option value="" selected>–</option>' : ''}${(c.options || []).map(o => `<option value="${HO.esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${HO.esc(o)}</option>`).join('')}</select>`
-      else input = `<input type="number" data-xnum="${k}" aria-label="${HO.esc(c.label)}" value="${v == null ? '' : HO.esc(String(v))}"${c.minimum != null ? ` min="${HO.esc(String(c.minimum))}"` : ''}${c.maximum != null ? ` max="${HO.esc(String(c.maximum))}"` : ''} step="${c.step != null ? HO.esc(String(c.step)) : 'any'}" style="width:110px">${unit}`
-      return `<div class="row between wrap" style="margin-top:10px"><span>${HO.esc(c.label)}</span><span class="row g8">${input}</span></div>`
+      else input = `<input type="number" data-xnum="${k}" aria-label="${HO.esc(c.label)}" value="${v == null ? '' : HO.esc(String(v))}"${c.minimum != null ? ` min="${HO.esc(String(c.minimum))}"` : ''}${c.maximum != null ? ` max="${HO.esc(String(c.maximum))}"` : ''} step="${c.step != null ? HO.esc(String(c.step)) : 'any'}" class="w110">${unit}`
+      return `<div class="row between wrap mt10"><span>${HO.esc(c.label)}</span><span class="row g8">${input}</span></div>`
     }
-    return `<div class="card" style="background:var(--card-2);margin-bottom:14px"><div class="eyebrow">Weitere Funktionen</div>${extras.map(row).join('')}</div>`
+    return `<div class="card bg-card2 mb14"><div class="eyebrow">Weitere Funktionen</div>${extras.map(row).join('')}</div>`
   }
   // Wires the controls of the further functions in the open device dialog: every change is sent as a command.
   function bindExtras(s, d, extras) {
@@ -1154,7 +1154,7 @@
       if (!flip) return
       const key = flip.dataset.xbool, on = flip.dataset.on === '1'
       // a yes/no value can be a door lock: never switch it without a confirmation
-      if (!await HO.confirm(`„${label(key)}“ auf ${on ? 'Ja' : 'Nein'} stellen?`, { title: d.name })) return
+      if (!await HO.confirm(`„${label(key)}“ auf ${on ? 'Ja' : 'Nein'} stellen?`, { title: d.name, ok: 'Umstellen' })) return
       if (await send(key, on, `${label(key)}: ${on ? 'ja' : 'nein'}`)) { s.close(); deviceSheet(d) }
     })
     s.el.addEventListener('change', e => {
@@ -1175,59 +1175,59 @@
       d.source && d.source.renamable && d.source.name && d.source.name !== d.name ? ['Name bei der Quelle', d.source.name] : null,
       ...Object.entries(d.props || {}),
       !d.online && d.status_detail ? ['Hinweis', d.status_detail] : null].filter(Boolean)
-    let ctl = d.link_missing ? `<div class="notice warn" style="margin-bottom:14px">${HO.icon('warn', 'sm')}<div>${HO.esc(pluginName(d.plugin))} führt dieses Gerät noch, bei ${HO.esc(d.missing_at || 'seiner Quelle')} gibt es es nicht mehr – es lässt sich nicht schalten.
-      <div class="row wrap" style="margin-top:8px"><span data-plugin-actions></span><button class="btn sm danger" data-remove="1">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button></div></div></div>` : ''
+    let ctl = d.link_missing ? `<div class="notice warn mb14">${HO.icon('warn', 'sm')}<div>${HO.esc(pluginName(d.plugin))} führt dieses Gerät noch, bei ${HO.esc(d.missing_at || 'seiner Quelle')} gibt es es nicht mehr – es lässt sich nicht schalten.
+      <div class="row wrap mt8"><span data-plugin-actions></span><button class="btn sm danger" data-remove="1">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button></div></div></div>` : ''
     if (d.online && d.control_item && d.kind === 'thermostat') {
-      ctl = `<div class="card" style="background:var(--card-2);margin-bottom:14px"><div class="row between"><div><div class="small muted">Ist ${HO.temp(d.temperature, true)}</div><div class="eyebrow">Solltemperatur</div></div>
-        <div class="stepper"><button class="btn-icon" data-s="-0.5">${HO.icon('minus')}</button><span class="val" id="sv">${HO.temp(d.target, true)}</span><button class="btn-icon" data-s="0.5">${HO.icon('plus')}</button></div></div>
-        <div class="small muted" style="margin-top:8px">Batteriebetriebene Thermostate übernehmen den Wert beim nächsten Funkkontakt (bis ca. 15 Min.).</div></div>`
+      ctl = `<div class="card bg-card2 mb14"><div class="row between"><div><div class="small muted">Ist ${HO.temp(d.temperature, true)}</div><div class="eyebrow">Solltemperatur</div></div>
+        <div class="stepper"><button class="btn-icon" data-s="-0.5" aria-label="Kälter">${HO.icon('minus')}</button><span class="val" id="sv">${HO.temp(d.target, true)}</span><button class="btn-icon" data-s="0.5" aria-label="Wärmer">${HO.icon('plus')}</button></div></div>
+        <div class="small muted mt8">Batteriebetriebene Thermostate übernehmen den Wert beim nächsten Funkkontakt (bis ca. 15 Min.).</div></div>`
     } else if (d.online && d.control_item && d.kind === 'cover') {
-      ctl = `<div class="card" style="background:var(--card-2);margin-bottom:14px">
+      ctl = `<div class="card bg-card2 mb14">
         <div class="row between"><div><div class="eyebrow">Rollladen</div><div class="small muted" id="cvState">${HO.esc(HO.devState(d))}</div></div>
           <div class="row"><button class="btn sm" data-cv="up">${HO.icon('chevron', 'sm')} Auf</button>
             <button class="btn sm" data-cv="stop">${HO.icon('pause', 'sm')} Stop</button>
             <button class="btn sm" data-cv="down">${HO.icon('chevron', 'sm')} Zu</button></div></div>
         ${d.position != null ? `<input type="range" min="0" max="100" step="5" value="${d.position}" id="cvPos" aria-label="Position"
-          style="width:100%;margin-top:12px"><div class="tiny muted">0 % = offen, 100 % = geschlossen</div>` : ''}</div>`
+          class="w100 mt12"><div class="tiny muted">0 % = offen, 100 % = geschlossen</div>` : ''}</div>`
     } else if (HO.lights.controllable(d)) {
-      ctl = `<div style="margin-bottom:14px">${HO.lights.controlHTML(d)}</div>`
+      ctl = `<div class="mb14">${HO.lights.controlHTML(d)}</div>`
     } else if (d.online && d.control_item && HO.caps.has(d, 'playing', true)) {
-      ctl = `<div id="devMedia" style="margin-bottom:14px">${HO.media.cardHTML(d)}</div>`
+      ctl = `<div id="devMedia" class="mb14">${HO.media.cardHTML(d)}</div>`
     } else if (d.online && d.control_item && (HO.caps.has(d, 'on') || !extras.length)) {
-      ctl = `<button class="btn ${d.on ? '' : 'primary'}" style="width:100%;margin-bottom:14px" data-t="${d.on ? 0 : 1}">${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>`
+      ctl = `<button class="btn ${d.on ? '' : 'primary'} w100 mb14" data-t="${d.on ? 0 : 1}">${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>`
     }
     if (extras.length) ctl += extrasHTML(d, extras)
     // Device lock: locked = no controls, only the hint; the checkbox is shown for every switchable device
     if (d.locked && !d.link_missing) {
-      ctl = `<div class="notice" style="margin-bottom:14px">${HO.icon('lock', 'sm')}<div>Gesperrt – weder du noch Flows, Szenen oder „Alle Lichter“ schalten dieses Gerät, bis du es entsperrst.</div></div>`
+      ctl = `<div class="notice mb14">${HO.icon('lock', 'sm')}<div>Gesperrt – weder du noch Flows, Szenen oder „Alle Lichter“ schalten dieses Gerät, bis du es entsperrst.</div></div>`
     }
     if (d.control_item || d.locked) {
-      ctl += `<label class="check" style="margin-bottom:4px"><input type="checkbox" id="devLock" ${d.locked ? 'checked' : ''}><span>${HO.icon('lock', 'sm')} Gerät sperren</span></label>
-        <p class="tiny muted" style="margin:0 0 14px">Die Sperre wirkt nur in ComfyOS. Ein Wandschalter, die Hue-App oder die Magenta-App können das Gerät weiter schalten.</p>`
+      ctl += `<label class="check mb4"><input type="checkbox" id="devLock" ${d.locked ? 'checked' : ''}><span>${HO.icon('lock', 'sm')} Gerät sperren</span></label>
+        <p class="tiny muted m0 mb14">Die Sperre wirkt nur in ComfyOS. Ein Wandschalter, die Hue-App oder die Magenta-App können das Gerät weiter schalten.</p>`
     }
     const vals = (d.values || []).map(v => `<dt>${HO.esc(v.label)}</dt><dd>${HO.esc(v.state)}</dd>`).join('')
-    ctl += `<label class="field" style="margin-bottom:14px"><span>Name</span>
+    ctl += `<label class="field mb14"><span>Name</span>
       <input type="text" id="devName" value="${HO.esc(d.custom_name || d.name)}" maxlength="80" autocomplete="off">
       ${d.custom_name ? '<span class="hint">Individueller Name – <a href="#" id="devNameReset">zurücksetzen</a></span>' : ''}</label>`
     // the room is only named here (since 0.30.3, wish of the operator): a device is assigned in the floor plan alone
-    ctl += `<div class="field" style="margin-bottom:14px"><span>Raum</span>
+    ctl += `<div class="field mb14"><span>Raum</span>
       <div id="devRoom">${d.room_id ? HO.esc(d.room || '') : '<span class="muted">Nicht zugeordnet</span>'}</div>
       <span class="hint">Zuordnen im Grundriss: das Gerät dort in seinen Raum setzen.</span>
-      ${d.room_pending ? `<span class="hint" style="color:var(--warn)">${HO.esc(hubName())}: noch in „${HO.esc(d.hb_room || 'kein Raum')}" – wird beim nächsten Übertragen nachgezogen.</span>` : ''}
+      ${d.room_pending ? `<span class="hint c-warn">${HO.esc(hubName())}: noch in „${HO.esc(d.hb_room || 'kein Raum')}“ – wird beim nächsten Übertragen nachgezogen.</span>` : ''}
       ${d.local_room && HO.roomHub() ? `<span class="hint">Nur in ComfyOS gespeichert – ${HO.esc(hubName())} kennt dieses Gerät nicht.</span>` : ''}</div>`
     const issues = HO.devIssues(d)
     // loads of the floor plan that hang on this device (since 0.30): say so – switching the device drives them
     const loads = HO.floorplan.loadsOf(HO.state.overview.floorplan).filter(l => l.device_id === d.id)
     const manyFloors = HO.floorplan.floorsOf(HO.state.overview.floorplan).length > 1
     const loadName = l => `${l.name || l.kind_label}${manyFloors ? ' (' + l.floor_label + ')' : ''}`
-    const loadNote = loads.length ? `<div class="notice" style="margin-bottom:14px">${HO.icon('link', 'sm')}<div>
+    const loadNote = loads.length ? `<div class="notice mb14">${HO.icon('link', 'sm')}<div>
       ${loads.length === 1 ? `Der Verbraucher <b>${HO.esc(loadName(loads[0]))}</b> hängt an diesem Gerät – er leuchtet bzw. läuft im Grundriss, solange das Gerät an ist.`
     : 'Verbraucher an diesem Gerät: ' + loads.map(l => `<b>${HO.esc(loadName(l))}</b>`).join(', ') + ' – sie leuchten bzw. laufen im Grundriss, solange das Gerät an ist.'}</div></div>` : ''
-    const s = HO.sheet({ title: d.name, body: `<div class="row" style="margin-bottom:14px"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div><div><b>${HO.esc(HO.devState(d))}</b></div></div>
+    const s = HO.sheet({ title: d.name, body: `<div class="row mb14"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div><div><b>${HO.esc(HO.devState(d))}</b></div></div>
       ${issues.length ? `<div class="dev-issues">${issues.map(i => `<div class="t-flag ${i.k} wide">${HO.icon(i.k === 'battery' ? 'battery' : i.k === 'offline' ? 'offline' : 'warn', 'sm')}<span>${HO.esc(i.t)}</span>${i.k === 'error' ? `<button class="btn-ack" data-ack-error="${HO.esc(i.t)}" title="Ausblenden">${HO.icon('close', 'sm')}</button>` : ''}</div>`).join('')}</div>` : ''}${loadNote}${ctl}
       <dl class="kv">${kv.map(([k, v]) => `<dt>${HO.esc(k)}</dt><dd>${HO.esc(v)}</dd>`).join('')}</dl>
-      ${vals ? `<details style="margin-top:14px"><summary class="small muted" style="cursor:pointer">Alle Werte</summary><dl class="kv" style="margin-top:10px">${vals}</dl></details>` : ''}
-      ${d.link_missing ? '' : `<div class="form-actions" style="border-top:1px solid var(--line);padding-top:14px"><span data-plugin-actions></span><button class="btn sm ghost danger" data-remove="1">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button></div>`}` })
+      ${vals ? `<details class="mt14"><summary class="small muted ptr">Alle Werte</summary><dl class="kv mt10">${vals}</dl></details>` : ''}
+      ${d.link_missing ? '' : `<div class="form-actions sep-top"><span data-plugin-actions></span><button class="btn sm ghost danger" data-remove="1">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button></div>`}` })
     // actions the plugin of the device offers (e.g. Home Base: Wiederverbinden, Von der Home Base löschen)
     let pluginActs = []
     HO.plugins.deviceActions(d).then(acts => {
@@ -1335,7 +1335,7 @@
       <p class="tiny muted">„Abbrechen“ entfernt den gerade gezeichneten Raum wieder (der letzte Schritt wird rückgängig gemacht).</p>`,
       actions: [{ label: 'Abbrechen', kind: 'ghost', onClick: () => {
         if (fp) fp.undo()
-        HO.toast('Raum wieder entfernt.')
+        HO.toast('Raum wieder entfernt')
       } }, { label: 'Übernehmen', kind: 'primary', onClick: async () => {
         const name = sh.el.querySelector('#newPlanRoomName').value.trim()
         if (!name) { HO.toast('Bitte einen Raumnamen eingeben.', 'warn'); return true }
@@ -1363,7 +1363,7 @@
         title="${hub ? 'Löschen' : 'Ohne Hub ist ein Raum seine Wände – im Grundriss-Editor löschen'}">${HO.icon('trash','sm')}</button></div>`).join('')
     const sh = HO.sheet({ title: 'Raumverwaltung', body: `<div class="row between"><span class="small muted">${hub ? 'Alle Räume – geführt von ' + HO.esc(hub) : 'Alle Räume'}</span>${hub ? `<button class="btn sm primary" id="roomAdd">${HO.icon('plus','sm')} Raum</button>` : ''}</div>
       ${hub ? '' : '<p class="tiny muted">Räume legst du im Grundriss an: Wände zeichnen, Raum antippen und benennen.</p>'}
-      <div class="list" id="roomManagerRows" style="margin-top:10px">${renderRows() || '<p class="muted">Noch keine Räume vorhanden.</p>'}</div>
+      <div class="list mt10" id="roomManagerRows">${renderRows() || '<p class="muted">Noch keine Räume vorhanden.</p>'}</div>
       <p class="tiny muted">Räume mit Geräten können erst nach dem Umziehen aller Geräte gelöscht werden.</p>` })
     sh.el.addEventListener('click', async e => {
       const add = e.target.closest('#roomAdd'), ren = e.target.closest('[data-rename]'), del = e.target.closest('[data-delete]')
@@ -1428,14 +1428,14 @@
       const on = lamps.filter(d => d.on && d.online), sw = lamps.filter(switchable)
       const glow = HO.lightGlow(lamps, 0.75)
       const dim = lamps.some(d => d.light && d.online)
-      return `${info || sw.length ? `<div class="row between wrap g8" style="margin-bottom:12px">
-          ${info ? `<div class="stats" style="margin:0"><div class="stat"><span>Ist</span><b>${HO.temp(info.temperature)}</b></div><div class="stat"><span>Soll</span><b>${HO.temp(info.target)}</b></div></div>` : `<span class="small muted">${lamps.length ? (on.length ? `${on.length} von ${lamps.length} an` : 'Licht aus') : ''}</span>`}
+      return `${info || sw.length ? `<div class="row between wrap g8 mb12">
+          ${info ? `<div class="stats m0"><div class="stat"><span>Ist</span><b>${HO.temp(info.temperature)}</b></div><div class="stat"><span>Soll</span><b>${HO.temp(info.target)}</b></div></div>` : `<span class="small muted">${lamps.length ? (on.length ? `${on.length} von ${lamps.length} an` : 'Licht aus') : ''}</span>`}
           ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''} ${sw.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${!!on.length}" data-room-lights data-on="${on.length ? 0 : 1}"
             title="${on.length ? 'Alle Lampen im Raum ausschalten' : 'Alle Lampen im Raum einschalten'}" aria-label="Licht ${HO.esc(name)}"></button>` : ''}</div>` : ''}
-        ${dim ? `<input type="range" class="lt-bri" min="1" max="100" value="${HO.lights.avgBrightness(lamps)}" data-room-bri aria-label="Helligkeit ${HO.esc(name)}" style="margin-bottom:12px">` : ''}
+        ${dim ? `<input type="range" class="lt-bri mb12" min="1" max="100" value="${HO.lights.avgBrightness(lamps)}" data-room-bri aria-label="Helligkeit ${HO.esc(name)}">` : ''}
         ${lamps.length ? `<div class="sheet-scenes">${HO.lights.sceneRowHTML({ room: key })}</div>` : ''}
-        ${lamps.length ? `<div class="lt-lamps" style="position:relative">${glow ? `<div class="rc-glow" style="background:${glow}"></div>` : ''}${lamps.map(HO.lights.lampRowHTML).join('')}</div>` : ''}
-        ${others.length ? `<div class="${view === 'list' ? 'rc-list' : 'tiles sm'}" style="margin-top:12px">${others.map(tileHTML).join('')}</div>` : ''}
+        ${lamps.length ? `<div class="lt-lamps tap-rel">${glow ? `<div class="rc-glow" style="background:${glow}"></div>` : ''}${lamps.map(HO.lights.lampRowHTML).join('')}</div>` : ''}
+        ${others.length ? `<div class="${view === 'list' ? 'rc-list' : 'tiles sm'} mt12">${others.map(tileHTML).join('')}</div>` : ''}
         ${devs.length ? '' : '<p class="muted">Noch keine Geräte – im Grundriss ein Gerät in diesen Raum ziehen oder beim Gerät den Raum wählen.</p>'}`
     }
     const s = HO.sheet({ title: name, body: body() })
@@ -1511,7 +1511,7 @@
       const devs = pick(HO.state.overview), lamps = devs.filter(d => d.kind === 'light'), others = devs.filter(d => d.kind !== 'light')
       return `${o.head ? o.head(devs) : ''}
         ${lamps.length ? `<div class="lt-lamps">${lamps.map(HO.lights.lampRowHTML).join('')}</div>` : ''}
-        ${others.length ? `<div class="${view === 'list' ? 'rc-list' : 'tiles sm'}" ${lamps.length ? 'style="margin-top:12px"' : ''}>${others.map(tileHTML).join('')}</div>` : ''}
+        ${others.length ? `<div class="${view === 'list' ? 'rc-list' : 'tiles sm'}${lamps.length ? ' mt12' : ''}">${others.map(tileHTML).join('')}</div>` : ''}
         ${devs.length ? '' : `<p class="muted">${o.empty}</p>`}`
     }
     const s = HO.sheet({ title, body: body() })
@@ -1528,13 +1528,13 @@
     const body = () => {
       const ds = devs(), sw = ds.filter(groupSwitchable)
       return `${ds.some(d => d.kind === 'light') ? `<div class="sheet-scenes">${HO.lights.sceneRowHTML({ group: g.id })}</div>` : ''}
-        ${sw.length > 1 ? `<div class="row" style="margin-bottom:12px"><button class="btn sm" data-gall="1">${HO.icon('light', 'sm')} Alle an</button>
+        ${sw.length > 1 ? `<div class="row mb12"><button class="btn sm" data-gall="1">${HO.icon('light', 'sm')} Alle an</button>
           <button class="btn sm" data-gall="0">${HO.icon('power', 'sm')} Alle aus</button></div>` : ''}
         <div class="list">${ds.map(d => `<div class="dev-row ${d.online ? '' : 'off'}" data-gdev="${HO.esc(d.id)}"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div>
           <div class="r-main"><div class="r-name">${HO.esc(d.name)}</div><div class="r-state">${HO.esc(HO.devState(d))}</div></div>
-          <div class="row">${groupSwitchable(d) ? `<button class="btn-icon sm ${d.on ? 'primary' : ''}" data-gon="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" title="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>` : ''}
+          <div class="row">${groupSwitchable(d) ? `<button class="btn-icon sm ${d.on ? 'on' : ''}" data-gon="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" title="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>` : ''}
             <button class="btn sm ghost" data-gout="${HO.esc(d.id)}" title="Aus der Gruppe nehmen und einzeln platzieren">Herauslösen</button></div></div>`).join('')}</div>
-        <p class="small muted" style="margin:12px 0 0">Gruppen legst du im Grundriss unter „Bearbeiten“ an: ein Gerät auf ein anderes ziehen.</p>`
+        <p class="small muted m0 mt12">Gruppen legst du im Grundriss unter „Bearbeiten“ an: ein Gerät auf ein anderes ziehen.</p>`
     }
     const s = HO.sheet({ title: g.name || 'Gruppe', body: body() })
     const redraw = () => { s.body().innerHTML = body() }
@@ -1782,7 +1782,7 @@
         ${row('names', 'Gerätenamen', 'Namen an den Geräten im Plan.', !!(fp && fp.plan.show_names))}
         ${HO.weatherFx ? row('fx', 'Wetter', 'Regen, Schnee, Wind, Sonne und das Licht durch die Fenster.', fxOn(ov), HO.proTag('floorplan_weather')) : ''}
         ${HO.weatherFx ? row('effects', 'Effekte', 'Licht der Lampen in ihrer Farbe, Schallwellen der Lautsprecher.', HO.floorplan.effectsOn()) : ''}</div>
-      <div class="row wrap g8" style="margin-top:14px"><button type="button" class="btn sm" data-layer-go="edit">${HO.icon('edit', 'sm')} Grundriss bearbeiten</button>
+      <div class="row wrap g8 mt14"><button type="button" class="btn sm" data-layer-go="edit">${HO.icon('edit', 'sm')} Grundriss bearbeiten</button>
         <button type="button" class="btn sm" data-layer-go="rooms">${HO.icon('layers', 'sm')} Räume</button></div>` })
     s.el.addEventListener('click', e => {
       const go = e.target.closest('[data-layer-go]'), t = e.target.closest('[data-layer]')
@@ -1805,7 +1805,7 @@
     if (id === 'climate') return climateSheet()
     if (id === 'lights') {
       return listSheet('Licht', ov => ov.devices.filter(d => d.kind === 'light').sort(named), { empty: 'Keine Lampen.',
-        head: () => `<div class="lights-bar" style="margin-bottom:14px"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle an</button>
+        head: () => `<div class="lights-bar mb14"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle an</button>
           <button type="button" class="btn" data-lights="0">${HO.icon('power', 'sm')} Alle aus</button></div>` })
     }
     if (id === 'open') {
@@ -1814,12 +1814,12 @@
     }
     if (id === 'media') return listSheet('Wiedergabe', ov => HO.caps.devices(ov.devices, 'playing').sort(named), { empty: 'Keine Lautsprecher.' })
     return listSheet('Geräte', ov => ov.devices.filter(d => HO.devIssues(d).length).sort(named), { empty: 'Alle Geräte arbeiten – nichts zu tun.',
-      head: () => { const list = issuesOf(HO.state.overview); return list.length ? `<p class="small muted" style="margin-top:0">${list.map(HO.esc).join(' · ')}</p>` : '' } })
+      head: () => { const list = issuesOf(HO.state.overview); return list.length ? `<p class="small muted mt0">${list.map(HO.esc).join(' · ')}</p>` : '' } })
   }
   // Dialog "Licht & Szenen" for the whole house: the house scenes and all lights on or off.
   function houseSheet() {
-    const body = () => `${houseScenesHTML(HO.state.overview) || '<p class="muted" style="margin-top:0">Noch keine Szene für mehrere Räume – auf der Seite „Szenen“ anlegen.</p>'}
-      <div class="lights-bar" style="margin-top:14px"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle Lichter an</button>
+    const body = () => `${houseScenesHTML(HO.state.overview) || '<p class="muted mt0">Noch keine Szene für mehrere Räume – auf der Seite „Szenen“ anlegen.</p>'}
+      <div class="lights-bar mt14"><button type="button" class="btn" data-lights="1">${HO.icon('light', 'sm')} Alle Lichter an</button>
         <button type="button" class="btn" data-lights="0">${HO.icon('power', 'sm')} Alle Lichter aus</button></div>`
     const s = HO.sheet({ title: 'Licht & Szenen', body: body() })
     const redraw = watchSheet(s, body)
@@ -1959,14 +1959,14 @@
         if (t.dataset.act === 'warn') return warnSheet()
         if (t.dataset.act === 'wx') return weatherSheet()
         if (t.dataset.act === 'warnHide') return hideWarnings()
-        if (t.dataset.act === 'fpFx') return toggleFx(t, 'primary')
-        if (t.dataset.act === 'fpEffects') return toggleEffects(t, 'primary')
-        if (t.dataset.act === 'fpHeat') { heat = !heat; fp.setHeat(heat); t.classList.toggle('primary', heat); t.setAttribute('aria-pressed', heat); return }
+        if (t.dataset.act === 'fpFx') return toggleFx(t, 'on')
+        if (t.dataset.act === 'fpEffects') return toggleEffects(t, 'on')
+        if (t.dataset.act === 'fpHeat') { heat = !heat; fp.setHeat(heat); t.classList.toggle('on', heat); t.setAttribute('aria-pressed', heat); return }
         if (t.dataset.act === 'fpZoomIn') { if (fp) fp.zoomBy(1.2); return }
         if (t.dataset.act === 'fpZoomOut') { if (fp) fp.zoomBy(1 / 1.2); return }
         if (t.dataset.act === 'fpFit') { if (fp) fp.fit(); return }
         if (t.dataset.act === 'fpFloorUp' || t.dataset.act === 'fpFloorDown') { if (fp) fp.stepFloor(t.dataset.act === 'fpFloorUp' ? 1 : -1); return }
-        if (t.dataset.act === 'fpNames') { if (fp) fp.toggleNames(); t.classList.toggle('primary', !!(fp && fp.plan.show_names)); return }
+        if (t.dataset.act === 'fpNames') { if (fp) fp.toggleNames(); t.classList.toggle('on', !!(fp && fp.plan.show_names)); return }
         if (t.dataset.act === 'roomManage') return roomManagerSheet()
         if (t.dataset.act === 'fpFull') {
           // own view #plan (the back button of browser/phone leads back here)
@@ -2016,7 +2016,7 @@
     if (!w) return warn
     return `<button class="pv-chip" data-act="pvWx" aria-expanded="${wxOpen}" title="Außentemperatur">${HO.icon('wx-' + w.icon, 'sm')}<b>${wxTemp(w.temperature)}</b><span class="muted">${HO.esc(w.label)} · ${HO.esc(w.place)}</span></button>${warn}
       ${wxOpen ? `<div class="pv-wx-more">${wxFactsHTML(w)}${wxProHTML(w)}
-        <div class="tiny muted" style="margin-top:6px">Open-Meteo · übertragen wird nur der Ort</div></div>` : ''}`
+        <div class="tiny muted mt6">Open-Meteo · übertragen wird nur der Ort</div></div>` : ''}`
   }
 
   // Short info on the tapped room in full screen: name, temperatures, light switch and its devices.
@@ -2026,13 +2026,13 @@
     const name = info ? info.name : r.name
     const devs = ov.devices.filter(d => d.room_id === r.key).sort((a, b) => HO.byName(a.name, b.name))
     const temps = info && (info.temperature != null || info.target != null)
-    return `${glowHTML(devs, 'pv-glow')}<div class="row between" style="align-items:flex-start;position:relative"><div style="min-width:0"><h3>${HO.esc(name)}</h3>${sceneTag(r.key)}
+    return `${glowHTML(devs, 'pv-glow')}<div class="row between ai-start tap-rel"><div class="minw0"><h3>${HO.esc(name)}</h3>${sceneTag(r.key)}
         ${temps ? `<div class="pv-temps"><span>Ist <b>${HO.temp(info.temperature)}</b></span>${info.target != null ? `<span>Soll <b>${HO.temp(info.target)}</b></span>` : ''}</div>` : ''}</div>
       <div class="row">${roomSwitchHTML(name, ov.devices)}<button class="btn-icon sm" data-act="pvPeekClose" aria-label="Schließen">${HO.icon('x', 'sm')}</button></div></div>
       ${devs.some(d => d.kind === 'light') ? HO.lights.sceneRowHTML({ room: r.key }) : ''}
       ${devs.length ? `<div class="chips">${devs.map(d => `<span class="chip" data-dev="${HO.esc(d.id)}">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)} <span class="muted">${HO.esc(HO.devState(d))}</span></span>`).join('')}</div>`
-        : '<p class="small muted" style="margin:8px 0 0">Keine Geräte in diesem Raum.</p>'}
-      <div class="row" style="margin-top:12px"><button class="btn sm" data-act="pvRoom">${HO.icon('info', 'sm')} Details</button></div>`
+        : '<p class="small muted m0 mt8">Keine Geräte in diesem Raum.</p>'}
+      <div class="row mt12"><button class="btn sm" data-act="pvRoom">${HO.icon('info', 'sm')} Details</button></div>`
   }
   // Show or hide the short info in full screen.
   function renderPeek() {
@@ -2107,7 +2107,7 @@
     async render(page) {
       editing = false; mode = 'plan'; peek = null; wxOpen = false; alive = true; fxFromHash()
       const my = ++gen
-      page.innerHTML = '<div class="pv"><div class="spinner" style="margin-top:40vh"></div></div>'
+      page.innerHTML = '<div class="pv"><div class="spinner mt40vh"></div></div>'
       if (!HO.state.overview) await refresh()
       if (my !== gen) return
       if (!HO.state.overview) throw new Error('Grundriss konnte nicht geladen werden.')

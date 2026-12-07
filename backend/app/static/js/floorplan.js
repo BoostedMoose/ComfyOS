@@ -500,13 +500,13 @@
     ['deck', 'deck', 'Balkon'], ['stair', 'stairs', 'Treppe'], ['load', 'light', 'Verbraucher']]
   const HINTS = {
     select: 'Antippen zum Bearbeiten. Bei einer ausgewählten Wand: Punkte ziehen (verbundene Wände ziehen mit), Mitte ziehen = Bogen, Mitte doppelt antippen = neuer Punkt, Punkt doppelt antippen = löschen.',
-    wall: 'Punkte nacheinander antippen. Ist eine Fläche rundum von Wänden umschlossen, wird sie automatisch ein Raum. Ersten Punkt erneut antippen schließt den Zug; „Fertig" oder Doppeltippen beendet ihn. Shift = 45°-Schritte.',
+    wall: 'Punkte nacheinander antippen. Ist eine Fläche rundum von Wänden umschlossen, wird sie automatisch ein Raum. Ersten Punkt erneut antippen schließt den Zug; „Fertig“ oder Doppeltippen beendet ihn. Shift = 45°-Schritte.',
     door: 'Entlang einer Wand ziehen – rastet ein. Aufschlag-Seite danach umschaltbar.',
     window: 'Entlang einer Wand ziehen – rastet ein. Mit einem Fensterkontakt verknüpfbar.',
     passage: 'Entlang einer Wand ziehen – öffnet die Wand ohne Tür (z. B. offener Durchgang). Die Heatmap fließt hindurch.',
     radiator: 'Entlang einer Wand ziehen – der Heizkörper sitzt auf der Raumseite. Mit einem Thermostat verknüpfbar.',
     stair: 'Von der untersten zur obersten Stufe ziehen. Im Stockwerk darüber erscheint an derselben Stelle der Abgang. In der Ansicht wechselt Antippen der Treppe das Stockwerk.',
-    deck: 'Balkon oder Terrasse: Ecken nacheinander antippen, den ersten Punkt erneut antippen schließt die Fläche („Fertig" ebenso). Rastet an Wänden ein. Die Fläche liegt außen – Regen, Schnee und Sonne ziehen darüber hinweg.',
+    deck: 'Balkon oder Terrasse: Ecken nacheinander antippen, den ersten Punkt erneut antippen schließt die Fläche („Fertig“ ebenso). Rastet an Wänden ein. Die Fläche liegt außen – Regen, Schnee und Sonne ziehen darüber hinweg.',
     load: 'Antippen stellt einen Verbraucher auf: ein Gerät ohne eigene Steuerung wie die Stehlampe am Zwischenstecker, die Lichterkette oder das Radio. Hängt er an einem Gerät, das ComfyOS schaltet, leuchtet oder spielt er im Plan, solange es an ist. Er dient nur dem Bild – in Listen, Szenen und Flows erscheint er nicht.'
   }
   const OPEN_LABEL = { door: 'Tür', window: 'Fenster', passage: 'Durchbruch', radiator: 'Heizkörper' }
@@ -2317,11 +2317,11 @@
         if (!HO.weatherFx) return ''
         const can = HO.can('floorplan_weather'), off = st.plan.weather === false || !can, lv = st.plan.fx_level === 'subtle' ? 'subtle' : 'normal'
         const lic = HO.license || {}, preview = lic.licensed_plan === 'owner' || !!lic.dev
-        return `<label class="check" style="margin-top:10px"><input type="checkbox" data-f="fx" ${st.plan.fx !== false && can ? 'checked' : ''} ${off ? 'disabled' : ''}>
+        return `<label class="check mt10"><input type="checkbox" data-f="fx" ${st.plan.fx !== false && can ? 'checked' : ''} ${off ? 'disabled' : ''}>
             <span>Wettereffekte rund um den Grundriss ${HO.proTag('floorplan_weather')} <span class="muted small">(Regen, Schnee, Wind, Gewitter und Sonnenlicht rund ums Haus, Licht von Sonne und Mond durch die Fenster)</span></span></label>
-          <label class="field" style="margin-top:8px"><span>Stärke der Wettereffekte</span>
+          <label class="field mt8"><span>Stärke der Wettereffekte</span>
             <select data-f="fx_level" ${off || st.plan.fx === false ? 'disabled' : ''}><option value="subtle" ${lv === 'subtle' ? 'selected' : ''}>Dezent</option><option value="normal" ${lv === 'normal' ? 'selected' : ''}>Normal</option></select></label>
-          ${preview ? `<label class="field" style="margin-top:8px"><span>Wetter-Vorschau <span class="muted small">(nur Owner/Entwicklung, gilt bis zum Neuladen; auch per <code>#home?fx=thunder&amp;time=night</code>)</span></span>
+          ${preview ? `<label class="field mt8"><span>Wetter-Vorschau <span class="muted small">(nur Owner/Entwicklung, gilt bis zum Neuladen; auch per <code>#home?fx=thunder&amp;time=night</code>)</span></span>
             <div class="row"><select class="grow" data-f="fx_preview"><option value="">Echtes Wetter</option>${HO.weatherFx.KINDS.map(k =>
               `<option value="${k}" ${HO.state.fxPreview === k ? 'selected' : ''}>${HO.esc(HO.weatherFx.LABELS[k])}</option>`).join('')}</select>
             <select data-f="fx_time" aria-label="Tageszeit der Vorschau">${[['', 'Jetzt'], ['day', 'Tag'], ['dusk', 'Dämmerung'], ['night', 'Nacht']].map(([v, l]) =>
@@ -2339,7 +2339,7 @@
         const named = icons.find(([key]) => key === current)
         const chosen = !current ? firstLabel : HO.planSymbols[current] ? HO.planSymbols[current].label : named ? named[1] : firstLabel
         const bubbles = icons.map(([key, label]) => button(key, label, HO.icon(key))).join('')
-        return `<div class="field" style="margin-top:12px"><span>Symbol · ${HO.esc(chosen)}</span><div class="fp-sympick">
+        return `<div class="field mt12"><span>Symbol · ${HO.esc(chosen)}</span><div class="fp-sympick">
           ${button('', firstLabel, firstIcon)}${Array.isArray(kinds) ? bubbles : ''}${Object.entries(HO.planSymbols).map(([key, symbol]) => button(key, symbol.label, HO.planSymbolIcon(key))).join('')}
           ${Array.isArray(kinds) ? '' : bubbles}</div></div>`
       }
@@ -2347,19 +2347,19 @@
       // Size keeps the proportion, width and height go on their own (since 0.28), the turn goes to the next 45° (0.29).
       function symbolControlsHTML(box) {
         const width = box.size * box.stretch
-        const step = (act, label, value, lo, hi) => `<div class="row wrap g8" style="margin-top:8px"><span class="small muted fp-symlabel">${label}</span>
+        const step = (act, label, value, lo, hi) => `<div class="row wrap g8 mt8"><span class="small muted fp-symlabel">${label}</span>
           <button class="btn sm" data-act="${act}" data-v="-1" title="${label}: kleiner" aria-label="${label}: kleiner" ${value <= lo + 1e-6 ? 'disabled' : ''}>${HO.icon('minus', 'sm')}</button>
           <b class="fp-symsize">${Math.round(value * 100)} %</b>
           <button class="btn sm" data-act="${act}" data-v="1" title="${label}: größer" aria-label="${label}: größer" ${value >= hi - 1e-6 ? 'disabled' : ''}>${HO.icon('plus', 'sm')}</button></div>`
-        return `<div style="margin-top:2px">${step('symsize', 'Größe', box.size, SYMBOL_MIN, SYMBOL_MAX)}
+        return `<div class="mt2">${step('symsize', 'Größe', box.size, SYMBOL_MIN, SYMBOL_MAX)}
           ${step('symwidth', 'Breite', width, box.size * STRETCH_MIN, box.size * STRETCH_MAX)}
           ${step('symheight', 'Höhe', box.size, Math.max(SYMBOL_MIN, width / STRETCH_MAX), Math.min(SYMBOL_MAX, width / STRETCH_MIN))}</div>
-          <div class="row wrap g8" style="margin-top:8px"><span class="small muted fp-symlabel">Drehung</span>
+          <div class="row wrap g8 mt8"><span class="small muted fp-symlabel">Drehung</span>
             <button class="btn sm" data-act="symturn" data-v="-1" title="Nach links drehen (45°-Schritte)" aria-label="Nach links drehen">${HO.icon('minus', 'sm')}</button>
             <b class="fp-symsize">${box.rot}°</b>
             <button class="btn sm" data-act="symturn" data-v="1" title="Nach rechts drehen (45°-Schritte)" aria-label="Nach rechts drehen">${HO.icon('plus', 'sm')}</button></div>
-          ${box.stretch !== 1 ? `<div class="row wrap g8" style="margin-top:10px"><button class="btn sm" data-act="symratio" title="Breite und Höhe wieder im Verhältnis der Zeichnung">Seitenverhältnis zurücksetzen</button></div>` : ''}
-          <p class="small muted" style="margin:8px 0 0">Auch direkt im Plan: Ecke des Rahmens = Größe, Mitte rechts = Breite, Mitte unten = Höhe, der Knopf über dem Rahmen dreht frei (rastet bei 45° ein, mit Umschalttaste in 15°-Schritten). Die Linien bleiben gleich stark, runde Enden bleiben rund.</p>`
+          ${box.stretch !== 1 ? `<div class="row wrap g8 mt10"><button class="btn sm" data-act="symratio" title="Breite und Höhe wieder im Verhältnis der Zeichnung">Seitenverhältnis zurücksetzen</button></div>` : ''}
+          <p class="small muted m0 mt8">Auch direkt im Plan: Ecke des Rahmens = Größe, Mitte rechts = Breite, Mitte unten = Höhe, der Knopf über dem Rahmen dreht frei (rastet bei 45° ein, mit Umschalttaste in 15°-Schritten). Die Linien bleiben gleich stark, runde Enden bleiben rund.</p>`
       }
       // Brightness of a light of a load in per cent (100 is not stored).
       const loadBrightness = l => clamp(Math.round(+l.brightness || 100), 10, 100)
@@ -2371,7 +2371,7 @@
         const gone = l.device_id && !list.some(d => d.id === l.device_id)
         return `<div class="fp-panel"><div class="row between"><h4>Verbraucher</h4>
             <button class="btn sm ghost danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div>
-          <label class="field" style="margin-top:10px"><span>Name</span><input type="text" data-f="lname" maxlength="40" placeholder="${HO.esc(kind.label)}" value="${HO.esc(l.name || '')}" autocomplete="off"></label>
+          <label class="field mt10"><span>Name</span><input type="text" data-f="lname" maxlength="40" placeholder="${HO.esc(kind.label)}" value="${HO.esc(l.name || '')}" autocomplete="off"></label>
           <label class="field"><span>Art</span><select data-f="lkind">${Object.keys(LOAD_KINDS).map(k =>
             `<option value="${k}" ${k === l.kind ? 'selected' : ''}>${HO.esc(LOAD_KINDS[k].label)}</option>`).join('')}</select></label>
           <label class="field"><span>Hängt an</span><select data-f="ldev"><option value="">Keinem Gerät</option>${list.map(d =>
@@ -2385,9 +2385,9 @@
           ${kind.light ? `<label class="field"><span>Helligkeit: <b data-lbri-val>${loadBrightness(l)} %</b></span>
             <input type="range" data-f="lbri" min="10" max="100" step="5" value="${loadBrightness(l)}" aria-label="Helligkeit"></label>` : ''}
           ${symbolPicker(HO.planSymbols[l.furniture] ? l.furniture : l.icon && HO.iconPaths[l.icon] ? l.icon : '', 'Standard', HO.icon(kind.icon), LOAD_ICONS)}
-          ${HO.can('custom_appearance') ? '' : '<p class="tiny muted" style="margin:6px 0 0">Die Blasen sind frei, Symbole in Draufsicht gehören zu ComfyOS Pro.</p>'}
+          ${HO.can('custom_appearance') ? '' : '<p class="tiny muted m0 mt6">Die Blasen sind frei, Symbole in Draufsicht gehören zu ComfyOS Pro.</p>'}
           ${box ? symbolControlsHTML(box) : ''}
-          <p class="small muted" style="margin:10px 0 0">Nur für das Bild: ein Verbraucher erscheint in keiner Liste, keiner Szene und keinem Flow
+          <p class="small muted m0 mt10">Nur für das Bild: ein Verbraucher erscheint in keiner Liste, keiner Szene und keinem Flow
             und schaltet nichts. In der Ansicht öffnet Antippen das Gerät, an dem er hängt. Sein Licht und seine Schallwellen zeigt die Ansicht mit „Effekte“.</p></div>`
       }
       // Second line of the toolbar: the floors to switch between (bottom to top), "add a floor" and – with a
@@ -2397,18 +2397,18 @@
         return `<div class="fp-floorbar fp-toolscroll"><span class="row g8"><span class="small muted">Stockwerk</span>
           <span class="seg">${levels().map(f => `<button data-floor="${HO.esc(f.id)}" class="${f === st.plan.floor ? 'active' : ''}" title="${HO.esc(floorLabel(f))}">${HO.esc(floorShort(f))}</button>`).join('')}</span>
           <button class="btn sm" data-act="flooradd" title="Ein weiteres Stockwerk anlegen">${HO.icon('plus', 'sm')} Stockwerk${HO.proTag('multi_floorplan')}</button>
-          ${near ? `<button class="btn sm ${ghostOn ? 'primary' : ''}" data-act="ghost" aria-pressed="${ghostOn}" title="„${HO.esc(floorLabel(near))}“ zur Orientierung durchscheinen lassen">${HO.icon('eye', 'sm')} Durchscheinen</button>
-          <button class="btn sm ${floorSnap ? 'primary' : ''}" data-act="floorsnap" aria-pressed="${floorSnap}" title="An den Wänden von „${HO.esc(floorLabel(near))}“ einrasten">${HO.icon('layers', 'sm')} Einrasten</button>` : ''}</span></div>`
+          ${near ? `<button class="btn sm ${ghostOn ? 'on' : ''}" data-act="ghost" aria-pressed="${ghostOn}" title="„${HO.esc(floorLabel(near))}“ zur Orientierung durchscheinen lassen">${HO.icon('eye', 'sm')} Durchscheinen</button>
+          <button class="btn sm ${floorSnap ? 'on' : ''}" data-act="floorsnap" aria-pressed="${floorSnap}" title="An den Wänden von „${HO.esc(floorLabel(near))}“ einrasten">${HO.icon('layers', 'sm')} Einrasten</button>` : ''}</span></div>`
       }
       // Panel "new floor": above or below, with the outline of the floor shown or empty.
       function newFloorHTML() {
         const n = st.newFloor, pick = (act, value, on, label) => `<button data-act="${act}" data-v="${value}" class="${on ? 'active' : ''}">${label}</button>`
         return `<div class="fp-panel"><h4>Neues Stockwerk</h4>
-          <div class="field" style="margin-top:10px"><span>Lage</span><div class="seg">${pick('floorwhere', 'above', n.where !== 'below', 'Ganz oben')}${pick('floorwhere', 'below', n.where === 'below', 'Ganz unten')}</div></div>
+          <div class="field mt10"><span>Lage</span><div class="seg">${pick('floorwhere', 'above', n.where !== 'below', 'Ganz oben')}${pick('floorwhere', 'below', n.where === 'below', 'Ganz unten')}</div></div>
           <div class="field"><span>Grundriss</span><div class="seg">${pick('floorcopy', '1', n.copy, `Von „${HO.esc(floorShort(st.plan.floor))}“ übernehmen`)}${pick('floorcopy', '0', !n.copy, 'Leer anfangen')}</div>
             <span class="hint">Übernommen werden Wände, Türen, Fenster, Heizkörper und Balkone – keine Geräte. Die Räume des neuen Stockwerks sind eigene Räume.
               Beim Zeichnen scheint das Stockwerk darunter durch.</span></div>
-          <div class="row" style="margin-top:12px"><button class="btn sm primary" data-act="floorcreate">${HO.icon('check', 'sm')} Anlegen</button>
+          <div class="row mt12"><button class="btn sm primary" data-act="floorcreate">${HO.icon('check', 'sm')} Anlegen</button>
             <button class="btn sm ghost" data-act="floorcancel">Abbrechen</button></div></div>`
       }
       // Panel of the floor shown (only with several floors): its name, how many devices stand elsewhere, delete.
@@ -2417,10 +2417,10 @@
         const floor = st.plan.floor, known = new Set(st.devices.map(d => d.id))
         const count = f => Object.keys(f.devices).filter(id => known.has(id)).length + f.groups.reduce((sum, g) => sum + g.members.filter(id => known.has(id)).length, 0)
         const elsewhere = levels().filter(f => f !== floor).reduce((sum, f) => sum + count(f), 0)
-        return `<div class="fp-panel" style="margin-bottom:10px"><div class="row between"><h4>Stockwerk</h4>
+        return `<div class="fp-panel mb10"><div class="row between"><h4>Stockwerk</h4>
             <button class="btn sm danger" data-act="floordelete">${HO.icon('trash', 'sm')} Löschen</button></div>
-          <label class="field" style="margin-top:10px"><span>Name</span><input type="text" data-f="floorname" maxlength="40" placeholder="${HO.esc(floorLabel({ name: '', level: floor.level }))}" value="${HO.esc(floor.name)}"></label>
-          <p class="small muted" style="margin:8px 0 0">${count(floor)} Geräte hier, ${elsewhere} auf anderen Stockwerken. Ein Gerät steht immer nur auf einem Stockwerk –
+          <label class="field mt10"><span>Name</span><input type="text" data-f="floorname" maxlength="40" placeholder="${HO.esc(floorLabel({ name: '', level: floor.level }))}" value="${HO.esc(floor.name)}"></label>
+          <p class="small muted m0 mt8">${count(floor)} Geräte hier, ${elsewhere} auf anderen Stockwerken. Ein Gerät steht immer nur auf einem Stockwerk –
             zum Umziehen das Gerät antippen und unter „Stockwerk“ ein anderes wählen.</p></div>`
       }
       // Draw the toolbar and the panel of the editor: tools, the settings of the selection and the unplaced devices.
@@ -2440,7 +2440,7 @@
           <div class="row wrap g8 fp-toolset ${drawing ? 'drawing' : ''}">${drawing ? `<div class="row g8 fp-drawbar"><button class="btn sm primary" data-act="finish">${HO.icon('check', 'sm')} Fertig</button>
             <button class="btn sm" data-act="undo">Punkt zurück</button><button class="btn sm ghost" data-act="cancel">Abbrechen</button></div>` : ''}
           <span class="row g2"><button class="btn sm" data-act="histundo" ${undoStack.length ? '' : 'disabled'}>${HO.icon('undo', 'sm')}</button><button class="btn sm" data-act="histredo" ${redoStack.length ? '' : 'disabled'}>${HO.icon('redo', 'sm')}</button></span>
-          <button class="btn sm ${gridSnap ? 'primary' : ''}" data-act="gridsnap" aria-pressed="${gridSnap}" title="Am Raster einrasten">${HO.icon('grid', 'sm')} Raster</button>
+          <button class="btn sm ${gridSnap ? 'on' : ''}" data-act="gridsnap" aria-pressed="${gridSnap}" title="Am Raster einrasten">${HO.icon('grid', 'sm')} Raster</button>
           ${st.plan.walls.length ? `<button class="btn sm" data-act="selall" title="Ganzen Grundriss samt Geräten auswählen (Strg+A)">${HO.icon('maximize', 'sm')} Alles</button>` : ''}
           ${st.plan.walls.length || !HO.roomHub() ? '' : `<button class="btn sm" data-act="autorooms">${HO.icon('wand', 'sm')} Räume aus ${HO.esc(HO.roomHub())}</button>`}
           <button class="btn sm" data-act="autoplace">${HO.icon('wand', 'sm')} Geräte verteilen</button>
@@ -2458,45 +2458,45 @@
           panel = `<div class="fp-panel"><div class="row between"><h4>Auswahl</h4><div class="row">
               <button class="btn sm ghost" data-act="selnone">Aufheben</button>
               <button class="btn sm danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div></div>
-            <p class="small" style="margin:8px 0 0">${parts.join(' · ')}</p>
-            <p class="small muted" style="margin:8px 0 0">Im Rahmen ziehen verschiebt alles. Ecken skalieren gleichmäßig (Umschalt = frei), Seitenmitten nur in eine Richtung.
+            <p class="small m0 mt8">${parts.join(' · ')}</p>
+            <p class="small muted m0 mt8">Im Rahmen ziehen verschiebt alles. Ecken skalieren gleichmäßig (Umschalt = frei), Seitenmitten nur in eine Richtung.
               Gerätesymbole behalten ihre Größe und bleiben an ihrer Stelle im Raum; Geräte in ausgewählten Räumen wandern mit.</p></div>`
         } else if (st.sel && st.sel.type === 'room' && it) {
           const ro = st.rooms.filter(x => x.room_id && !String(x.room_id).startsWith('plan:')).sort((a, b) => HO.byName(a.name, b.name))
           const hub = HO.roomHub()      // who manages the rooms (e.g. "Home Base"); without a hub there is nothing to link
           panel = `<div class="fp-panel"><h4>Raum</h4>
-            <label class="field" style="margin-top:10px" ${hub || ro.length ? '' : 'hidden'}><span>Verknüpfter Raum${hub ? ' (' + HO.esc(hub) + ')' : ''}</span>
+            <label class="field mt10" ${hub || ro.length ? '' : 'hidden'}><span>Verknüpfter Raum${hub ? ' (' + HO.esc(hub) + ')' : ''}</span>
               <select data-f="link"><option value="">${hub ? '— neu (wird dort angelegt) —' : '— keiner —'}</option>${ro.map(o => {
                 const taken = allRooms().some(x => x.id !== it.id && x.room_id === o.room_id)   // on any floor
                 return `<option value="${HO.esc(o.room_id)}" ${o.room_id === it.room_id ? 'selected' : ''} ${taken ? 'disabled' : ''}>${HO.esc(o.name)} (${o.devices} Geräte)${taken ? ' – schon verknüpft' : ''}</option>`
               }).join('')}</select>
-              <span class="hint">Vorhandenen Raum übernehmen: hier auswählen. Verknüpfte Räume zeigen ihre Durchschnittstemperatur; „Geräte verteilen" setzt deren Geräte hinein.</span></label>
+              <span class="hint">Vorhandenen Raum übernehmen: hier auswählen. Verknüpfte Räume zeigen ihre Durchschnittstemperatur; „Geräte verteilen“ setzt deren Geräte hinein.</span></label>
             <label class="field"><span>Name${it.room_id ? ' (gilt in ganz ComfyOS)' : ''}</span><input type="text" data-f="name" maxlength="40" value="${HO.esc(roomLabel(it))}"></label>
-            <p class="small muted" style="margin:10px 0 0">Die Form ergibt sich aus den Wänden – zum Ändern eine Wand antippen.</p></div>`
+            <p class="small muted m0 mt10">Die Form ergibt sich aus den Wänden – zum Ändern eine Wand antippen.</p></div>`
         } else if (st.sel && st.sel.type === 'wall' && it) {
           const bent = it.bend.some(Boolean)
           panel = `<div class="fp-panel"><div class="row between"><h4>Wand</h4><div class="row">
               ${bent ? `<button class="btn sm" data-act="straighten">Begradigen</button>` : ''}
               <button class="btn sm danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div></div>
-            <p class="small muted" style="margin:10px 0 0">Punkte ziehen (verbundene Wände ziehen mit) · Mitte ziehen = Bogen · Mitte doppelt antippen = neuer Punkt · Punkt doppelt antippen = löschen</p></div>`
+            <p class="small muted m0 mt10">Punkte ziehen (verbundene Wände ziehen mit) · Mitte ziehen = Bogen · Mitte doppelt antippen = neuer Punkt · Punkt doppelt antippen = löschen</p></div>`
         } else if (st.sel && st.sel.type === 'stair' && it) {
           panel = `<div class="fp-panel"><div class="row between"><h4>Treppe</h4>
               <button class="btn sm danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div>
-            <div class="row wrap g8" style="margin-top:10px"><span class="small muted">Breite</span>
+            <div class="row wrap g8 mt10"><span class="small muted">Breite</span>
               <button class="btn sm" data-act="stairwidth" data-v="-1" title="Schmaler" aria-label="Schmaler" ${it.width <= STAIR_MIN ? 'disabled' : ''}>${HO.icon('minus', 'sm')}</button>
               <b class="fp-symsize">${String(it.width).replace('.', ',')}</b>
               <button class="btn sm" data-act="stairwidth" data-v="1" title="Breiter" aria-label="Breiter" ${it.width >= STAIR_MAX ? 'disabled' : ''}>${HO.icon('plus', 'sm')}</button>
               <button class="btn sm" data-act="stairflip" title="Unten und oben tauschen">${HO.icon('flip', 'sm')} Richtung</button></div>
-            <p class="small muted" style="margin:10px 0 0">Ziehen verschiebt · Enden ziehen = Länge und Richtung · „Richtung“ tauscht unten und oben.</p>
-            <p class="small muted" style="margin:8px 0 0">Im Stockwerk darüber erscheint an derselben Stelle der Abgang. In der Ansicht wechselt Antippen der Treppe das Stockwerk.</p></div>`
+            <p class="small muted m0 mt10">Ziehen verschiebt · Enden ziehen = Länge und Richtung · „Richtung“ tauscht unten und oben.</p>
+            <p class="small muted m0 mt8">Im Stockwerk darüber erscheint an derselben Stelle der Abgang. In der Ansicht wechselt Antippen der Treppe das Stockwerk.</p></div>`
         } else if (st.sel && st.sel.type === 'deck' && it) {
           panel = `<div class="fp-panel"><div class="row between"><h4>Balkon / Terrasse</h4><div class="row">
               ${it.bend.some(Boolean) ? `<button class="btn sm" data-act="straighten">Begradigen</button>` : ''}
               <button class="btn sm danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div></div>
-            <div class="field" style="margin-top:10px"><span>Boden</span><div class="seg">${[['', 'Holz'], ['tiles', 'Fliesen'], ['plain', 'Glatt']].map(([key, label]) =>
+            <div class="field mt10"><span>Boden</span><div class="seg">${[['', 'Holz'], ['tiles', 'Fliesen'], ['plain', 'Glatt']].map(([key, label]) =>
               `<button data-act="decksurface" data-v="${key}" class="${(it.surface || '') === key ? 'active' : ''}">${label}</button>`).join('')}</div></div>
-            <p class="small muted" style="margin:10px 0 0">Fläche ziehen = verschieben · Punkte ziehen (rasten an Wänden ein) · Mitte ziehen = Bogen · Mitte doppelt antippen = neuer Punkt · Punkt doppelt antippen = löschen</p>
-            <p class="small muted" style="margin:8px 0 0">Die Fläche liegt außen: Wettereffekte ziehen darüber hinweg, Pfützen bleiben am Boden daneben.</p></div>`
+            <p class="small muted m0 mt10">Fläche ziehen = verschieben · Punkte ziehen (rasten an Wänden ein) · Mitte ziehen = Bogen · Mitte doppelt antippen = neuer Punkt · Punkt doppelt antippen = löschen</p>
+            <p class="small muted m0 mt8">Die Fläche liegt außen: Wettereffekte ziehen darüber hinweg, Pfützen bleiben am Boden daneben.</p></div>`
         } else if (st.sel && st.sel.type === 'open' && it) {
           const rad = it.type === 'radiator'
           const here = dockedDevices(it, db), full = dockedIds(it).length >= MAX_DOCKED
@@ -2504,26 +2504,26 @@
           panel = `<div class="fp-panel"><div class="row between"><div class="seg">
               ${['window', 'door', 'passage', 'radiator'].map(k => `<button data-act="otype" data-v="${k}" class="${it.type === k ? 'active' : ''}">${HO.icon(k === 'window' ? 'contact' : k, 'sm')} ${OPEN_LABEL[k]}</button>`).join('')}</div>
               <button class="btn sm danger" data-act="delete">${HO.icon('trash', 'sm')}</button></div>
-            ${it.type === 'passage' ? '' : `<div class="row wrap" style="margin-top:10px">
+            ${it.type === 'passage' ? '' : `<div class="row wrap mt10">
               <button class="btn sm" data-act="oswap" title="Links/rechts spiegeln">${HO.icon('mirror', 'sm')} Spiegeln</button>
               ${it.type === 'window' && roomSideOf(it) ? '' : `<button class="btn sm" data-act="oside" title="Auf die andere Wandseite">${HO.icon('flip', 'sm')} Wandseite</button>`}</div>
-            <p class="small muted" style="margin:8px 0 0">Ziehen verschiebt entlang der Wand · über die Wand ziehen = andere Seite · Enden ziehen = Breite</p>`}
-            ${it.type === 'passage' ? `<p class="small muted" style="margin:10px 0 0">Ziehen verschiebt entlang der Wand · Enden ziehen = Breite</p>` : `
-            <div class="field" style="margin-top:12px"><span>Angedockte Geräte</span>
+            <p class="small muted m0 mt8">Ziehen verschiebt entlang der Wand · über die Wand ziehen = andere Seite · Enden ziehen = Breite</p>`}
+            ${it.type === 'passage' ? `<p class="small muted m0 mt10">Ziehen verschiebt entlang der Wand · Enden ziehen = Breite</p>` : `
+            <div class="field mt12"><span>Angedockte Geräte</span>
               <div class="fp-gm">${here.map(d => `<div class="row between"><span class="row">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)}</span>
                 <button class="btn sm" data-act="oundock" data-v="${HO.esc(d.id)}">Lösen</button></div>`).join('') || '<span class="small muted">Noch keines.</span>'}</div></div>
-            ${full ? `<p class="small muted" style="margin:8px 0 0">Mehr als ${MAX_DOCKED} Geräte passen nicht an ein Element.</p>` : `
+            ${full ? `<p class="small muted m0 mt8">Mehr als ${MAX_DOCKED} Geräte passen nicht an ein Element.</p>` : `
             <label class="field"><span>${rad ? 'Thermostat andocken' : 'Kontakt oder Rollladen andocken'}</span><select data-f="odev"><option value="">— wählen —</option>
               ${links.map(d => { const at = floorOf(d.id); return `<option value="${HO.esc(d.id)}">${HO.esc(d.name)} · ${HO.esc(d.room)}${at && at !== st.plan.floor ? ' (steht in „' + HO.esc(floorShort(at)) + '“)' : ''}</option>` }).join('')}</select>
               <span class="hint">${rad ? 'Heizt ein Thermostat, wird der Heizkörper hervorgehoben.' : `Ist ein Kontakt offen, wird ${it.type === 'door' ? 'die Tür' : 'das Fenster'} im Plan markiert.`}
                 Mehrere Geräte liegen als Punkte nebeneinander.</span></label>`}`}</div>`
         } else if (st.sel && st.sel.type === 'group' && it) {
           panel = `<div class="fp-panel"><div class="row between"><h4>Gruppe</h4><button class="btn sm" data-act="gdissolve">Auflösen</button></div>
-            <label class="field" style="margin-top:10px"><span>Name</span><input type="text" data-f="gname" maxlength="40" placeholder="Gruppe" value="${HO.esc(it.name)}"></label>
+            <label class="field mt10"><span>Name</span><input type="text" data-f="gname" maxlength="40" placeholder="Gruppe" value="${HO.esc(it.name)}"></label>
             ${symbolPicker(it.icon, 'Geräte anzeigen', HO.icon('grid'), true)}
             <div class="fp-gm">${it.members.map(id => db[id] ? `<div class="row between"><span class="row">${HO.icon(db[id].kind, 'sm')}${HO.esc(db[id].name)}</span>
               <button class="btn sm" data-act="gout" data-v="${HO.esc(id)}">Herauslösen</button></div>` : '').join('')}</div>
-            <p class="small muted" style="margin:10px 0 0">Gerät auf die Gruppe ziehen = hinzufügen · Herauslösen = wieder einzeln platzieren.</p></div>`
+            <p class="small muted m0 mt10">Gerät auf die Gruppe ziehen = hinzufügen · Herauslösen = wieder einzeln platzieren.</p></div>`
         } else if (st.sel && st.sel.type === 'load' && it) {
           panel = loadPanelHTML(it, db)
         } else if (st.sel && st.sel.type === 'dev') {
@@ -2532,11 +2532,11 @@
             <button class="btn sm" data-act="unplace">Vom Plan nehmen</button></div>
             ${dockedTo(d.id) ? '' : symbolPicker(HO.planSymbols[entry.furniture] ? entry.furniture : '', 'Standard', HO.icon(d.kind), false)}
             ${box ? symbolControlsHTML(box) : ''}
-            ${levels().length > 1 ? `<label class="field" style="margin-top:12px"><span>Stockwerk</span><select data-f="devfloor">${levels().slice().reverse().map(f =>
+            ${levels().length > 1 ? `<label class="field mt12"><span>Stockwerk</span><select data-f="devfloor">${levels().slice().reverse().map(f =>
               `<option value="${HO.esc(f.id)}" ${f === st.plan.floor ? 'selected' : ''}>${HO.esc(floorLabel(f))}</option>`).join('')}</select>
               <span class="hint">Ein anderes Stockwerk wählen = das Gerät zieht dorthin um und steht dort frei an derselben Stelle.</span></label>` : ''}
-            ${d.room_pending ? `<p class="small" style="margin:10px 0 0;color:var(--warn)">${HO.esc(HO.roomHub() || 'Hub')}: noch in „${HO.esc(d.hb_room || 'kein Raum')}" – Übertragen unter dem Grundriss.</p>` : ''}
-            <p class="small muted" style="margin:10px 0 0">In einen anderen Raum ziehen = Gerät diesem Raum zuordnen.
+            ${d.room_pending ? `<p class="small m0 mt10 c-warn">${HO.esc(HO.roomHub() || 'Hub')}: noch in „${HO.esc(d.hb_room || 'kein Raum')}“ – Übertragen unter dem Grundriss.</p>` : ''}
+            <p class="small muted m0 mt10">In einen anderen Raum ziehen = Gerät diesem Raum zuordnen.
               ${dockTypes(d).length ? (d.kind === 'thermostat' ? ' Auf einen Heizkörper ziehen = andocken, der Heizkörper strahlt dann in der Heatmap.' : ' Auf ein Fenster oder eine Tür ziehen = andocken – auch neben ein Gerät, das dort schon sitzt.') : ''}
               ${dockedTo(d.id) ? ' <b>Angedockt</b> – das Gerät sitzt als Punkt am Element. Entlang des Elements ziehen = verschieben, er rastet an den Enden und in der Mitte ein (Umschalttaste = frei); zum Lösen den Punkt wegziehen.' : ' Auf ein anderes Gerät ziehen = Gruppe bilden.'}</p></div>`
         } else {
@@ -2544,23 +2544,23 @@
             ${st.tool === 'select' && st.plan.rooms.length ? (() => {
               const linked = new Set(allRooms().map(r => r.room_id).filter(Boolean))
               const missing = st.rooms.filter(r => r.room_id && !String(r.room_id).startsWith('plan:') && !linked.has(r.room_id))
-              return missing.length ? `<div class="notice" style="margin-top:10px">${HO.icon('map', 'sm')}<div>Noch nicht im Grundriss: <b>${missing.map(r => HO.esc(r.name)).join(', ')}</b>. Raum im Plan antippen und unter „Verknüpfter Raum" auswählen.</div></div>` : ''
+              return missing.length ? `<div class="notice mt10">${HO.icon('map', 'sm')}<div>Noch nicht im Grundriss: <b>${missing.map(r => HO.esc(r.name)).join(', ')}</b>. Raum im Plan antippen und unter „Verknüpfter Raum“ auswählen.</div></div>` : ''
             })() : ''}
-            ${st.tool === 'select' ? `<label class="check" style="margin-top:12px"><input type="checkbox" data-f="heatmap" ${st.plan.heatmap ? 'checked' : ''}>
+            ${st.tool === 'select' ? `<label class="check mt12"><input type="checkbox" data-f="heatmap" ${st.plan.heatmap ? 'checked' : ''}>
               <span>Heatmap immer einblenden <span class="muted small">(Schein um die platzierten Thermostate)</span></span></label>
-              <label class="check" style="margin-top:10px"><input type="checkbox" data-f="show_names" ${st.plan.show_names ? 'checked' : ''}><span>Gerätenamen anzeigen</span></label>` : ''}
-            ${st.tool === 'select' ? `<label class="field" style="margin-top:12px"><span>Name des Zuhauses</span><input type="text" data-f="home_name" maxlength="40" placeholder="${HOME_DEFAULT}" value="${HO.esc(st.plan.home_name)}">
+              <label class="check mt10"><input type="checkbox" data-f="show_names" ${st.plan.show_names ? 'checked' : ''}><span>Gerätenamen anzeigen</span></label>` : ''}
+            ${st.tool === 'select' ? `<label class="field mt12"><span>Name des Zuhauses</span><input type="text" data-f="home_name" maxlength="40" placeholder="${HOME_DEFAULT}" value="${HO.esc(st.plan.home_name)}">
               <span class="hint">Steht oben links im Grundriss, daneben die Durchschnittstemperatur.</span></label>
-              <label class="field" style="margin-top:12px"><span>Adresse</span><input type="text" data-f="address" maxlength="120" placeholder="Straße, Ort" value="${HO.esc(st.plan.address)}">
+              <label class="field mt12"><span>Adresse</span><input type="text" data-f="address" maxlength="120" placeholder="Straße, Ort" value="${HO.esc(st.plan.address)}">
               <span class="hint">Wird auf der Startseite unter dem Grundriss angezeigt.</span></label>
-              <label class="check" style="margin-top:10px"><input type="checkbox" data-f="weather" ${st.plan.weather !== false ? 'checked' : ''}>
+              <label class="check mt10"><input type="checkbox" data-f="weather" ${st.plan.weather !== false ? 'checked' : ''}>
                 <span>Außentemperatur und Wetter anzeigen <span class="muted small">(lädt aus dem Internet von Open-Meteo; übertragen wird nur PLZ/Ort, nie die Straße. Der gefundene Ort dient auch für Sonnenzeiten in Flows)</span></span></label>
-              <label class="check" style="margin-top:10px"><input type="checkbox" data-f="warnings" ${st.plan.warnings !== false ? 'checked' : ''} ${st.plan.weather === false ? 'disabled' : ''}>
+              <label class="check mt10"><input type="checkbox" data-f="warnings" ${st.plan.warnings !== false ? 'checked' : ''} ${st.plan.weather === false ? 'disabled' : ''}>
                 <span>Amtliche Wetterwarnungen anzeigen <span class="muted small">(lädt aus dem Internet vom Deutschen Wetterdienst; übertragen werden nur die auf ca. 1 km gerundeten Koordinaten des Orts. Warnt auf der Startseite und erinnert an offene Fenster – nur für Orte in Deutschland)</span></span></label>
               ${fxSettingsHTML()}
-              <label class="check" style="margin-top:12px"><input type="checkbox" data-f="shadow" ${st.plan.shadow ? 'checked' : ''}>
+              <label class="check mt12"><input type="checkbox" data-f="shadow" ${st.plan.shadow ? 'checked' : ''}>
                 <span>Schatten nach Sonnenstand <span class="muted small">(wird im Gerät berechnet, ohne Internet)</span></span></label>
-              <label class="field" style="margin-top:10px"><span>Norden im Grundriss · <b data-north-val>${st.plan.north}°</b></span>
+              <label class="field mt10"><span>Norden im Grundriss · <b data-north-val>${st.plan.north}°</b></span>
                 <div class="row"><svg class="fp-compass" viewBox="-12 -12 24 24" style="transform:rotate(${st.plan.north}deg)" aria-hidden="true">
                   <circle r="11"/><path d="M0 -9L4 4L0 1.5L-4 4Z"/></svg>
                   <input type="range" class="grow" min="0" max="355" step="5" value="${st.plan.north}" data-f="north" aria-label="Richtung Norden"></div>
@@ -3264,7 +3264,7 @@
           if (!gr || !ms.length) { tip.classList.add('hidden'); return }
           place([gr.x, gr.y])
           tip.innerHTML = `<b>${HO.esc(gr.name || 'Gruppe')}</b><div class="muted">${ms.length} Geräte</div>
-            ${ms.map(x => `<div style="margin-top:4px">${HO.esc(x.name)} <span class="muted">· ${HO.esc(HO.devState(x))}</span></div>`).join('')}`
+            ${ms.map(x => `<div class="mt4">${HO.esc(x.name)} <span class="muted">· ${HO.esc(HO.devState(x))}</span></div>`).join('')}`
           tip.classList.remove('hidden')
           return
         }
@@ -3274,7 +3274,7 @@
           if (!l) { tip.classList.add('hidden'); return }
           place([l.x, l.y])
           tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Verbraucher · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
-            <div style="margin-top:4px">${carrier ? `an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}` : 'mit keinem Gerät verknüpft'}</div>`
+            <div class="mt4">${carrier ? `an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}` : 'mit keinem Gerät verknüpft'}</div>`
           tip.classList.remove('hidden')
           return
         }
@@ -3286,7 +3286,7 @@
         if (!d || !pos) { tip.classList.add('hidden'); return }
         place(pos)
         tip.innerHTML = `<b>${HO.esc(d.name)}</b><div class="muted">${HO.esc(d.room)} · ${HO.esc(HO.kindLabel[d.kind] || 'Gerät')}</div>
-          <div style="margin-top:4px">${HO.esc(HO.devState(d))}</div>
+          <div class="mt4">${HO.esc(HO.devState(d))}</div>
           ${d.battery != null ? `<div class="${HO.lowBattery(d) ? '' : 'muted'}" style="${HO.lowBattery(d) ? 'color:var(--warn)' : ''}">Batterie ${d.battery} %</div>` : ''}
           ${!d.online && d.status_detail ? `<div class="muted">${HO.esc(String(d.status_detail).slice(0, 70))}</div>` : ''}
           ${d.last_seen ? `<div class="muted">Zuletzt gesehen ${HO.relTime(d.last_seen)}</div>` : ''}`

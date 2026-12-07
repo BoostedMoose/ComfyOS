@@ -16,7 +16,7 @@
   function stateLine(status) {
     if (!status.configured) return `<p class="small muted">${HO.esc(status.message || 'Adresse und Kennwort eintragen.')}</p>`
     const badge = status.connected ? '<span class="badge ok">verbunden</span>' : '<span class="badge bad">getrennt</span>'
-    return `<div class="row between" style="margin-bottom:10px"><span class="small">${HO.esc(status.message || '')}</span>${badge}</div>`
+    return `<div class="row between mb10"><span class="small">${HO.esc(status.message || '')}</span>${badge}</div>`
   }
 
   /* Group "Anwesenheit" (only with presence switched on): the picked devices; after "Geräte im Heimnetz laden" the
@@ -24,13 +24,13 @@
   function presenceHTML(status, hosts) {
     if (!status.presence) return ''
     const picked = status.presence_hosts || []
-    const list = hosts ? `<div class="mlist" style="margin-top:8px">${hosts.map(host => `<label class="check fl-devitem">
+    const list = hosts ? `<div class="mlist mt8">${hosts.map(host => `<label class="check fl-devitem">
         <input type="checkbox" data-host="${HO.esc(host.mac)}" data-name="${HO.esc(host.name)}" ${host.picked ? 'checked' : ''}>
         <span>${HO.esc(host.name)}<span class="muted small"> · ${HO.esc(host.ip || host.mac)}${host.active ? ' · aktiv' : ''}</span></span></label>`).join('')}</div>
         <div class="form-actions"><button class="btn primary sm" data-save-presence>${HO.icon('check', 'sm')} Auswahl speichern</button></div>`
       : `<div class="form-actions"><button class="btn sm" data-load-hosts>${HO.icon('refresh', 'sm')} Geräte im Heimnetz laden</button></div>`
     return `<details class="mgroup" data-g="Anwesenheit" open><summary><span>Anwesenheit</span><span class="badge">${picked.length}</span></summary>
-      <p class="tiny muted" style="margin:4px 0 6px">Gewählte Geräte (z. B. Handys) melden „anwesend“, solange sie im Heimnetz der Box sind.</p>
+      <p class="tiny muted m0 mt4 mb6">Gewählte Geräte (z. B. Handys) melden „anwesend“, solange sie im Heimnetz der Box sind.</p>
       ${picked.length ? `<div class="small">${picked.map(host => HO.esc(host.name)).join(', ')}</div>` : '<div class="small muted">Noch kein Gerät gewählt.</div>'}
       ${list}</details>`
   }
@@ -40,9 +40,9 @@
     const status = await tools.api('status').catch(error => ({ configured: false, message: error.message }))
     const openGroups = tools.ui.openState(body)
     body.innerHTML = `${stateLine(status)}
-      ${status.configured ? `<div class="form-actions" style="margin-top:0"><button class="btn sm" data-refresh>${HO.icon('refresh', 'sm')} Jetzt abfragen</button></div>` : ''}
+      ${status.configured ? `<div class="form-actions mt0"><button class="btn sm" data-refresh>${HO.icon('refresh', 'sm')} Jetzt abfragen</button></div>` : ''}
       <div class="mgroups">${presenceHTML(status, hosts)}</div>
-      <p class="tiny muted" style="margin-top:12px">${HINT}</p>`
+      <p class="tiny muted mt12">${HINT}</p>`
     tools.ui.restoreOpen(body, openGroups)
     body.onclick = event => handleClick(event, body, tools)
   }

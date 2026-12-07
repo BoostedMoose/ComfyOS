@@ -23,7 +23,7 @@
       </aside>
       <div class="main">
         <header class="topbar">
-          <div class="row grow"><a class="brand-sm" href="#home" data-home-link title="Zur Startseite" aria-label="Zur Startseite">${HO.logo()}</a><h1 id="pageTitle" style="margin:0"></h1></div>
+          <div class="row grow"><a class="brand-sm" href="#home" data-home-link title="Zur Startseite" aria-label="Zur Startseite">${HO.logo()}</a><h1 id="pageTitle" class="m0"></h1></div>
           <div class="row"><button type="button" class="conn-pill" id="connPill" aria-label="Verbindungen – zu den Plugins"><b>…</b></button>
             <button class="btn-icon round" data-act="refresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button></div>
         </header>
@@ -172,7 +172,7 @@
     try { await p.render(page) } catch (e) {
       if (current !== tab) return
       page.innerHTML = `<div class="card"><div class="empty">${HO.icon('warn')}<div><b>Konnte nicht geladen werden</b></div>
-        <div class="small muted">${HO.esc(e.message)}</div><button class="btn" data-retry style="margin-top:12px">Erneut versuchen</button></div></div>`
+        <div class="small muted">${HO.esc(e.message)}</div><button class="btn mt12" data-retry>Erneut versuchen</button></div></div>`
       page.querySelector('[data-retry]').onclick = redrawPage
     }
     // once the content has settled: does anything make the page wider than the window? (finding on the diagnosis page)

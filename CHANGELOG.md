@@ -2,6 +2,37 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.34.0 – 2026-12-07
+
+### Neu
+
+- **Ein einheitliches Erscheinungsbild.** Die ganze Oberfläche folgt jetzt einem festen Regelwerk für Farben, Schrift, Abstände, Rundungen, Bewegung und das Verhalten der Bedienelemente. Du merkst es an vielen kleinen Stellen: gleiche Rundungen und Schriftgrößen überall, eine einzige Form für kleine Überschriften, einheitliche Kennzahl-Kacheln und Symbol-Felder.
+- **Alles antwortet sofort auf den Finger.** Jeder Knopf, Chip, Reiter und jede Kachel gibt beim Antippen kurz nach – bisher taten das nur die normalen Knöpfe.
+- **„An“ sieht überall gleich aus.** Umschalter wie Heatmap, Wetter, Effekte, Namen oder das Raster im Grundriss-Editor leuchten eingeschaltet dezent in der Akzentfarbe. Der kräftig gefüllte Knopf ist jetzt der Hauptaktion einer Ansicht vorbehalten. Szenen-Chips zeigen ihre Auswahl wie alle anderen Chips.
+- **Alle Schieberegler im ComfyOS-Stil.** Lautstärke, Tempo eines Effekts, Nordrichtung, Helligkeit eines Verbrauchers und die Regler in den Widget-Einstellungen zeigten bisher den Regler des Browsers.
+- **Weniger Bewegung auf Wunsch.** Ist am Gerät „Bewegung reduzieren“ eingeschaltet, gleitet, pulsiert und blendet nichts mehr – nur der Ladekreis dreht sich weiter.
+
+### Verbessert
+
+- **Besser lesbar.** Graue Hinweistexte sind eine Spur heller, die Beschriftung des Hauptknopfs hat mehr Kontrast, und Geräte ohne Kontakt bleiben trotz Abblendung gut lesbar. Mit einer hellen eigenen Akzentfarbe (Pro) bleibt die Schrift auf gefüllten Knöpfen lesbar.
+- **Warnungen und Fehler in einem Farbton.** Hinweise, Wetterwarnungen und Fehlermarken nutzten zwei leicht verschiedene Gelb- und Rottöne.
+- **Meldungen bleiben so lange, wie man zum Lesen braucht.** Kurze verschwinden nach vier Sekunden, lange und Fehler bleiben länger; ein Tipp schließt sie sofort. „Lade hoch …“ und ähnliche Zwischenmeldungen erscheinen neutral statt gelb.
+- **Dialoge mit Tastatur und Screenreader.** Ein Dialog übernimmt den Fokus, Tab bleibt in ihm, Escape schließt nur den obersten, und danach steht der Fokus wieder dort, wo du warst. Die Seite dahinter scrollt nicht mehr mit. Meldungen werden vorgelesen.
+- **Sichtbarer Fokus überall.** Wer mit der Tastatur bedient, sieht an jedem Bedienelement denselben Rahmen.
+- **Raster am Tablet.** Heizplan, Wiedergabe und Gerätekacheln wechseln bei denselben Breiten auf zwei und drei Spalten wie die übrigen Seiten.
+
+### Behoben
+
+- **Escape in einer Rückfrage** schloss auch den Dialog dahinter und ließ die Rückfrage unbeantwortet.
+- **Leiste der Testansicht** war falsch ausgerichtet – ein Stil des Heizplan-Dialogs trug denselben Namen.
+- **Gruppenschalter in der Gerätegruppe** zeigte seinen eingeschalteten Zustand nicht an.
+- Anführungszeichen in einigen Rückfragen und Hinweisen („…“).
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Das Aussehen ändert sich an vielen Stellen leicht. Fällt dir etwas auf, das nicht passt oder schlechter bedienbar ist als vorher, ist das ein Fehler.
+
 ## 0.33.4 – 2026-12-07
 
 ### Neu

@@ -47,7 +47,7 @@
     const rs = S.routines.routines, r = S.routine, sync = S.routines.sync
     const role = k => k === S.home.present_routine ? '<span class="badge accent">Zuhause</span>' : k === S.home.away_routine ? '<span class="badge warn">Abwesend</span>' : ''
     // head without a tile as in Flow (since 0.19.2): title, explanation, import and new; below it the routine in a tile
-    return `<div class="section-head"><div><h2 style="margin:0">Heizroutinen</h2>
+    return `<div class="section-head"><div><h2 class="m0">Heizroutinen</h2>
         <div class="small muted">Wochenpläne je Raum. Es gilt die aktive Routine; Zuhause/Abwesend wechselt zwischen zwei.</div></div>
         <div class="row"><button class="btn sm" data-act="import" title="Heizpläne aus JSON importieren">${HO.icon('upload', 'sm')} Import</button>
         <button class="btn sm" data-act="export" title="Alle Heizpläne als JSON-Datei speichern" ${rs.length ? '' : 'disabled'}>${HO.icon('download', 'sm')} Export</button>
@@ -55,12 +55,12 @@
       ${rs.length ? `<section class="card hz-head">
       <div class="chips scroll">${rs.map(x => `<span class="chip ${x.key === S.key ? 'active' : ''}" data-r="${HO.esc(x.key)}"><span class="dot ${x.active ? 'on' : ''}"></span>${HO.esc(x.name)}</span>`).join('')}</div>
       ${r ? `<div class="row between hz-routine"><div><h2>${HO.esc(r.name)}</h2>
-          <div class="row wrap g6" style="margin-top:6px">${r.active ? '<span class="badge ok">Aktiv</span>' : ''}${role(r.key)}
+          <div class="row wrap g6 mt6">${r.active ? '<span class="badge ok">Aktiv</span>' : ''}${role(r.key)}
             ${r.source === 'local' ? '<span class="badge">nur lokal</span>' : ''}${r.dirty || r.pending_create || r.pending_rename ? '<span class="badge warn">wartet auf Abgleich</span>' : ''}</div></div>
         <div class="row">${r.active ? '' : `<button class="btn sm" data-act="activate">${HO.icon('check', 'sm')} Aktivieren</button>`}
           <button class="btn-icon sm" data-act="menu" aria-label="Weitere Aktionen">${HO.icon('more')}</button></div></div>` : ''}
       <div class="sync-line">${HO.syncLine(sync)}</div>
-      ${!sync.configured ? `<p class="small muted" style="margin:8px 0 0">Zu jedem Schaltpunkt der aktiven Routine setzt ComfyOS die Solltemperatur der Thermostate im Raum. Von Hand verstellt gilt bis zum nächsten Schaltpunkt.</p>` : ''}
+      ${!sync.configured ? `<p class="small muted m0 mt8">Zu jedem Schaltpunkt der aktiven Routine setzt ComfyOS die Solltemperatur der Thermostate im Raum. Von Hand verstellt gilt bis zum nächsten Schaltpunkt.</p>` : ''}
     </section>` : ''}`
   }
 
@@ -95,9 +95,9 @@
     const storageInfo = S.logStats ? ` · Speicher: ${fmtBytes(S.logStats.bytes)}` : ''
     return `<section class="card section"><div class="card-head"><div><h3>Temperatur- & Heizverlauf</h3><div class="small muted">Aus den ComfyOS-Logs · Ist, Soll und Ventil je Raum${storageInfo}</div></div>
         <div class="row gap-sm"><div class="seg"><button data-hours="24" class="${S.hours === 24 ? 'active' : ''}">24 Std.</button><button data-hours="168" class="${S.hours === 168 ? 'active' : ''}">7 Tage</button></div><button class="btn-icon sm" data-act="logSettings" title="Log-Einstellungen">${HO.icon('settings', 'sm')}</button></div></div>
-      ${rooms.length ? `<div class="chips scroll" style="margin-bottom:12px">${rooms.map(h => `<span class="chip ${(h.room_id || h.room) === S.histRoom ? 'active' : ''}" data-hroom="${HO.esc(h.room_id || h.room)}">${HO.esc(h.room_id ? roomName(h.room_id) : h.room)}</span>`).join('')}${rooms.length > 1 ? `<span class="chip ${S.histRoom === '__avg__' ? 'active' : ''}" data-hroom="__avg__">⌀ Durchschnitt</span>` : ''}</div>` : ''}
+      ${rooms.length ? `<div class="chips scroll mb12">${rooms.map(h => `<span class="chip ${(h.room_id || h.room) === S.histRoom ? 'active' : ''}" data-hroom="${HO.esc(h.room_id || h.room)}">${HO.esc(h.room_id ? roomName(h.room_id) : h.room)}</span>`).join('')}${rooms.length > 1 ? `<span class="chip ${S.histRoom === '__avg__' ? 'active' : ''}" data-hroom="__avg__">⌀ Durchschnitt</span>` : ''}</div>` : ''}
       <div class="chart" id="hzChart"></div>
-      <div class="chart-legend" id="hzLegend"><span><i style="background:var(--accent)"></i>Ist</span><span><i style="background:var(--soll)"></i>Soll</span><span class="lane" hidden></span></div></section>`
+      <div class="chart-legend" id="hzLegend"><span><i class="bg-accent"></i>Ist</span><span><i class="bg-soll"></i>Soll</span><span class="lane" hidden></span></div></section>`
   }
 
   // Dialog "Log-Einstellungen": measuring interval and retention period, delete the history.
@@ -116,7 +116,7 @@
         const retention = Math.max(1, Math.min(60, +s.el.querySelector('#lsRetention').value || 13))
         try {
           await HO.api('logs/settings', { method: 'PUT', body: { sample_seconds: sample, retention_months: retention } })
-          HO.toast('Log-Einstellungen gespeichert.')
+          HO.toast('Log-Einstellungen gespeichert')
           s.close()
         } catch (e) { HO.toast(e.message, 'bad'); return true }
       } }] })
@@ -126,9 +126,9 @@
   // yet.
   function renderAll(page) {
     if (!S.routines.routines.length) {
-      page.innerHTML = headHTML() + historyHTML() + `<div class="card section empty">${HO.icon('flame', 'lg')}<h3 style="margin:8px 0">Noch keine Heizroutinen</h3>
+      page.innerHTML = headHTML() + historyHTML() + `<div class="card section empty">${HO.icon('flame', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Heizroutinen</h3>
         <p class="muted">${S.routines.sync.configured ? 'Der Abgleich mit der Magenta-App läuft – oder lege selbst eine an.' : 'Lege eine Routine an oder aktiviere unter System den Magenta-Sync, um die Routinen aus der App zu übernehmen.'}</p>
-        <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn primary" data-act="new">${HO.icon('plus', 'sm')} Routine anlegen</button>
+        <div class="row jc-center fwrap"><button class="btn primary" data-act="new">${HO.icon('plus', 'sm')} Routine anlegen</button>
         <button class="btn" data-act="import">${HO.icon('upload', 'sm')} Aus JSON importieren</button></div></div>`
     } else {
       const rooms = visibleRooms()
@@ -176,7 +176,7 @@
     if (lg) {
       const mode = S.chart && S.chart.lane
       lg.hidden = !mode
-      lg.innerHTML = mode === 'valve' ? '<i style="background:var(--valve)"></i>Ventil offen (%)' : '<i class="hatch"></i>Heizbedarf (abgeleitet)'
+      lg.innerHTML = mode === 'valve' ? '<i class="bg-valve"></i>Ventil offen (%)' : '<i class="hatch"></i>Heizbedarf (abgeleitet)'
     }
   }
 
@@ -204,17 +204,17 @@
     const days = new Set([day]), rooms = new Set([rid])
     const all = visibleRooms()
     S.editorOpen = true
-    const body = () => `<div class="preview-bar tl-bar" style="height:34px">${barHTML(segments(r.schedule, rid, day, pts))}</div>
+    const body = () => `<div class="tl-preview tl-bar">${barHTML(segments(r.schedule, rid, day, pts))}</div>
       <div id="ptList">${pts.length ? pts.map((p, i) => `<div class="pt-row">
           <input type="time" value="${p.time}" step="900" data-i="${i}" data-f="time">
-          <div class="stepper"><button class="btn-icon sm" data-step="-0.5" data-i="${i}">${HO.icon('minus', 'sm')}</button><span class="val" style="color:${HO.tempColor(p.temp)}">${HO.temp(p.temp, true)}</span><button class="btn-icon sm" data-step="0.5" data-i="${i}">${HO.icon('plus', 'sm')}</button></div>
+          <div class="stepper"><button class="btn-icon sm" data-step="-0.5" data-i="${i}" aria-label="Kälter">${HO.icon('minus', 'sm')}</button><span class="val" style="color:${HO.tempColor(p.temp)}">${HO.temp(p.temp, true)}</span><button class="btn-icon sm" data-step="0.5" data-i="${i}" aria-label="Wärmer">${HO.icon('plus', 'sm')}</button></div>
           <div class="levels">${LEVELS.filter(([k]) => lv[k] != null).map(([k, l]) => `<span class="chip ${p.temp === lv[k] ? 'active' : ''}" data-lv="${lv[k]}" data-i="${i}">${l} ${HO.temp(lv[k])}</span>`).join('')}</div>
           <button class="btn-icon sm plain" data-del="${i}" aria-label="Schaltpunkt löschen">${HO.icon('trash', 'sm')}</button></div>`).join('')
         : '<p class="muted small">Keine Schaltpunkte – der Raum hält den Wert vom Vortag.</p>'}</div>
-      <button class="btn sm" data-add style="margin-top:6px">${HO.icon('plus', 'sm')} Schaltpunkt</button>
-      <div class="field" style="margin-top:20px"><span>Auch übernehmen für</span>
+      <button class="btn sm mt6" data-add>${HO.icon('plus', 'sm')} Schaltpunkt</button>
+      <div class="field mt20"><span>Auch übernehmen für</span>
         <div class="chips">${HO.dayNames.map((n, d) => `<span class="chip ${days.has(d) ? 'active' : ''}" data-day="${d}">${n}</span>`).join('')}</div>
-        <div class="chips" style="margin-top:6px"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle Tage</span></div></div>
+        <div class="chips mt6"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle Tage</span></div></div>
       ${all.length > 1 ? `<div class="field"><span>Auch für Räume</span><div class="chips">${all.map(x => `<span class="chip ${rooms.has(x) ? 'active' : ''}" data-room="${HO.esc(x)}">${HO.esc(roomName(x))}</span>`).join('')}</div></div>` : ''}`
     const label = () => `Speichern${days.size > 1 || rooms.size > 1 ? ` (${days.size > 1 ? days.size + ' Tage' : '1 Tag'} · ${rooms.size > 1 ? rooms.size + ' Räume' : '1 Raum'})` : ''}`
     const s = HO.sheet({ title: `${roomName(rid)} · ${HO.dayLong[day]}`, wide: true, body: body(),
@@ -306,16 +306,16 @@
     const prompt = `Erstelle Heizpläne für mein Smart Home (ComfyOS) als JSON. Antworte ausschließlich mit gültigem JSON in genau diesem Format:\n\n${JSON.stringify(example, null, 2)}\n\nRegeln:\n- Räume – nur diese Namen verwenden: ${rooms.join(', ')}\n- Tage: Mo, Di, Mi, Do, Fr, Sa, So; Bereiche wie "Mo-Fr", "Sa-So" oder "täglich"\n- Pro Tag Schaltpunkte als ["HH:MM", Temperatur]; eine Temperatur gilt ab ihrer Uhrzeit bis zum nächsten Punkt (auch über Mitternacht)\n- Temperatur in °C (5–30, halbe Grad) oder als Stufe Komfort (${lv.COMFORT == null ? 22 : lv.COMFORT} °C), Standard (${lv.ON == null ? 20 : lv.ON} °C), Eco (${lv.ECO == null ? 15 : lv.ECO} °C), Aus (${lv.OFF == null ? 6 : lv.OFF} °C)\n- Höchstens 24 Schaltpunkte pro Tag; mehrere Routinen in "routinen" sind möglich\n- Gibt es eine Routine mit gleichem Namen schon${info.routines.length ? ` (${info.routines.join(', ')})` : ''}, werden nur die genannten Räume/Tage ersetzt\n\nMeine Wünsche: `
     let checked = null
     const s = HO.sheet({ title: 'Heizpläne importieren', wide: true, body: `
-      <p class="small muted" style="margin-top:0">JSON-Datei wählen oder Text einfügen. Räume werden über den Namen zugeordnet; vor dem Übernehmen siehst du, was passiert.</p>
+      <p class="small muted mt0">JSON-Datei wählen oder Text einfügen. Räume werden über den Namen zugeordnet; vor dem Übernehmen siehst du, was passiert.</p>
       <label class="btn sm">${HO.icon('upload', 'sm')} Datei wählen<input type="file" accept=".json,application/json,text/plain" id="impFile" hidden></label>
-      <label class="field"><span>Inhalt</span><textarea id="impText" rows="8" spellcheck="false" placeholder='{ "routinen": [ … ] }' style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>
-      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Format &amp; Vorlage für eine KI</summary>
+      <label class="field"><span>Inhalt</span><textarea id="impText" rows="8" spellcheck="false" placeholder='{ "routinen": [ … ] }' class="mono"></textarea></label>
+      <details class="mt10"><summary class="small muted ptr">Format &amp; Vorlage für eine KI</summary>
         <p class="small muted">Den Prompt kopieren, in ChatGPT/Claude o. Ä. einfügen, Wünsche ergänzen – die Antwort hier einfügen. Deine Räume sind schon eingetragen.</p>
-        <pre class="tiny" style="white-space:pre-wrap;max-height:200px;overflow:auto;background:var(--bg-2);padding:10px;border-radius:10px">${HO.esc(JSON.stringify(example, null, 2))}</pre>
+        <pre class="tiny pre-box">${HO.esc(JSON.stringify(example, null, 2))}</pre>
         <div class="row wrap"><button class="btn sm" data-imp="prompt">${HO.icon('copy', 'sm')} KI-Prompt kopieren</button>
           <button class="btn sm" data-imp="example">Beispiel einfügen</button>
           <button class="btn sm" data-imp="export">${HO.icon('download', 'sm')} Aktuelle Pläne exportieren</button></div></details>
-      <div id="impResult" style="margin-top:14px"></div>
+      <div id="impResult" class="mt14"></div>
       <div class="form-actions"><button class="btn" data-imp="check">Prüfen</button><button class="btn primary" data-imp="apply" disabled>Übernehmen</button></div>` })
     const txt = s.el.querySelector('#impText'), out = s.el.querySelector('#impResult'), applyBtn = s.el.querySelector('[data-imp="apply"]')
     const invalidate = () => { checked = null; applyBtn.disabled = true }
@@ -324,17 +324,17 @@
       const f = e.target.files[0]; if (!f) return
       txt.value = await f.text(); invalidate(); check()
     })
-    const result = r => r.routines.map(e => `<div class="li" style="display:block">
+    const result = r => r.routines.map(e => `<div class="li block">
         <div class="row between"><b>${HO.esc(e.name)}</b><span class="badge ${e.errors.length ? 'bad' : e.action === 'create' ? 'accent' : 'warn'}">${e.errors.length ? 'Fehler' : e.action === 'create' ? 'wird angelegt' : 'wird ergänzt'}</span></div>
         ${e.rooms.map(x => `<div class="small">${HO.esc(x.name)}${HO.esc(x.file) !== HO.esc(x.name) ? ` <span class="muted">(„${HO.esc(x.file)}“)</span>` : ''} · <span class="muted">${x.days.join(', ')}</span></div>`).join('')}
-        ${e.unmatched.length ? `<div class="small" style="color:var(--warn)">Kein passender Raum, wird übersprungen: ${e.unmatched.map(HO.esc).join(', ')}</div>` : ''}
-        ${e.errors.map(x => `<div class="small" style="color:var(--bad)">${HO.esc(x)}</div>`).join('')}</div>`).join('')
+        ${e.unmatched.length ? `<div class="small c-warn">Kein passender Raum, wird übersprungen: ${e.unmatched.map(HO.esc).join(', ')}</div>` : ''}
+        ${e.errors.map(x => `<div class="small c-bad">${HO.esc(x)}</div>`).join('')}</div>`).join('')
     // Have pasted JSON checked by the server and show the result per routine.
     async function check() {
       if (!txt.value.trim()) { HO.toast('Bitte zuerst eine Datei wählen oder JSON einfügen.', 'warn'); return }
       try {
         const r = await HO.api('heating/import', { method: 'POST', body: txt.value, raw: 'application/json' })
-        out.innerHTML = `<div class="list">${result(r)}</div>${r.ok ? '' : '<p class="small" style="color:var(--bad)">Bitte die Fehler korrigieren und erneut prüfen.</p>'}`
+        out.innerHTML = `<div class="list">${result(r)}</div>${r.ok ? '' : '<p class="small c-bad">Bitte die Fehler korrigieren und erneut prüfen.</p>'}`
         checked = r.ok ? txt.value : null; applyBtn.disabled = !r.ok
       } catch (e) { out.innerHTML = `<div class="notice warn">${HO.icon('warn', 'sm')}<div>${HO.esc(e.message)}</div></div>`; invalidate() }
     }
@@ -366,13 +366,13 @@
     const rs = S.routines.routines
     HO.sheet({ title: 'Neue Heizroutine', body: `<label class="field"><span>Name</span><input type="text" id="nrName" maxlength="40" placeholder="z. B. Urlaub, Homeoffice"></label>
       <label class="field"><span>Vorlage</span><select id="nrFrom"><option value="">Leer beginnen</option>${rs.map(r => `<option value="${HO.esc(r.key)}" ${r.key === S.key ? 'selected' : ''}>Kopie von ${HO.esc(r.name)}</option>`).join('')}</select></label>
-      ${S.routines.sync.configured ? '<p class="small muted" style="margin-top:12px">Wird automatisch auch in der Magenta-App angelegt.</p>' : ''}`,
+      ${S.routines.sync.configured ? '<p class="small muted mt12">Wird automatisch auch in der Magenta-App angelegt.</p>' : ''}`,
     actions: [{ label: 'Abbrechen', kind: 'ghost' }, { label: 'Anlegen', kind: 'primary', onClick: async s => {
       const name = s.el.querySelector('#nrName').value.trim()
       if (!name) { HO.toast('Bitte einen Namen eingeben.', 'warn'); return true }
       const res = await HO.api('routines', { method: 'POST', body: { name, copy_from: s.el.querySelector('#nrFrom').value || null } })
       S.key = res.routine.key
-      HO.syncToast(res.sync, `„${name}" angelegt`)
+      HO.syncToast(res.sync, `„${name}“ angelegt`)
       await loadAll(); renderAll(page)
     } }] })
   }
@@ -389,14 +389,14 @@
       { label: 'Duplizieren', icon: 'copy', onClick: async () => {
         const res = await HO.api('routines', { method: 'POST', body: { name: r.name + ' (Kopie)', copy_from: r.key } })
         S.key = res.routine.key; HO.syncToast(res.sync, 'Kopie angelegt'); reload() } },
-      { label: 'Für „Zuhause" verwenden', icon: 'home', onClick: async () => {
+      { label: 'Für „Zuhause“ verwenden', icon: 'home', onClick: async () => {
         const res = await HO.api('home/mapping', { method: 'PUT', body: { present: r.key } })
         HO.syncToast(res.sync, `Zuhause → ${r.name}`); reload() } },
-      { label: 'Für „Abwesend" verwenden', icon: 'away', onClick: async () => {
+      { label: 'Für „Abwesend“ verwenden', icon: 'away', onClick: async () => {
         const res = await HO.api('home/mapping', { method: 'PUT', body: { away: r.key } })
         HO.syncToast(res.sync, `Abwesend → ${r.name}`); reload() } },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
-        if (!await HO.confirm(`„${r.name}" wirklich löschen?${S.routines.sync.configured ? ' Sie wird auch in der Magenta-App gelöscht.' : ''}`, { ok: 'Löschen', danger: true })) return
+        if (!await HO.confirm(`„${r.name}“ wirklich löschen?${S.routines.sync.configured ? ' Sie wird auch in der Magenta-App gelöscht.' : ''}`, { ok: 'Löschen', danger: true })) return
         try { const res = await HO.api(`routines/${encodeURIComponent(r.key)}`, { method: 'DELETE' }); HO.syncToast(res.sync, 'Gelöscht'); S.key = null; reload() }
         catch (e) { HO.toast(e.message, 'bad', 5000) } } }
     ])
@@ -443,7 +443,7 @@
           else if (t.dataset.act === 'logSettings') logSettingsSheet()
           else if (t.dataset.act === 'activate') {
             const res = await HO.api(`routines/${encodeURIComponent(S.key)}/activate`, { method: 'POST' })
-            HO.syncToast(res.sync, `„${S.routine.name}" aktiviert`); await loadAll(); renderAll(page)
+            HO.syncToast(res.sync, `„${S.routine.name}“ aktiviert`); await loadAll(); renderAll(page)
           }
         } catch (err) { HO.toast(err.message, 'bad', 5000) }
       }

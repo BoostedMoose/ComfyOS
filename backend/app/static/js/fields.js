@@ -11,7 +11,7 @@
   function fieldHTML(f, value) {
     const key = HO.esc(f.key), hint = f.hint ? `<span class="hint">${HO.esc(f.hint)}</span>` : ''
     if (f.widget === 'toggle') {
-      return `<label class="check" style="margin-top:12px"><input type="checkbox" data-field="${key}" ${value ? 'checked' : ''}>
+      return `<label class="check mt12"><input type="checkbox" data-field="${key}" ${value ? 'checked' : ''}>
         <span>${HO.esc(f.label)}${f.hint ? ` <span class="muted small">(${HO.esc(f.hint)})</span>` : ''}</span></label>`
     }
     let input

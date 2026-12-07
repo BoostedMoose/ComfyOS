@@ -25,12 +25,12 @@ html.no-flexgap .topbar > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-f
 html.no-flexgap .topbar > .fg-a { margin-right: 12px; } html.no-flexgap .topbar > .fg-b { margin-left: 12px; }
 html.no-flexgap .topbar .brand-sm > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 10px; }
 html.no-flexgap .topbar .brand-sm > .fg-a { margin-right: 10px; } html.no-flexgap .topbar .brand-sm > .fg-b { margin-left: 10px; }
-html.no-flexgap .conn-pill > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 7px; }
-html.no-flexgap .conn-pill > .fg-a { margin-right: 7px; } html.no-flexgap .conn-pill > .fg-b { margin-left: 7px; }
+html.no-flexgap .conn-pill > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
+html.no-flexgap .conn-pill > .fg-a { margin-right: 6px; } html.no-flexgap .conn-pill > .fg-b { margin-left: 6px; }
 html.no-flexgap .preview-bar > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 10px; }
 html.no-flexgap .preview-bar > .fg-a { margin-right: 10px; } html.no-flexgap .preview-bar > .fg-b { margin-left: 10px; }
-html.no-flexgap .bottomnav button > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 3px; }
-html.no-flexgap .bottomnav button > .fg-a { margin-bottom: 3px; } html.no-flexgap .bottomnav button > .fg-b { margin-top: 3px; }
+html.no-flexgap .bottomnav button > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 4px; }
+html.no-flexgap .bottomnav button > .fg-a { margin-bottom: 4px; } html.no-flexgap .bottomnav button > .fg-b { margin-top: 4px; }
 html.no-flexgap .brand > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
 html.no-flexgap .brand > .fg-a { margin-right: 12px; } html.no-flexgap .brand > .fg-b { margin-left: 12px; }
 html.no-flexgap .nav > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 4px; }
@@ -41,8 +41,8 @@ html.no-flexgap .card-head > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.w
 html.no-flexgap .card-head > .fg-a { margin-right: 12px; } html.no-flexgap .card-head > .fg-b { margin-left: 12px; }
 html.no-flexgap .section-head > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
 html.no-flexgap .section-head > .fg-a { margin-right: 12px; } html.no-flexgap .section-head > .fg-b { margin-left: 12px; }
-html.no-flexgap .mz > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 18px; }
-html.no-flexgap .mz > .fg-a { margin-right: 18px; } html.no-flexgap .mz > .fg-b { margin-left: 18px; }
+html.no-flexgap .mz > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 16px; }
+html.no-flexgap .mz > .fg-a { margin-right: 16px; } html.no-flexgap .mz > .fg-b { margin-left: 16px; }
 html.no-flexgap .mz-col > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 14px; }
 html.no-flexgap .mz-col > .fg-a { margin-bottom: 14px; } html.no-flexgap .mz-col > .fg-b { margin-top: 14px; }
 html.no-flexgap .mz-probe > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 14px; }
@@ -55,8 +55,8 @@ html.no-flexgap .mz-btns > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-
 html.no-flexgap .mz-btns > .fg-a { margin-right: 6px; } html.no-flexgap .mz-btns > .fg-b { margin-left: 6px; }
 html.no-flexgap .btn > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
 html.no-flexgap .btn > .fg-a { margin-right: 8px; } html.no-flexgap .btn > .fg-b { margin-left: 8px; }
-html.no-flexgap .chip > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 7px; }
-html.no-flexgap .chip > .fg-a { margin-right: 7px; } html.no-flexgap .chip > .fg-b { margin-left: 7px; }
+html.no-flexgap .chip > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
+html.no-flexgap .chip > .fg-a { margin-right: 6px; } html.no-flexgap .chip > .fg-b { margin-left: 6px; }
 html.no-flexgap .chips > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 0; }
 html.no-flexgap .chips > * { margin-right: 8px; margin-bottom: 8px; }
 html.no-flexgap .chips { margin-right: -8px; margin-bottom: -8px; }
@@ -67,8 +67,8 @@ html.no-flexgap .chips.scroll > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not
 html.no-flexgap .chips.scroll > .fg-a { margin-right: 8px; } html.no-flexgap .chips.scroll > .fg-b { margin-left: 8px; }
 html.no-flexgap .seg button > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
 html.no-flexgap .seg button > .fg-a { margin-right: 8px; } html.no-flexgap .seg button > .fg-b { margin-left: 8px; }
-html.no-flexgap .badge > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 5px; }
-html.no-flexgap .badge > .fg-a { margin-right: 5px; } html.no-flexgap .badge > .fg-b { margin-left: 5px; }
+html.no-flexgap .badge > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 4px; }
+html.no-flexgap .badge > .fg-a { margin-right: 4px; } html.no-flexgap .badge > .fg-b { margin-left: 4px; }
 html.no-flexgap .field > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 6px; }
 html.no-flexgap .field > .fg-a { margin-bottom: 6px; } html.no-flexgap .field > .fg-b { margin-top: 6px; }
 html.no-flexgap .check > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 10px; }
@@ -115,12 +115,12 @@ html.no-flexgap .wx-wind > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-
 html.no-flexgap .wx-wind > .fg-a { margin-right: 12px; } html.no-flexgap .wx-wind > .fg-b { margin-left: 12px; }
 html.no-flexgap .wx-hours > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
 html.no-flexgap .wx-hours > .fg-a { margin-right: 6px; } html.no-flexgap .wx-hours > .fg-b { margin-left: 6px; }
-html.no-flexgap .wx-hour > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 3px; }
-html.no-flexgap .wx-hour > .fg-a { margin-bottom: 3px; } html.no-flexgap .wx-hour > .fg-b { margin-top: 3px; }
+html.no-flexgap .wx-hour > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 4px; }
+html.no-flexgap .wx-hour > .fg-a { margin-bottom: 4px; } html.no-flexgap .wx-hour > .fg-b { margin-top: 4px; }
 html.no-flexgap .fp-tools.fp-toolscroll > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
 html.no-flexgap .fp-tools.fp-toolscroll > .fg-a { margin-right: 8px; } html.no-flexgap .fp-tools.fp-toolscroll > .fg-b { margin-left: 8px; }
-html.no-flexgap .stat .stat-note > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 5px; }
-html.no-flexgap .stat .stat-note > .fg-a { margin-right: 5px; } html.no-flexgap .stat .stat-note > .fg-b { margin-left: 5px; }
+html.no-flexgap .stat .stat-note > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 4px; }
+html.no-flexgap .stat .stat-note > .fg-a { margin-right: 4px; } html.no-flexgap .stat .stat-note > .fg-b { margin-left: 4px; }
 html.no-flexgap .rc-head > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
 html.no-flexgap .rc-head > .fg-a { margin-right: 12px; } html.no-flexgap .rc-head > .fg-b { margin-left: 12px; }
 html.no-flexgap .rs-hero > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
@@ -167,12 +167,12 @@ html.no-flexgap .pw-legend button > :not(.hidden) ~ :not(.hidden):not(.sidefoot)
 html.no-flexgap .pw-legend button > .fg-a { margin-right: 6px; } html.no-flexgap .pw-legend button > .fg-b { margin-left: 6px; }
 html.no-flexgap .chart-tip .pw-tip-row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
 html.no-flexgap .chart-tip .pw-tip-row > .fg-a { margin-right: 6px; } html.no-flexgap .chart-tip .pw-tip-row > .fg-b { margin-left: 6px; }
-html.no-flexgap .status-pill > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 7px; }
-html.no-flexgap .status-pill > .fg-a { margin-right: 7px; } html.no-flexgap .status-pill > .fg-b { margin-left: 7px; }
+html.no-flexgap .status-pill > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
+html.no-flexgap .status-pill > .fg-a { margin-right: 6px; } html.no-flexgap .status-pill > .fg-b { margin-left: 6px; }
 html.no-flexgap .fp-title > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
 html.no-flexgap .fp-title > .fg-a { margin-right: 6px; } html.no-flexgap .fp-title > .fg-b { margin-left: 6px; }
-html.no-flexgap .fp-wind > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 5px; }
-html.no-flexgap .fp-wind > .fg-a { margin-right: 5px; } html.no-flexgap .fp-wind > .fg-b { margin-left: 5px; }
+html.no-flexgap .fp-wind > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 4px; }
+html.no-flexgap .fp-wind > .fg-a { margin-right: 4px; } html.no-flexgap .fp-wind > .fg-b { margin-left: 4px; }
 html.no-flexgap .fp-gm .row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
 html.no-flexgap .fp-gm .row > .fg-a { margin-right: 6px; } html.no-flexgap .fp-gm .row > .fg-b { margin-left: 6px; }
 html.no-flexgap .fp-tools > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
@@ -222,8 +222,8 @@ html.no-flexgap .pv-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-fa
 html.no-flexgap .pv-wx > .fg-a { margin-bottom: 8px; } html.no-flexgap .pv-wx > .fg-b { margin-top: 8px; }
 html.no-flexgap .pv-empty > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 12px; }
 html.no-flexgap .pv-empty > .fg-a { margin-bottom: 12px; } html.no-flexgap .pv-empty > .fg-b { margin-top: 12px; }
-html.no-flexgap .fp-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 5px; }
-html.no-flexgap .fp-wx > .fg-a { margin-right: 5px; } html.no-flexgap .fp-wx > .fg-b { margin-left: 5px; }
+html.no-flexgap .fp-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 4px; }
+html.no-flexgap .fp-wx > .fg-a { margin-right: 4px; } html.no-flexgap .fp-wx > .fg-b { margin-left: 4px; }
 html.no-flexgap .pair-dev-t > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 2px; }
 html.no-flexgap .pair-dev-t > .fg-a { margin-bottom: 2px; } html.no-flexgap .pair-dev-t > .fg-b { margin-top: 2px; }
 html.no-flexgap .pair-head > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 14px; }
@@ -242,10 +242,10 @@ html.no-flexgap .fl-warn > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-
 html.no-flexgap .fl-warn > .fg-a { margin-right: 6px; } html.no-flexgap .fl-warn > .fg-b { margin-left: 6px; }
 html.no-flexgap .fl-ports > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
 html.no-flexgap .fl-ports > .fg-a { margin-right: 8px; } html.no-flexgap .fl-ports > .fg-b { margin-left: 8px; }
-html.no-flexgap .fl-ins > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 5px; }
-html.no-flexgap .fl-ins > .fg-a { margin-bottom: 5px; } html.no-flexgap .fl-ins > .fg-b { margin-top: 5px; }
-html.no-flexgap .fl-outs > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 5px; }
-html.no-flexgap .fl-outs > .fg-a { margin-bottom: 5px; } html.no-flexgap .fl-outs > .fg-b { margin-top: 5px; }
+html.no-flexgap .fl-ins > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 4px; }
+html.no-flexgap .fl-ins > .fg-a { margin-bottom: 4px; } html.no-flexgap .fl-ins > .fg-b { margin-top: 4px; }
+html.no-flexgap .fl-outs > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-top: 4px; }
+html.no-flexgap .fl-outs > .fg-a { margin-bottom: 4px; } html.no-flexgap .fl-outs > .fg-b { margin-top: 4px; }
 html.no-flexgap .fl-port > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
 html.no-flexgap .fl-port > .fg-a { margin-right: 6px; } html.no-flexgap .fl-port > .fg-b { margin-left: 6px; }
 html.no-flexgap .fl-cat.row.wrap > * { margin-right: 0; margin-bottom: 0; }
@@ -266,8 +266,8 @@ html.no-flexgap .fl-ghost > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx
 html.no-flexgap .fl-ghost > .fg-a { margin-right: 8px; } html.no-flexgap .fl-ghost > .fg-b { margin-left: 8px; }
 html.no-flexgap .fl-num > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
 html.no-flexgap .fl-num > .fg-a { margin-right: 8px; } html.no-flexgap .fl-num > .fg-b { margin-left: 8px; }
-html.no-flexgap .rg-scene > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 5px; }
-html.no-flexgap .rg-scene > .fg-a { margin-right: 5px; } html.no-flexgap .rg-scene > .fg-b { margin-left: 5px; }
+html.no-flexgap .rg-scene > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 4px; }
+html.no-flexgap .rg-scene > .fg-a { margin-right: 4px; } html.no-flexgap .rg-scene > .fg-b { margin-left: 4px; }
 html.no-flexgap .lc-top > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
 html.no-flexgap .lc-top > .fg-a { margin-right: 12px; } html.no-flexgap .lc-top > .fg-b { margin-left: 12px; }
 html.no-flexgap .lc-segs > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 8px; }
@@ -295,11 +295,14 @@ html.no-flexgap .cp-top .pv-wx > :not(.hidden) ~ :not(.hidden):not(.sidefoot):no
 html.no-flexgap .cp-top .pv-wx > * { margin-right: 4px; margin-bottom: 0; }
 html.no-flexgap .cp-top .pv-wx { margin-right: -4px; margin-bottom: -0; }
 html.no-flexgap .cp-top .pv-wx > .fg-b { margin-left: 4px; }
-@media (max-width: 520px) {
+html.no-flexgap .fwrap.row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 0; } html.no-flexgap .fwrap.row > .fg-a { margin-right: 0; } html.no-flexgap .fwrap.row > .fg-b { margin-left: 0; }
+html.no-flexgap .fwrap.row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 0; }
+html.no-flexgap .fwrap.row > * { margin-right: 10px; margin-bottom: 10px; }
+html.no-flexgap .fwrap.row { margin-right: -10px; margin-bottom: -10px; }
+html.no-flexgap .fwrap.row > .fg-b { margin-left: 10px; }
+@media (max-width: 560px) {
   html.no-flexgap .wx-warn > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 12px; }
   html.no-flexgap .wx-warn > .fg-a { margin-right: 12px; } html.no-flexgap .wx-warn > .fg-b { margin-left: 12px; }
-}
-@media (max-width: 560px) {
   html.no-flexgap .fp-tools > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot) { margin-left: 6px; }
   html.no-flexgap .fp-tools > .fg-a { margin-right: 6px; } html.no-flexgap .fp-tools > .fg-b { margin-left: 6px; }
   html.no-flexgap .fp-loc > * { margin-right: 0; margin-bottom: 0; }

@@ -60,15 +60,15 @@
 
   function connectionHTML(status) {
     const connected = !!status.connected
-    return `${connected ? `<dl class="kv" style="margin-bottom:16px"><dt>Gateway</dt><dd>${HO.esc(status.gateway || '–')}</dd>
+    return `${connected ? `<dl class="kv mb16"><dt>Gateway</dt><dd>${HO.esc(status.gateway || '–')}</dd>
         <dt>Adresse</dt><dd>${HO.esc(status.endpoint || status.address)}</dd></dl>`
-      : status.configured && status.message ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>${HO.esc(status.message)}</div></div>` : ''}
+      : status.configured && status.message ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>${HO.esc(status.message)}</div></div>` : ''}
       <form data-hb-form>
-        <label class="field" style="margin-top:0"><span>Adresse der Home Base</span><input type="text" data-hb-url value="${HO.esc(status.address || DEFAULT_ADDRESS)}"
+        <label class="field mt0"><span>Adresse der Home Base</span><input type="text" data-hb-url value="${HO.esc(status.address || DEFAULT_ADDRESS)}"
           placeholder="https://qivicon oder https://192.168.178.x" autocomplete="off"></label>
         <label class="field"><span>Passwort der Home Base</span><input type="password" data-hb-pass autocomplete="off" ${HO.pwAttrs(status.password_saved)}
           placeholder="${status.password_saved ? '' : 'Passwort der QIVICON-Weboberfläche'}"></label>
-        <label class="check" style="margin-top:12px"><input type="checkbox" data-hb-tls ${status.verify_tls ? 'checked' : ''}> TLS-Zertifikat streng prüfen</label>
+        <label class="check mt12"><input type="checkbox" data-hb-tls ${status.verify_tls ? 'checked' : ''}> TLS-Zertifikat streng prüfen</label>
         <div class="form-actions"><button class="btn primary" type="submit">Verbinden &amp; speichern</button>
           ${status.configured ? '<button class="btn" type="button" data-hb-act="test">Verbindung testen</button><button class="btn ghost danger" type="button" data-hb-act="forget">Trennen</button>' : ''}</div>
       </form>`
@@ -79,7 +79,7 @@
     const actionButtons = device => ui.removeBtn(device) + ui.actionButtons(deviceActions(device), device, PLUGIN_ID)
     const toCheck = view.devices.filter(device => device.status !== 'ok'), fine = view.devices.filter(device => device.status === 'ok')
     const found = (inbox || []).filter(entry => entry.flag !== 'IGNORED')
-    return `<div class="row between" style="margin:16px 0 10px"><span class="small muted">Geräte der Home Base</span>
+    return `<div class="row between m0 mt16 mb10"><span class="small muted">Geräte der Home Base</span>
         <button class="btn sm primary" data-hb-act="pair">${HO.icon('plus', 'sm')} Gerät hinzufügen</button></div>
       <div class="mgroups">
       ${ui.mGroup('Zu prüfen', toCheck.map(device => ui.mRow(device, device.status, actionButtons(device),
@@ -88,11 +88,11 @@
       ${ui.mGroup('Verbunden', fine.map(device => ui.mRow(device, 'ok', ui.removeBtn(device))), false)}
       ${ui.mGroup('Neu gefunden', found.map(entry => ui.mRow({ name: entry.label, id: entry.uid, type: entry.type }, 'inbox',
         `<button class="btn sm primary" data-hb-approve="${HO.esc(entry.uid)}" data-label="${HO.esc(entry.label)}">${HO.icon('plus', 'sm')} Einbinden</button>`,
-        entry.type, true)), false, 'Von der Home Base neu entdeckte Geräte. „Einbinden" nimmt sie auf – danach erscheinen sie in der Geräteliste.')}
+        entry.type, true)), false, 'Von der Home Base neu entdeckte Geräte. „Einbinden“ nimmt sie auf – danach erscheinen sie in der Geräteliste.')}
       ${ui.mGroup('Entfernt', view.removed.map(entry => ui.mRow(entry, 'removed', ui.restoreBtn(entry), '')), false,
         'In ComfyOS ausgeblendet; in der Home Base unverändert.')}
       ${!toCheck.length && !fine.length ? '<p class="small muted">Keine Geräte.</p>' : ''}
-      ${view.elsewhere ? `<p class="tiny muted" style="margin-top:8px">${view.elsewhere === 1 ? 'Ein Gerät steht' : view.elsewhere + ' Geräte stehen'}
+      ${view.elsewhere ? `<p class="tiny muted mt8">${view.elsewhere === 1 ? 'Ein Gerät steht' : view.elsewhere + ' Geräte stehen'}
         bei dem Plugin, das sie steuert (z. B. <b>Philips Hue</b>).</p>` : ''}</div>`
   }
 
@@ -102,9 +102,9 @@
     return `<div class="https-box" data-hb-magenta><div class="row between"><b>Magenta-Sync</b> <span class="badge ${badge[0]}">${badge[1]}</span></div>
       <p class="small muted">Optional, für den Umstieg: übernimmt Heizroutinen und Zuhause/Abwesend aus der Magenta-App und gleicht alle
         ${Math.round((sync.interval || 300) / 60)} Minuten sowie nach jeder Änderung automatisch ab. ComfyOS funktioniert auch ohne.</p>
-      <div class="notice" style="margin:8px 0 12px">${HO.icon('cloud', 'sm')}<div>Verbindet sich mit Telekom-Servern: gesendet werden dein Telekom-Login,
+      <div class="notice m0 mt8 mb12">${HO.icon('cloud', 'sm')}<div>Verbindet sich mit Telekom-Servern: gesendet werden dein Telekom-Login,
         Heizpläne und Zuhause/Abwesend. Ohne Einrichtung baut ComfyOS diese Verbindung nie auf.</div></div>
-      ${sync.configured ? `<div class="sync-line" style="margin:4px 0 14px">${HO.syncLine(Object.assign({}, sync, { pending: 0 }))}</div>` : ''}
+      ${sync.configured ? `<div class="sync-line m0 mt4 mb14">${HO.syncLine(Object.assign({}, sync, { pending: 0 }))}</div>` : ''}
       <form data-hb-telekom>
         <label class="field"><span>Telekom-E-Mail</span><input type="email" data-tk-user value="${HO.esc(status.telekom_username || '')}" autocomplete="username"
           placeholder="name@example.de"></label>

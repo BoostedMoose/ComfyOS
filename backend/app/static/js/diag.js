@@ -111,7 +111,7 @@
     const row = (label, value) => `<div class="li"><div class="grow">${label}</div><div class="small">${value}</div></div>`
     page.innerHTML = `
       <div class="section-head"><div><h2>Diagnose</h2><div class="small muted">Womit dieses Gerät ComfyOS anzeigt – nichts davon verlässt das Gerät.</div></div>
-        <div class="row"><button class="btn sm" data-act="copy">${HO.icon('list', 'sm')} Angaben kopieren</button><a class="btn sm ghost" href="#settings" style="text-decoration:none">Zurück</a></div></div>
+        <div class="row"><button class="btn sm" data-act="copy">${HO.icon('list', 'sm')} Angaben kopieren</button><a class="btn sm ghost no-ul" href="#settings">Zurück</a></div></div>
       <section class="card" id="diagDevice"><div class="card-head"><div><div class="eyebrow">Gerät</div><h3>${HO.esc(b.browser)}</h3></div>${HO.icon('device')}</div>
         <div class="list">${row('System', HO.esc(b.system))}
           ${row('Bildschirm', `${window.innerWidth} × ${window.innerHeight} Punkte · Pixeldichte ${window.devicePixelRatio || 1}`)}
@@ -127,12 +127,12 @@
           „Voll“ hebt zusätzlich die feste Begrenzung der Bildrate auf: Animationen im Grundriss laufen so flüssig, wie das Gerät es sich leisten kann, ohne dass die Bedienung stockt – das kostet mehr Rechenleistung und Akku.</p>
         <div class="seg" id="diagMode" role="group" aria-label="Leistungsstufe">${[['auto', 'Automatisch'], ['high', 'Voll'], ['low', 'Sparsam']]
           .map(([m, label]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'active' : ''}" aria-pressed="${mode === m}">${label}</button>`).join('')}</div>
-        <div class="form-actions" style="margin-top:14px"><button class="btn" data-act="frames">${HO.icon('gauge', 'sm')} Bildrate messen</button>
+        <div class="form-actions mt14"><button class="btn" data-act="frames">${HO.icon('gauge', 'sm')} Bildrate messen</button>
           <button class="btn ghost" data-act="reload">${HO.icon('refresh', 'sm')} Neu laden</button></div>
         <p class="small" id="diagFrames" aria-live="polite"></p></section>
       <section class="card" id="diagPointer"><div class="card-head"><div><div class="eyebrow">Zeiger</div><h3>Probefläche</h3></div>${HO.icon('move')}</div>
         <p class="small muted">Tippen, ziehen oder mit zwei Fingern spreizen: darunter steht, was beim Browser ankommt.</p>
-        <div id="diagPad" style="height:160px;border-radius:14px;border:1px dashed var(--line-2);background:var(--card-2);touch-action:none;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none"><span class="muted small">hier tippen</span></div>
+        <div id="diagPad" class="diag-pad"><span class="muted small">hier tippen</span></div>
         <p class="small" id="diagPadOut" aria-live="polite">Noch nichts angekommen.</p></section>`
 
     const out = page.querySelector('#diagPadOut'), pad = page.querySelector('#diagPad'), down = new Map()

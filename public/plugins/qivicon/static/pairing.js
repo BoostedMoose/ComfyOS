@@ -20,7 +20,7 @@ window.HO = window.HO || {};
     let cat = null, byId = {}, vendorIdx = null, det = null, query = '', view = 0, onBack = null, added = false, rooms = []
     const handled = new Set(), pending = []   // devices that newly appeared: already set up, or still to be named
     HO.api('rooms').then(r => { rooms = (r || []).filter(x => x.room_id && !String(x.room_id).startsWith('plan:')) }).catch(() => {})
-    const roomSelect = uid => rooms.length ? `<label class="field" style="margin:0"><span>Raum</span><select data-room-for="${HO.esc(uid)}">
+    const roomSelect = uid => rooms.length ? `<label class="field m0"><span>Raum</span><select data-room-for="${HO.esc(uid)}">
         <option value="">— später zuordnen —</option>${rooms.map(r => `<option value="${HO.esc(r.room_id)}">${HO.esc(r.name)}</option>`).join('')}</select></label>` : ''
     const s = HO.sheet({ title: 'Gerät hinzufügen', wide: true, body: '<div class="spinner"></div>' })
     const close = s.close
@@ -30,7 +30,7 @@ window.HO = window.HO || {};
     const devRows = (list, withVendor) => list.length ? list.map(d => `<button class="pair-dev" data-dev="${HO.esc(d.id)}">${thumb(d.image)}
         <span class="pair-dev-t"><span>${HO.esc(d.name)}${d.beta ? ' <span class="badge warn">Beta</span>' : ''}</span>
         <span class="tiny muted">${HO.esc(withVendor ? [d.vendor, d.subtitle].filter(Boolean).join(' · ') : d.subtitle)}</span></span>${HO.icon('chevron', 'sm')}</button>`).join('')
-      : '<p class="small muted" style="padding:8px 12px">Nichts gefunden.</p>'
+      : '<p class="small muted pad-note">Nichts gefunden.</p>'
     const vendorRows = () => cat.vendors.map((v, i) => `<button data-vendor="${i}"><span class="grow">${HO.esc(v.name)}</span>
         <span class="badge">${v.devices.length}</span>${HO.icon('chevron', 'sm')}</button>`).join('')
     function listHTML() {
@@ -40,16 +40,16 @@ window.HO = window.HO || {};
     }
 
     function vendorsView() {
-      show(`${cat.notice ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('info', 'sm')}<div>${HO.esc(cat.notice)}</div></div>` : ''}
-        <p class="small muted" style="margin-top:0">Wähle den Hersteller und dann dein Gerät – du bekommst die passende Anleitung zum Anlernen.</p>
+      show(`${cat.notice ? `<div class="notice warn mb12">${HO.icon('info', 'sm')}<div>${HO.esc(cat.notice)}</div></div>` : ''}
+        <p class="small muted mt0">Wähle den Hersteller und dann dein Gerät – du bekommst die passende Anleitung zum Anlernen.</p>
         ${cat.source === 'cloud' ? `<p class="tiny muted">${HO.icon('cloud', 'sm')} Hersteller, Bilder und Anleitungen lädt ComfyOS aus dem Gerätekatalog der Telekom (mit dem Katalog-Zugang deiner Home Base). Dein Browser verbindet sich dabei nicht selbst mit Telekom.</p>` : ''}
-        <input type="search" id="pairQ" placeholder="Hersteller oder Gerät suchen" value="${HO.esc(query)}" autocomplete="off" style="width:100%;margin-bottom:10px">
+        <input type="search" id="pairQ" placeholder="Hersteller oder Gerät suchen" value="${HO.esc(query)}" autocomplete="off" class="w100 mb10">
         <div class="menu-list" id="pairList">${listHTML()}</div>`)
     }
     function devicesView(i) {
       vendorIdx = i
       const v = cat.vendors[i]
-      show(`${backBtn('Hersteller')}<h3 style="margin:0 0 10px">${HO.esc(v.name)}</h3>
+      show(`${backBtn('Hersteller')}<h3 class="m0 mb10">${HO.esc(v.name)}</h3>
         <div class="menu-list">${devRows(v.devices.map(d => ({ ...d, vendor: v.name })), false)}</div>`, vendorsView)
     }
     async function prepareView(id) {
@@ -66,7 +66,7 @@ window.HO = window.HO || {};
           <h3>${HO.esc(det.name)}</h3>${det.subtitle ? `<div class="tiny muted">${HO.esc(det.subtitle)}</div>` : ''}</div></div>
         ${stepsHTML(det.steps)}
         ${det.hints.length ? `<details class="pair-more"><summary class="small muted">Tipps &amp; Hinweise</summary>${stepsHTML(det.hints)}</details>` : ''}
-        ${det.setup === 'steps' ? `<div class="notice" style="margin-top:12px">${HO.icon('info', 'sm')}<div>Nach dem Finden braucht dieses Gerät weitere Angaben (z. B. WLAN oder Zugangsdaten). Die Einrichtung schließt du dann in der QIVICON-Oberfläche ab.</div></div>` : ''}
+        ${det.setup === 'steps' ? `<div class="notice mt12">${HO.icon('info', 'sm')}<div>Nach dem Finden braucht dieses Gerät weitere Angaben (z. B. WLAN oder Zugangsdaten). Die Einrichtung schließt du dann in der QIVICON-Oberfläche ab.</div></div>` : ''}
         <div class="pair-actions">${action}</div>`, back)
     }
     async function searchView() {
@@ -91,8 +91,8 @@ window.HO = window.HO || {};
             seen.add(f.uid)
             box.insertAdjacentHTML('beforeend', `<div class="pair-found"><div class="row">${thumb(d.image)}<div class="grow"><b>Gefunden: ${HO.esc(d.name)}</b>
                 <div class="tiny muted">${HO.esc(f.uid)}</div></div></div>
-              ${d.setup === 'steps' ? '<p class="small muted" style="margin:0">Einrichtung bitte in der QIVICON-Oberfläche abschließen – danach erscheint das Gerät in ComfyOS.</p>'
-                : `<label class="field" style="margin:0"><span>Name</span><input type="text" data-name-for="${HO.esc(f.uid)}" value="${HO.esc(d.name)}" maxlength="40"></label>
+              ${d.setup === 'steps' ? '<p class="small muted m0">Einrichtung bitte in der QIVICON-Oberfläche abschließen – danach erscheint das Gerät in ComfyOS.</p>'
+                : `<label class="field m0"><span>Name</span><input type="text" data-name-for="${HO.esc(f.uid)}" value="${HO.esc(d.name)}" maxlength="40"></label>
                    ${roomSelect(f.uid)}<button class="btn primary" data-approve="${HO.esc(f.uid)}">${HO.icon('plus', 'sm')} Einbinden</button>`}</div>`)
           }
         } catch (e) { /* next round */ }
@@ -110,7 +110,7 @@ window.HO = window.HO || {};
       wait.innerHTML = seen.size
         ? `<h3>Suche beendet</h3><p class="small muted">Gefundene Geräte unten einbinden.</p>`
         : `<h3>Kein Gerät gefunden</h3><p class="small muted">Ist das Gerät im Verbindungsmodus und nah genug an der Home Base?</p>
-           ${det.reset.length ? `<div style="text-align:left"><p class="small"><b>War es schon einmal verbunden? Dann zuerst zurücksetzen:</b></p>${stepsHTML(det.reset)}</div>` : ''}`
+           ${det.reset.length ? `<div class="ta-left"><p class="small"><b>War es schon einmal verbunden? Dann zuerst zurücksetzen:</b></p>${stepsHTML(det.reset)}</div>` : ''}`
       wait.insertAdjacentHTML('beforeend', `<div class="pair-actions"><button class="btn" data-back>Zurück</button><button class="btn primary" data-search>${HO.icon('refresh', 'sm')} Erneut suchen</button></div>`)
     }
     async function approve(uid, btn) {

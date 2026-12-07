@@ -279,6 +279,13 @@ Old browsers, static: nothing in CSS and scripts that Safari 13 (iPadOS 13.4) do
 `compat.css` matches `app.css` (otherwise `python dev/make_compat_css.py`), `compat.js` loads first and only attaches it
 when needed; no inline distances (`style="…gap…"`) in flex containers. The effect in the browser is checked by `ui/ui_compat.py`.
 
+### core/test_design.py *(4 sections, since 0.34)*
+Design system (`dev/docs/design.md`), static: (1) below `:root` of `app.css` no hex colour and no `rgb()`/`rgba()` but a
+veil of pure black or white; (2) radii, font sizes, font weights and the durations of transitions only from the tokens
+and scales; (3) one focus ring, the block for `prefers-reduced-motion`, no toggle dressed as the primary button;
+(4) scripts without static inline styles (`style="…"` only with a computed value) and without colour values outside
+the files where a colour is data. **A new step of a scale goes into `design.md` and into this test.**
+
 ### core/test_brand.py *(5 sections)*
 No "homeos" in the source, license format `COS1`, `brand.py`; **moving package** (since 0.20 with the credentials of the
 plugins): export, import, forged and broken packages, minimum length of the password; license and push keys never move along.

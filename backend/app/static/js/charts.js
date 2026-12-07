@@ -127,7 +127,7 @@
       el.innerHTML = `<svg width="${W}" height="${total}" viewBox="0 0 ${W} ${total}">
         <defs><linearGradient id="istGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)" stop-opacity=".30"/><stop offset="1" style="stop-color:var(--accent)" stop-opacity="0"/></linearGradient>
           <linearGradient id="valveGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--valve)" stop-opacity=".75"/><stop offset="1" style="stop-color:var(--valve)" stop-opacity=".2"/></linearGradient>
-          <pattern id="demandHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" style="stroke:var(--valve)" stroke-width="2" stroke-opacity=".55"/></pattern></defs>
+          <pattern id="demandHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="st-valve" stroke-width="2" stroke-opacity=".55"/></pattern></defs>
         ${grid}${xa}${laneSVG}
         ${area ? `<path class="ist-area" d="${area}"/>` : ''}
         ${soll ? `<path class="soll" d="${soll}"/>` : ''}
@@ -146,7 +146,7 @@
         cross.setAttribute('x1', bx); cross.setAttribute('x2', bx)
         const d = new Date(best.t * 1000)
         tip.innerHTML = `<b>${d.toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b><br>` +
-          `<span style="color:var(--accent-text)">Ist ${HO.temp(best.ist, true)}</span>` + (best.soll != null ? ` · <span style="color:var(--soll)">Soll ${HO.temp(best.soll, true)}</span>` : '') +
+          `<span class="c-accent">Ist ${HO.temp(best.ist, true)}</span>` + (best.soll != null ? ` · <span class="c-soll">Soll ${HO.temp(best.soll, true)}</span>` : '') +
           (laneMode === 'valve' && best.valve != null ? `<br>Ventil ${best.valve > 0 ? best.valve + ' % auf' : 'zu'}`
             : laneMode === 'demand' && laneVal(best) != null ? `<br>Heizbedarf ${laneVal(best) ? 'ja' : 'nein'} <span class="muted">(abgeleitet)</span>` : '')
         tip.classList.remove('hidden')
@@ -225,7 +225,7 @@
         ${grid}${xa}${marks}
         <line class="cross" y1="${m.t}" y2="${H - m.b}" x1="-10" x2="-10"/>
         <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/>
-      </svg><div class="chart-tip hidden"></div><div class="tiny muted" style="text-align:right">Watt</div>${legend}`
+      </svg><div class="chart-tip hidden"></div><div class="tiny muted ta-right">Watt</div>${legend}`
       const svg = el.querySelector('svg'), cross = svg.querySelector('.cross'), tip = el.querySelector('.chart-tip')
       const ref = (shown.find(s => s.pts.length) || sets[0]).pts
       const near = (pts, t) => { let best = null; for (const p of pts) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p; return best }

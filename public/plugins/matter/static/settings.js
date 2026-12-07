@@ -53,23 +53,23 @@
       }
     })
     return `<svg viewBox="0 0 ${size} ${size}" width="168" height="168" role="img" aria-label="QR-Code zum Koppeln" shape-rendering="crispEdges"
-      style="border-radius:8px;flex:none"><rect width="${size}" height="${size}" fill="white"></rect><path d="${path}" fill="black"></path></svg>`
+      class="qr"><rect width="${size}" height="${size}" fill="white"></rect><path d="${path}" fill="black"></path></svg>`
   }
 
   /* Tile content while Node.js is missing: what will be downloaded, from where, and the button. */
   function setupHTML(status) {
     const runtime = status.runtime || {}
     if (!runtime.supported) {
-      return `<p class="small muted" style="margin-top:4px">${HINT_SETUP}</p>
+      return `<p class="small muted mt4">${HINT_SETUP}</p>
         <div class="notice warn">${HO.icon('warn', 'sm')}<div>${HO.esc(runtime.unsupported_text || 'Für dieses System gibt es kein Node.js.')}</div></div>`
     }
-    return `<p class="small muted" style="margin-top:4px">${HINT_SETUP}</p>
-      ${status.problem ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>${HO.esc(status.problem)}</div></div>` : ''}
+    return `<p class="small muted mt4">${HINT_SETUP}</p>
+      ${status.problem ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>${HO.esc(status.problem)}</div></div>` : ''}
       <div class="notice">${HO.icon('globe', 'sm')}<div class="grow">„Einrichten“ lädt einmalig Node.js ${HO.esc(runtime.version)} von
         <b>${HO.esc(runtime.host)}</b> (rund ${runtime.megabytes} MB) und prüft die Prüfsumme. Dabei erfährt nodejs.org die
         IP-Adresse dieses Anschlusses. Sonst wird nichts geladen – auch später nicht.
-        <details style="margin-top:6px"><summary class="tiny muted">Einzelheiten</summary>
-          <dl class="kv small"><dt>Datei</dt><dd>${HO.esc(runtime.file)}</dd><dt>SHA-256</dt><dd style="word-break:break-all">${HO.esc(runtime.sha256)}</dd></dl>
+        <details class="mt6"><summary class="tiny muted">Einzelheiten</summary>
+          <dl class="kv small"><dt>Datei</dt><dd>${HO.esc(runtime.file)}</dd><dt>SHA-256</dt><dd class="break-all">${HO.esc(runtime.sha256)}</dd></dl>
         </details></div></div>
       <div class="form-actions"><button class="btn primary" data-act="install">${HO.icon('plus', 'sm')} Einrichten</button></div>`
   }
@@ -81,32 +81,32 @@
     const rows = controllers.map(controller => `<details class="mrow"><summary><span class="mrow-name">${HO.esc(controller.name)}</span>
         <span class="mrow-sub small muted">Controller ${controller.number}</span><span class="badge ok">gekoppelt</span></summary>
       <div class="mrow-body">
-        <label class="field" style="margin-top:0"><span>Name in ComfyOS</span>
+        <label class="field mt0"><span>Name in ComfyOS</span>
           <div class="row"><input type="text" maxlength="40" value="${HO.esc(controller.name)}" data-controller-name="${controller.index}"
-            autocomplete="off" style="flex:1;min-width:0"><button class="btn sm" data-rename="${controller.index}">Speichern</button></div>
+            autocomplete="off" class="grow"><button class="btn sm" data-rename="${controller.index}">Speichern</button></div>
           <span class="hint tiny muted">Leer lassen = der Name, den der Controller mitbringt.</span></label>
-        <div class="row wrap" style="margin-top:10px">
+        <div class="row wrap mt10">
           <button class="btn sm ghost danger" data-controller="${controller.index}" data-name="${HO.esc(controller.name)}">${HO.icon('trash', 'sm')} Entfernen</button>
         </div></div></details>`)
     const openUntil = pairing && pairing.open_until ? new Date(pairing.open_until * 1000) : null
-    const codeBlock = pairing && openUntil ? `<div class="row g8 wrap" style="align-items:center;margin-top:10px">${qrSVG(pairing.rows)}
+    const codeBlock = pairing && openUntil ? `<div class="row g8 wrap ai-center mt10">${qrSVG(pairing.rows)}
         <div class="grow"><div class="eyebrow">Zahlencode</div>
-          <div style="font-size:1.4rem;letter-spacing:.06em;font-variant-numeric:tabular-nums" data-code>${HO.esc(formatCode(pairing.manual))}</div>
-          <p class="tiny muted" style="margin:6px 0 0">Kopplung offen bis ${HO.esc(openUntil.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr.
+          <div class="pair-code" data-code>${HO.esc(formatCode(pairing.manual))}</div>
+          <p class="tiny muted m0 mt6">Kopplung offen bis ${HO.esc(openUntil.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr.
             In der Alexa-, Home- oder Google-Home-App „Gerät hinzufügen → Matter“ wählen und den Code scannen oder eintippen.</p>
-          <div style="margin-top:8px"><button class="btn sm" data-act="closeWindow">Kopplung schließen</button></div></div></div>` : ''
+          <div class="mt8"><button class="btn sm" data-act="closeWindow">Kopplung schließen</button></div></div></div>` : ''
     return `<details class="mgroup" data-g="Kopplung" open><summary><span>Kopplung</span><span class="badge">${controllers.length}</span></summary>
-      ${controllers.length ? `<div class="mlist" style="margin-top:6px">${rows.join('')}</div>` : '<p class="small muted" style="margin:6px 0 0">Noch kein Controller gekoppelt.</p>'}
+      ${controllers.length ? `<div class="mlist mt6">${rows.join('')}</div>` : '<p class="small muted m0 mt6">Noch kein Controller gekoppelt.</p>'}
       ${codeBlock || `<div class="form-actions"><button class="btn primary" data-act="openWindow">${HO.icon('plus', 'sm')} Kopplung öffnen</button></div>
-        <p class="tiny muted" style="margin:6px 0 0">Öffnet die Bridge für 15 Minuten und zeigt Zahlencode und QR-Code. Jeder weitere Controller koppelt auf demselben Weg.</p>`}
+        <p class="tiny muted m0 mt6">Öffnet die Bridge für 15 Minuten und zeigt Zahlencode und QR-Code. Jeder weitere Controller koppelt auf demselben Weg.</p>`}
       </details>`
   }
 
   /* One row of the share list: name, kind, and the switch "für Matter sichtbar". */
   function shareRow(item) {
     const on = item.shared
-    return `<div class="row g8 mt-share" data-share-row data-name="${HO.esc(String(item.name || '').toLowerCase())}" style="align-items:center;padding:6px 0">
-      <span class="grow" style="min-width:0"><span>${HO.esc(item.name)}</span>
+    return `<div class="row g8 mt-share ai-center py6" data-share-row data-name="${HO.esc(String(item.name || '').toLowerCase())}">
+      <span class="grow minw0"><span>${HO.esc(item.name)}</span>
         <span class="small muted"> · ${HO.esc(KIND_LABELS[item.kind] || '')}${item.locked ? ' · gesperrt' : ''}</span></span>
       <button class="room-switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-share="${HO.esc(item.key)}" data-on="${on ? 0 : 1}"
         title="Für Matter sichtbar" aria-label="${HO.esc(item.name)} für Matter sichtbar"></button></div>`
@@ -116,7 +116,7 @@
   function bulkSwitch(bulkKey, items, label) {
     const shared = items.filter(item => item.shared).length
     const allOn = items.length > 0 && shared === items.length
-    return `<span class="small muted" style="margin-right:6px">${shared ? (allOn ? 'alle' : `${shared} von ${items.length}`) : ''}</span>
+    return `<span class="small muted mr6">${shared ? (allOn ? 'alle' : `${shared} von ${items.length}`) : ''}</span>
       <button class="room-switch ${allOn ? 'on' : ''} ${shared && !allOn ? 'part' : ''}" role="switch" aria-checked="${allOn}" data-bulk="${HO.esc(bulkKey)}"
         data-on="${allOn ? 0 : 1}" title="${HO.esc(label)}" aria-label="${HO.esc(label)}"></button>`
   }
@@ -126,7 +126,7 @@
     if (!items.length) return ''
     return `<details class="mgroup mt-block" data-g="${HO.esc(groupKey)}"><summary><span class="grow">${HO.esc(title)}</span>
         ${bulkSwitch(bulkKey, items, `${title}: alle für Matter sichtbar`)}</summary>
-      ${hint ? `<p class="tiny muted" style="margin:2px 0 4px">${hint}</p>` : ''}${items.map(shareRow).join('')}</details>`
+      ${hint ? `<p class="tiny muted m0 mt2 mb4">${hint}</p>` : ''}${items.map(shareRow).join('')}</details>`
   }
 
   /* Devices of ComfyOS by bulk key: all, a room or a floor plan group (members come from the floor plan). */
@@ -154,18 +154,18 @@
     const tooMany = shares.used > (shares.advice || 50)
     return `<details class="mgroup" data-g="Freigaben"><summary><span>Für Matter sichtbar</span>
         <span class="badge" data-share-count>${shares.used} freigegeben</span></summary>
-      <p class="tiny muted" style="margin:4px 0 8px">${HINT_SHARE}</p>
-      ${tooMany ? `<div class="notice warn" style="margin-bottom:8px">${HO.icon('warn', 'sm')}<div class="small">Mehr als ${shares.advice || 50} Geräte an einer Bridge:
+      <p class="tiny muted m0 mt4 mb8">${HINT_SHARE}</p>
+      ${tooMany ? `<div class="notice warn mb8">${HO.icon('warn', 'sm')}<div class="small">Mehr als ${shares.advice || 50} Geräte an einer Bridge:
         Alexa wird damit bei manchen Echo-Modellen langsam oder verliert Geräte. Klappt etwas nicht, zuerst die Zahl verringern.</div></div>` : ''}
-      <div class="row g8 wrap" style="align-items:center;margin-bottom:6px">
-        <input type="text" data-share-search placeholder="Gerät suchen …" value="${HO.esc(searchText)}" autocomplete="off" style="flex:1;min-width:140px">
+      <div class="row g8 wrap ai-center mb6">
+        <input type="text" data-share-search placeholder="Gerät suchen …" value="${HO.esc(searchText)}" autocomplete="off" class="grow minw140">
         <button class="btn sm" data-bulk="all" data-on="1">${HO.icon('check', 'sm')} Alle</button>
         <button class="btn sm ghost" data-bulk="all" data-on="0">Keine</button></div>
       <div class="mgroups">
         ${shareBlock('Die Wohnung als Geräte', 'Die Wohnung als Geräte', offered.filter(item => item.group === 'home'), 'home',
           '„&lt;Raum&gt; Licht“, „Alle Lichter“, Hausszenen und „Zuhause“ – für Sprachbefehle ohne Gruppen in der Alexa- oder Home-App.')}
-        ${groupBlocks.length ? `<div class="eyebrow" style="margin:10px 0 2px">Gruppen aus dem Grundriss</div>${groupBlocks.join('')}` : ''}
-        ${rooms.length ? `<div class="eyebrow" style="margin:10px 0 2px">Räume</div>` : ''}
+        ${groupBlocks.length ? `<div class="eyebrow m0 mt10 mb2">Gruppen aus dem Grundriss</div>${groupBlocks.join('')}` : ''}
+        ${rooms.length ? `<div class="eyebrow m0 mt10 mb2">Räume</div>` : ''}
         ${rooms.map(room => shareBlock('Raum ' + room, room, bulkItems('room:' + room), 'room:' + room)).join('')}
       </div>
       ${offered.length ? '' : '<p class="small muted">Noch keine Geräte in ComfyOS.</p>'}</details>`
@@ -201,8 +201,8 @@
   /* One commissioned Matter device with its "Entfernen" button. */
   function nodeRow(node) {
     const note = attestationNote(node.attestation)
-    return `<div class="row g8" style="align-items:center;margin-top:6px">
-      <span class="grow" style="min-width:0">${HO.esc(node.name)}<span class="small muted"> · ${HO.esc(node.vendor || 'Matter')}
+    return `<div class="row g8 ai-center mt6">
+      <span class="grow minw0">${HO.esc(node.name)}<span class="small muted"> · ${HO.esc(node.vendor || 'Matter')}
         · ${node.devices} ${node.devices === 1 ? 'Gerät' : 'Geräte'}${node.online ? '' : ' · nicht erreichbar'}${note ? ' · ' + HO.esc(note) : ''}</span></span>
       <button class="btn sm ghost danger" data-node="${HO.esc(node.node)}" data-name="${HO.esc(node.name)}">${HO.icon('trash', 'sm')} Entfernen</button></div>`
   }
@@ -219,11 +219,11 @@
   function controllerHTML(ui, tools, status, devices) {
     const nodes = status.nodes || [], shown = devices.devices || [], found = devices.new || []
     return `<details class="mgroup" data-g="Matter-Geräte"><summary><span>Matter-Geräte einbinden</span><span class="badge">${nodes.length}</span></summary>
-      <p class="tiny muted" style="margin:4px 0 6px">${HINT_CONTROLLER}</p>
+      <p class="tiny muted m0 mt4 mb6">${HINT_CONTROLLER}</p>
       ${nodes.map(nodeRow).join('')}
-      <form data-pair-form style="margin-top:10px"><label class="field" style="margin-top:0"><span>Code aus „Teilen“</span>
+      <form data-pair-form class="mt10"><label class="field mt0"><span>Code aus „Teilen“</span>
         <div class="row"><input type="text" name="code" maxlength="260" required placeholder="1234-567-8901 oder MT:…" autocomplete="off"
-          inputmode="text" style="flex:1;min-width:0"><button class="btn primary" type="submit">${HO.icon('plus', 'sm')} Gerät hinzufügen</button></div></label></form>
+          inputmode="text" class="grow"><button class="btn primary" type="submit">${HO.icon('plus', 'sm')} Gerät hinzufügen</button></div></label></form>
       </details>
       ${ui.mGroup('Neu über Matter', found.map(device => newDeviceRow(ui, tools, device)), found.length > 0 && found.length <= 6,
         'Über Matter eingebunden, aber noch nicht in ComfyOS übernommen.')}
@@ -235,10 +235,10 @@
   function contentHTML(ui, tools, status, devices) {
     if (!status.runtime || !status.runtime.installed) return setupHTML(status)
     const notice = status.problem || (status.online ? '' : 'Matter startet gerade …')
-    return `${notice ? `<div class="notice ${status.problem ? 'warn' : ''}" style="margin-bottom:12px">${HO.icon(status.problem ? 'warn' : 'refresh', 'sm')}<div>${HO.esc(notice)}</div></div>` : ''}
+    return `${notice ? `<div class="notice ${status.problem ? 'warn' : ''} mb12">${HO.icon(status.problem ? 'warn' : 'refresh', 'sm')}<div>${HO.esc(notice)}</div></div>` : ''}
       ${status.online ? summaryHTML(status) : ''}
       <div class="mgroups">${status.online ? pairingHTML(status) : ''}${sharesHTML(status)}${status.online ? controllerHTML(ui, tools, status, devices) : ''}</div>
-      <p class="tiny muted" style="margin-top:12px">${HO.icon('shield', 'sm')} ${HINT_PORTS}</p>`
+      <p class="tiny muted mt12">${HO.icon('shield', 'sm')} ${HINT_PORTS}</p>`
   }
 
   /* Clicks in the tile: set up, open and close the window, remove a controller, share a device, adopt, remove a node. */
@@ -258,7 +258,7 @@
       }
       if (target.dataset.act === 'install') {
         target.disabled = true
-        HO.toast('Node.js wird geladen …', 'ok', 4000)
+        HO.toast('Node.js wird geladen …', 'info', 4000)
         await tools.api('runtime/install', { method: 'POST' })
         HO.toast('Matter ist eingerichtet')
         HO.refreshConn()
@@ -315,7 +315,7 @@
   async function pairDevice(form, tools) {
     const button = form.querySelector('button')
     button.disabled = true
-    HO.toast('Gerät wird gekoppelt – das dauert bis zu einer Minute …', 'ok', 6000)
+    HO.toast('Gerät wird gekoppelt – das dauert bis zu einer Minute …', 'info', 6000)
     try {
       await tools.api('controller/pair', { method: 'POST', body: { code: form.elements.code.value.trim() } })
       HO.toast('Gerät eingebunden – unter „Neu über Matter“ übernehmen.', 'ok', 6000)

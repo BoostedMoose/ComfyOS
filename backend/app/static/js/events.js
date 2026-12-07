@@ -44,13 +44,13 @@
         <div class="ev-meta">${new Date(e.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} · ${HO.esc((TYPES[e.type] || [0, e.type])[1])}</div></div></div>`
     }
     const card = (cat, title, st, unit) => `<div class="stat"><span>${title}</span><b>${st.entries}</b><span>${unit} · ${(st.bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} KB</span>
-      <div class="row" style="margin-top:10px"><a class="btn sm" href="/api/logs/${cat}/export" download>${HO.icon('download', 'sm')}</a>
+      <div class="row mt10"><a class="btn sm" href="/api/logs/${cat}/export" download>${HO.icon('download', 'sm')}</a>
       <button class="btn sm danger" data-clear="${cat}">${HO.icon('trash', 'sm')}</button></div></div>`
     const logs = `<section class="card"><div class="card-head"><div><h3>Logs</h3><div class="small muted">Automatische Aufbewahrung: 13 Monate (Jahresabdeckung) · JSONL pro Monat · Export je Kategorie</div></div></div>
-      <div class="stats" style="margin-top:0">${card('events', 'Ereignisse', es, 'Einträge')}${card('heating', 'Heizverlauf', hs, 'Messpunkte')}${card('power', 'Stromverbrauch', ps, 'Messpunkte')}${card('messages', 'Meldungen', ms, 'Einträge')}</div></section>`
-    HO.setHTML(page, `<section class="section"><div class="chips scroll" style="margin-bottom:6px"><span class="chip ${filter === 'all' ? 'active' : ''}" data-f="all">Alle</span>
+      <div class="stats mt0">${card('events', 'Ereignisse', es, 'Einträge')}${card('heating', 'Heizverlauf', hs, 'Messpunkte')}${card('power', 'Stromverbrauch', ps, 'Messpunkte')}${card('messages', 'Meldungen', ms, 'Einträge')}</div></section>`
+    HO.setHTML(page, `<section class="section"><div class="chips scroll mb6"><span class="chip ${filter === 'all' ? 'active' : ''}" data-f="all">Alle</span>
         ${present.map(t => `<span class="chip ${filter === t ? 'active' : ''}" data-f="${t}">${HO.icon(TYPES[t][0], 'sm')}${TYPES[t][1]}</span>`).join('')}</div>
-        <div class="card" style="padding-top:4px">${html || `<div class="empty">${HO.icon('activity')}<div>Noch keine Ereignisse.</div></div>`}
+        <div class="card pt4">${html || `<div class="empty">${HO.icon('activity')}<div>Noch keine Ereignisse.</div></div>`}
           ${all.length > SHORT ? `<button class="ev-more" data-more aria-expanded="${expanded}">${HO.icon('chevron', 'sm')}
             ${expanded ? 'Nur die letzten ' + SHORT + ' anzeigen' : 'Alle ' + all.length + ' anzeigen'}</button>` : ''}</div></section>
       ${logs}`)

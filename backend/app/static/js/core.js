@@ -845,12 +845,22 @@ window.HO = window.HO || {};
       return !!ok
     } catch (e) { return false }
   }
-  HO.toast = (msg, kind = 'ok', ms = 3600) => {
+  /* Toast: the result of an action in one line. Kinds: ok (done), info (under way, neutral), warn (something is missing
+     or was not done), bad (failed). It stays as long as its text needs (4 s, one more per 20 characters above 40, a
+     failure at least 6 s – `ms` sets it by hand), is announced to screen readers and closes on a tap. */
+  const TOAST_ICON = { ok: 'check', info: 'info', warn: 'warn', bad: 'close' }
+  HO.toast = (msg, kind = 'ok', ms) => {
+    const text = String(msg == null ? '' : msg)
+    if (ms == null) ms = Math.max(kind === 'bad' ? 6000 : 4000, 4000 + Math.max(0, text.length - 40) * 50)
     const el = document.createElement('div')
     el.className = 'toast ' + kind
-    el.innerHTML = HO.icon(kind === 'bad' ? 'warn' : kind === 'warn' ? 'info' : 'check') + `<div>${HO.esc(msg)}</div>`
+    el.setAttribute('role', kind === 'bad' ? 'alert' : 'status')
+    el.innerHTML = HO.icon(TOAST_ICON[kind] || 'check') + `<div>${HO.esc(text)}</div>`
     document.getElementById('toasts').appendChild(el)
-    setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300) }, ms)
+    let gone = false
+    const out = () => { if (gone) return; gone = true; el.classList.add('out'); setTimeout(() => el.remove(), 160) }
+    el.addEventListener('click', out)
+    setTimeout(out, ms)
   }
   /* ---------- Live stream (SSE): ONE connection for the whole app.
      Pages register with HO.live.on(fn) and get a function for unregistering. The connection stays across
@@ -924,7 +934,7 @@ window.HO = window.HO || {};
     let drag = null
     const place = (panel, dy) => {
       panel.style.transform = dy ? `translateY(${dy.toFixed(1)}px)` : ''
-      if (o.dim) o.dim.style.backgroundColor = dy ? `rgba(5, 6, 9, ${(0.62 * Math.max(0.25, 1 - dy / panel.offsetHeight)).toFixed(3)})` : ''
+      if (o.dim) o.dim.style.backgroundColor = dy ? `rgba(8, 8, 10, ${(0.62 * Math.max(0.25, 1 - dy / panel.offsetHeight)).toFixed(3)})` : ''
     }
     root.addEventListener('pointerdown', e => {
       const grip = e.target.closest ? e.target.closest(o.grip) : null
@@ -962,20 +972,42 @@ window.HO = window.HO || {};
   }
 
   /* ---------- Sheet (Bottom-Sheet am Handy, Dialog am Desktop) */
+  let sheetSeq = 0
+  const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
   HO.sheet = function ({ title, body = '', actions = [], wide = false, onMount }) {
-    const bg = document.createElement('div')
+    const bg = document.createElement('div'), titleId = 'sheetTitle' + (++sheetSeq), opener = document.activeElement
     bg.className = 'sheet-bg'
-    bg.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
-      <div class="sheet-head"><h3>${HO.esc(title)}</h3><button class="btn-icon plain" data-close aria-label="Schließen">${HO.icon('x')}</button></div>
+    bg.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
+      <div class="sheet-head"><h3 id="${titleId}">${HO.esc(title)}</h3><button class="btn-icon plain" data-close aria-label="Schließen">${HO.icon('x')}</button></div>
       <div class="sheet-body">${body}</div>
       ${actions.length ? `<div class="sheet-foot">${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-a="${i}">${a.icon ? HO.icon(a.icon, 'sm') : ''}${HO.esc(a.label)}</button>`).join('')}</div>` : ''}
     </div>`
     const api = {
       el: bg, body: () => bg.querySelector('.sheet-body'),
-      close: () => { document.removeEventListener('keydown', onKey); bg.remove() }
+      close: () => {
+        document.removeEventListener('keydown', onKey); bg.remove()
+        // back to where the user was – if that control still exists (pages rewrite their HTML)
+        if (opener && opener.focus && document.body.contains(opener)) { try { opener.focus({ preventScroll: true }) } catch (e) { /* an element that cannot take the focus: nothing to restore */ } }
+      }
     }
-    const onKey = e => { if (e.key === 'Escape') api.close() }
+    // Keys of the topmost dialog: Escape closes it the way its "X" does, Tab stays inside it.
+    const onKey = e => {
+      const all = document.querySelectorAll('.sheet-bg')
+      if (all[all.length - 1] !== bg) return
+      if (e.key === 'Escape') { const x = bg.querySelector('[data-close]'); if (x) x.click(); else api.close(); return }
+      if (e.key !== 'Tab') return
+      const items = Array.prototype.filter.call(bg.querySelectorAll(FOCUSABLE), el => el.offsetParent !== null)
+      if (!items.length) return e.preventDefault()
+      const first = items[0], last = items[items.length - 1], at = document.activeElement
+      if (!bg.contains(at)) { e.preventDefault(); first.focus() }
+      else if (e.shiftKey && (at === first || at === bg.querySelector('.sheet'))) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus() }
+    }
     document.addEventListener('keydown', onKey)
+    // the page behind does not scroll: wheel and finger only move what scrolls inside the dialog
+    const hold = e => { if (!e.target.closest || !e.target.closest('.sheet-body, .chips.scroll, textarea, [data-scrolls]')) e.preventDefault() }
+    bg.addEventListener('wheel', hold, { passive: false })
+    bg.addEventListener('touchmove', hold, { passive: false })
     bg.addEventListener('click', async e => {
       if (e.target === bg || e.target.closest('[data-close]')) return api.close()
       const b = e.target.closest('[data-a]')
@@ -993,11 +1025,14 @@ window.HO = window.HO || {};
       close: () => { const x = bg.querySelector('[data-close]'); if (x) x.click() } })
     document.body.appendChild(bg)
     if (onMount) onMount(api)
+    // the focus moves into the dialog: to its first field on a wide screen (on a phone that would open the keyboard), else to the dialog itself
     const first = bg.querySelector('input:not([type=hidden])')
     if (first && window.matchMedia('(min-width: 700px)').matches) first.focus()
+    else { try { bg.querySelector('.sheet').focus({ preventScroll: true }) } catch (e) { /* old browsers without focus options: the focus stays where it was */ } }
     return api
   }
-  HO.confirm = (text, { title = 'Bitte bestätigen', ok = 'OK', danger = false } = {}) => new Promise(res => {
+  /* Question before something that cannot be undone. `ok` names the action ("Löschen", "Trennen") – every caller passes it. */
+  HO.confirm = (text, { title = 'Bitte bestätigen', ok = 'Bestätigen', danger = false } = {}) => new Promise(res => {
     const s = HO.sheet({ title, body: `<p>${HO.esc(text)}</p>`, actions: [
       { label: 'Abbrechen', kind: 'ghost', onClick: () => res(false) },
       { label: ok, kind: danger ? 'danger' : 'primary', onClick: () => res(true) }] })
@@ -1022,7 +1057,7 @@ window.HO = window.HO || {};
   /* ---------- Akzentfarbe (Pro) */
   HO.applyAccent = function (hex) {
     var r = document.documentElement.style
-    if (!hex) { r.removeProperty('--accent'); r.removeProperty('--accent-2'); r.removeProperty('--accent-text'); r.removeProperty('--accent-soft'); r.removeProperty('--accent-line'); r.removeProperty('--on-accent'); return }
+    if (!hex) { r.removeProperty('--accent'); r.removeProperty('--accent-2'); r.removeProperty('--accent-text'); r.removeProperty('--accent-soft'); r.removeProperty('--accent-line'); r.removeProperty('--on-accent'); r.removeProperty('--accent-fill'); return }
     var m = hex.match(/^#?([0-9a-f]{6})$/i); if (!m) return
     var c = parseInt(m[1], 16), R = (c >> 16) & 255, G = (c >> 8) & 255, B = c & 255
     // Colour from red/green/blue (0–255) to hue (degrees), saturation and lightness (per cent).
@@ -1038,8 +1073,30 @@ window.HO = window.HO || {};
     r.setProperty('--accent-text', 'hsl(' + h + ',' + Math.min(s + 15, 100) + '%,' + Math.min(l + 30, 85) + '%)')
     r.setProperty('--accent-soft', 'hsla(' + h + ',' + s + '%,' + l + '%,.15)')
     r.setProperty('--accent-line', 'hsla(' + h + ',' + s + '%,' + l + '%,.55)')
-    var lum = (0.299 * R + 0.587 * G + 0.114 * B) / 255
-    r.setProperty('--on-accent', lum > 0.5 ? '#000' : '#fff')
+    var lum = (0.299 * R + 0.587 * G + 0.114 * B) / 255, dark = lum > 0.5
+    r.setProperty('--on-accent', dark ? '#000' : '#fff')
+    // Relative luminance of a colour (WCAG), from red/green/blue 0–255.
+    function wcag(R, G, B) {
+      var f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+      return 0.2126 * f(R) + 0.7152 * f(G) + 0.0722 * f(B)
+    }
+    // Colour from hue (degrees), saturation and lightness (per cent) to red/green/blue 0–255.
+    function rgb(h, s, l) {
+      s /= 100; l /= 100
+      var k = function (n) { return (n + h / 30) % 12 }, a = s * Math.min(l, 1 - l)
+      var f = function (n) { return Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))))) }
+      return [f(0), f(8), f(4)]
+    }
+    // --accent-fill: the ground of filled controls with text. The accent itself if its label reaches 4.5 : 1 on it,
+    // otherwise the nearest darker (white label) or lighter (black label) step that does.
+    var fl = l, on = dark ? 0 : 1
+    for (var i = 0; i < 60; i++) {
+      var c3 = rgb(h, s, fl), y = wcag(c3[0], c3[1], c3[2])
+      if ((Math.max(on, y) + 0.05) / (Math.min(on, y) + 0.05) >= 4.5) break
+      fl += dark ? 1 : -1
+      if (fl < 5 || fl > 95) break
+    }
+    r.setProperty('--accent-fill', 'hsl(' + h + ',' + s + '%,' + fl + '%)')
   }
 
   /* ---------- Logo (inline SVG, folgt --accent / --accent-2) */

@@ -20,7 +20,7 @@
           ` : `<label class="field"><span>Passwort</span><input type="password" id="pw1" autocomplete="current-password" required></label>`}
           <div class="err" id="authErr"></div>
           <button class="btn primary" type="submit">${setup ? 'Einrichten' : 'Anmelden'}</button>
-          ${setup ? '<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px"><p class="small muted">Daten aus einer früheren Installation? Richte erst das Passwort ein und spiele das Umzugspaket danach unter <b>System → Backup</b> ein.</p></div>' : ''}
+          ${setup ? '<div class="sep-top"><p class="small muted">Daten aus einer früheren Installation? Richte erst das Passwort ein und spiele das Umzugspaket danach unter <b>System → Backup</b> ein.</p></div>' : ''}
         </form>
       </div></div>`
       const form = root.querySelector('#authForm'), err = root.querySelector('#authErr')

@@ -24,9 +24,9 @@
   }
 
   function hostRow(host, buttonHTML) {
-    return `<label class="field" style="margin-top:0"><span>Adresse der Hue Bridge</span>
+    return `<label class="field mt0"><span>Adresse der Hue Bridge</span>
       <div class="row"><input type="text" id="hueHost" value="${HO.esc(host || '')}" placeholder="192.168.178.x" autocomplete="off"
-        style="flex:1;min-width:0">${buttonHTML}</div></label>`
+        class="grow">${buttonHTML}</div></label>`
   }
 
   function deleteFromBridgeButton(deviceResourceId, name) {
@@ -64,7 +64,7 @@
     const suggested = (status.suggested || [])[0]
     return `${hostRow(suggested, `<button class="btn primary" data-act="huePair">${HO.icon('link', 'sm')} Verbinden</button>`)}
       ${suggested ? '<span class="hint tiny muted">Adresse von der Home Base übernommen.</span>' : ''}<div id="hueMsg"></div>
-      <p class="small muted" style="margin-top:12px">${HINT_NOT_PAIRED}</p>${removedGroup}`
+      <p class="small muted mt12">${HINT_NOT_PAIRED}</p>${removedGroup}`
   }
 
   function pairedHTML(ui, rooms, status, devices, removedGroup) {
@@ -73,31 +73,31 @@
     const namesDiffer = devices.names_differ || 0
     const problem = status.error || devices.error
     return `
-      ${problem ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>${HO.esc(problem)}${
+      ${problem ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>${HO.esc(problem)}${
         status.connected ? '' : ' – solange laufen bekannte Lampen über die Home Base.'}</div></div>` : ''}
-      <dl class="kv" style="margin-bottom:14px"><dt>Bridge</dt><dd>${HO.esc(status.name)}</dd>
+      <dl class="kv mb14"><dt>Bridge</dt><dd>${HO.esc(status.name)}</dd>
         <dt>Lampen in ComfyOS</dt><dd>${lamps.length}${toCheck.length ? ` · ${toCheck.length} zu prüfen` : ''}${newLamps.length ? ` · ${newLamps.length} neu` : ''}</dd></dl>
       ${hostRow(status.host, '<button class="btn" data-act="huePair">Übernehmen</button>')}<div id="hueMsg"></div>
-      <div class="form-actions" style="margin-top:4px"><button class="btn" data-act="hueReload">${HO.icon('refresh', 'sm')} Neu einlesen</button>
+      <div class="form-actions mt4"><button class="btn" data-act="hueReload">${HO.icon('refresh', 'sm')} Neu einlesen</button>
         <button class="btn ghost danger" data-act="hueForget">Trennen</button></div>
-      ${namesDiffer ? `<div class="notice" style="margin-top:12px">${HO.icon('info', 'sm')}<div class="grow">${
+      ${namesDiffer ? `<div class="notice mt12">${HO.icon('info', 'sm')}<div class="grow">${
         namesDiffer === 1 ? 'Eine Lampe heißt' : namesDiffer + ' Lampen heißen'} in der Hue-App anders als in ComfyOS.
         ComfyOS ist führend: Umbenennen in ComfyOS ändert den Namen auch auf der Bridge.
-        <div style="margin-top:8px"><button class="btn sm primary" data-act="hueNames">Namen auf die Bridge übertragen</button></div></div></div>` : ''}
+        <div class="mt8"><button class="btn sm primary" data-act="hueNames">Namen auf die Bridge übertragen</button></div></div></div>` : ''}
       <div class="mgroups">
         ${ui.mGroup('Neu auf der Bridge', newLamps.map(lamp => newLampRow(ui, rooms, lamp)), false,
           'Lampen, die ComfyOS noch nicht führt. Importieren übernimmt sie mit dem gewählten Raum.')}
         ${ui.mGroup('Zu prüfen', toCheck.map(lamp => checkRow(ui, lamp)), false)}
         ${ui.mGroup('Verbunden', connected.map(lamp => ui.mRow(lamp, 'ok', ui.removeBtn(lamp))), false)}
         ${removedGroup}</div>
-      <p class="tiny muted" style="margin-top:12px">${HINT_NEW_LAMP}</p>`
+      <p class="tiny muted mt12">${HINT_NEW_LAMP}</p>`
   }
 
   const PAIR_WAIT_MS = 45000        // how long the tile keeps asking after "Verbinden" was tapped
   const PAIR_RETRY_MS = 2500
 
   function linkButtonNotice(secondsLeft) {
-    return `<div class="notice" style="margin:10px 0">${HO.icon('info', 'sm')}<div>
+    return `<div class="notice m0 mt10 mb10">${HO.icon('info', 'sm')}<div>
       <b>Jetzt die runde Link-Taste oben auf der Hue Bridge drücken.</b><br>
       <span class="small muted">Warte noch ${secondsLeft} s …</span></div></div>`
   }
@@ -122,8 +122,8 @@
     }
     const message = body.querySelector('#hueMsg')
     if (message) {
-      message.innerHTML = `<div class="notice warn" style="margin:10px 0">${HO.icon('warn', 'sm')}<div>
-        Keine Link-Taste erkannt. Taste drücken und erneut auf „Verbinden" tippen.</div></div>`
+      message.innerHTML = `<div class="notice warn m0 mt10 mb10">${HO.icon('warn', 'sm')}<div>
+        Keine Link-Taste erkannt. Taste drücken und erneut auf „Verbinden“ tippen.</div></div>`
     }
   }
 
@@ -141,7 +141,7 @@
         return tools.reload()
       }
       if (target.dataset.hueDel) {
-        const confirmed = await HO.confirm(`„${target.dataset.name}" endgültig von der Hue Bridge löschen? Sie verschwindet damit auch aus der Hue-App. ` +
+        const confirmed = await HO.confirm(`„${target.dataset.name}“ endgültig von der Hue Bridge löschen? Sie verschwindet damit auch aus der Hue-App. ` +
           'Zurück nur durch erneutes Anlernen der Lampe.', { title: 'Von der Bridge löschen', ok: 'Löschen', danger: true })
         if (!confirmed) return
         await tools.api('devices/' + encodeURIComponent(target.dataset.hueDel), { method: 'DELETE' })

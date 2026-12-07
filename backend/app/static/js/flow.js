@@ -277,7 +277,7 @@
     weekday(f, v) {
       const sel = new Set((v || []).map(Number))
       return `<div class="chips">${HO.dayNames.map((n, d) => `<span class="chip ${sel.has(d) ? 'active' : ''}" data-day="${d}">${n}</span>`).join('')}</div>
-        <div class="chips" style="margin-top:6px"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle</span></div>`
+        <div class="chips mt6"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle</span></div>`
     },
     number(f, v) {
       return `<div class="fl-num">${numInput(f, v)}${f.unit ? `<span>${HO.esc(f.unit)}</span>` : ''}</div>`
@@ -320,14 +320,14 @@
         <span class="hint">${list.length ? 'Angeboten werden die Tasten der einzeln gewählten Taster.' : 'Erst oben einen Taster wählen.'}</span>`
     },
     color(f, v) {
-      return `<div class="row"><input type="color" value="${HO.esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : '#ffffff')}" style="width:56px;height:36px;padding:2px;border-radius:10px">
+      return `<div class="row"><input type="color" value="${HO.esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : '#ffffff')}" class="color-in">
         <span class="hint">Lampen ohne Farbe bekommen den passenden Weißton.</span></div>`
     },
     // Field "Adresse" of a webhook trigger: for copying, with an example call.
     token(f, v) {
       if (!v) return '<span class="hint">Die Adresse entsteht beim Speichern (einen Moment warten und erneut öffnen).</span>'
       const url = `${location.origin}/api/flows/hook/${v}`
-      return `<div class="fl-token">${HO.esc(url)}</div><div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-copy="${HO.esc(url)}">${HO.icon('copy', 'sm')} Kopieren</button>
+      return `<div class="fl-token">${HO.esc(url)}</div><div class="row mt6"><button type="button" class="btn sm" data-copy="${HO.esc(url)}">${HO.icon('copy', 'sm')} Kopieren</button>
         <span class="hint">Aufruf: POST, z. B. <code>curl -X POST ${HO.esc(url)}</code></span></div>`
     }
   }
@@ -526,14 +526,14 @@
     const info = f.info || {}, id = HO.esc(f.id)
     if (f.outdated) {
       return `<div class="card fl-item outdated" data-flow="${id}">
-        <div class="row" style="align-items:flex-start"><div class="grow"><b>${HO.esc(f.name)}</b> <span class="badge warn">Veraltet</span>
+        <div class="row ai-start"><div class="grow"><b>${HO.esc(f.name)}</b> <span class="badge warn">Veraltet</span>
           <div class="small muted fl-desc">Aus einer älteren ComfyOS-Version – läuft nicht mehr und lässt sich nicht bearbeiten. Bitte neu bauen und diesen Eintrag löschen.</div></div>
           <button class="btn sm ghost danger" data-del="${id}">${HO.icon('trash', 'sm')} Löschen</button></div></div>`
     }
     const plays = (f.nodes || []).filter(n => n.type === 'play' && FS.role(n) === 'trigger')
     const live = liveLine(f), fired = Date.now() - (L.fired[f.id] || 0) < 1800
     return `<div class="card fl-item ${f.enabled ? '' : 'off'} ${fired ? 'fired' : ''} ${live ? 'live' : ''}" data-open="${id}" data-flow="${id}">
-      <div class="row" style="align-items:flex-start"><div class="grow"><b>${HO.esc(f.name)}</b>${f.paused ? ' <span class="badge warn">Pausiert</span>' : ''}
+      <div class="row ai-start"><div class="grow"><b>${HO.esc(f.name)}</b>${f.paused ? ' <span class="badge warn">Pausiert</span>' : ''}
         <div class="small muted fl-desc">${HO.esc(f.description || describe(f))}</div></div>
         <button class="room-switch ${f.enabled ? 'on' : ''}" data-toggle="${id}" role="switch" aria-checked="${!!f.enabled}" aria-label="${HO.esc(f.name)} ein/aus"></button>
         <button class="btn-icon sm plain" data-menu="${id}" aria-label="Weitere Aktionen">${HO.icon('more')}</button></div>
@@ -601,19 +601,19 @@
   function listHTML(list) {
     const flows = list.flows || []
     const vars = Object.entries(list.vars || {})
-    return `<div class="section-head"><div><h2 style="margin:0">Automatisierungen</h2>
+    return `<div class="section-head"><div><h2 class="m0">Automatisierungen</h2>
         <div class="small muted">Laufen in ComfyOS, solange ComfyOS läuft (auf dem Pi rund um die Uhr). Hue reagiert sofort, Home-Base-Sensoren nach etwa 3 Sekunden.</div></div>
         <div class="row wrap"><button class="btn sm" data-act="templates">${HO.icon('star', 'sm')} Vorlagen</button>
         <button class="btn sm" data-act="import">${HO.icon('upload', 'sm')} Import</button>
         <button class="btn sm" data-act="export" title="Alle Flows als JSON-Datei speichern" ${flows.length ? '' : 'disabled'}>${HO.icon('download', 'sm')} Export</button>
         <button class="btn sm primary" data-act="new">${HO.icon('plus', 'sm')} Neu</button></div></div>
-      ${list.problems && list.problems.length ? `<div class="notice warn" style="margin-bottom:12px">${HO.icon('warn', 'sm')}<div>Bausteine unvollständig: ${HO.esc(list.problems.join('; '))}</div></div>` : ''}
+      ${list.problems && list.problems.length ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>Bausteine unvollständig: ${HO.esc(list.problems.join('; '))}</div></div>` : ''}
       ${flows.length ? groupedHTML(flows)
-      : `<div class="card empty">${HO.icon('workflow', 'lg')}<h3 style="margin:8px 0">Noch keine Automatisierungen</h3>
+      : `<div class="card empty">${HO.icon('workflow', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Automatisierungen</h3>
           <p class="muted">Baue aus Auslösern, Bedingungen und Aktionen eigene Abläufe – oder starte mit einer Vorlage.</p>
-          <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn primary" data-act="templates">${HO.icon('star', 'sm')} Vorlage wählen</button>
+          <div class="row jc-center fwrap"><button class="btn primary" data-act="templates">${HO.icon('star', 'sm')} Vorlage wählen</button>
           <button class="btn" data-act="new">${HO.icon('plus', 'sm')} Leer beginnen</button></div></div>`}
-      ${vars.length ? `<section class="card section"><div class="eyebrow" style="margin-bottom:8px">Variablen</div><div class="chips">${vars.map(([k, v]) =>
+      ${vars.length ? `<section class="card section"><div class="eyebrow mb8">Variablen</div><div class="chips">${vars.map(([k, v]) =>
         `<span class="chip ${v === true ? 'active' : ''}" data-var="${HO.esc(k)}" title="${typeof v === 'boolean' ? 'Antippen zum Umschalten' : ''}">${HO.esc(k)}: <b>${typeof v === 'boolean' ? (v ? 'Ja' : 'Nein') : typeof v === 'number' ? HO.num(v) : HO.esc(v)}</b></span>`).join('')}</div></section>` : ''}`
   }
   /* ---------- Import / export (JSON, e.g. created by an AI) */
@@ -663,16 +663,16 @@
     const prompt = `Erstelle ComfyOS-Automatisierungen (Flows) als JSON. Antworte ausschließlich mit gültigem JSON in diesem Format:\n\n${JSON.stringify(example, null, 2)}\n\nRegeln:\n- Jeder Knoten hat: id (eindeutig, z. B. "n1"), type (aus der Liste), x/y (Ganzzahl für das Layout, etwa 280 je Spalte und 170 je Zeile), config (Felder des Typs)\n- Rolle: Bausteine mit role sind mit "role": "trigger" ein Auslöser (Signal-Ausgänge, meist out; Zustands-Auslöser haben out = beginnt und end = endet) und mit "role": "condition" eine Bedingung (Ausgang val)\n- Bedingungen (val) werden an die Eingänge c1, c2, … von "when" (Wenn/Dann: Ausgänge yes/no), "loop" oder "hold" angeschlossen; "not" kehrt eine Bedingung um (Eingang c, Ausgang val)\n- target ist ein Objekt: {"devices": [Geräte-IDs], "rooms": [Raum-IDs], "groups": [Gruppen-IDs]}; bei set_device mit do=switch zusätzlich {"all": true} für alle Lampen\n- device_state vergleicht eine Eigenschaft (prop) der Geräte; hold_off = Sekunden, die der Zustand vorbei sein muss, bevor "end" kommt (z. B. Licht bleibt an, solange Bewegung da ist)\n- Zeitangaben: "18:00", "sunrise", "sunset", mit Versatz in Minuten "sunset+15" oder "sunrise-30"; Dauern in Sekunden\n- Fehlende Felder werden mit dem Standardwert belegt\n- enabled: false → der Flow startet ausgeschaltet${info.flows && info.flows.length ? '\n- Bestehende Flows (werden bei gleichem Namen ersetzt): ' + info.flows.join(', ') : ''}\n\nEigenschaften für device_state:\n${propLines}\n${devs.length ? `\nGeräte auf diesem System:\n${devLines}\n` : ''}\nVerfügbare Bausteine (type → Anschlüsse → Felder):\n${catLines}\n\nMeine Wünsche: `
     let checked = null
     const s = HO.sheet({ title: 'Flows importieren', wide: true, body: `
-      <p class="small muted" style="margin-top:0">JSON-Datei wählen oder Text einfügen. Bausteine und Verbindungen werden geprüft; vor dem Übernehmen siehst du, was passiert.</p>
+      <p class="small muted mt0">JSON-Datei wählen oder Text einfügen. Bausteine und Verbindungen werden geprüft; vor dem Übernehmen siehst du, was passiert.</p>
       <label class="btn sm">${HO.icon('upload', 'sm')} Datei wählen<input type="file" accept=".json,application/json,text/plain" id="flImpFile" hidden></label>
-      <label class="field"><span>Inhalt</span><textarea id="flImpText" rows="8" spellcheck="false" placeholder='{ "flows": [ … ] }' style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>
-      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Format &amp; Vorlage für eine KI</summary>
+      <label class="field"><span>Inhalt</span><textarea id="flImpText" rows="8" spellcheck="false" placeholder='{ "flows": [ … ] }' class="mono"></textarea></label>
+      <details class="mt10"><summary class="small muted ptr">Format &amp; Vorlage für eine KI</summary>
         <p class="small muted">Den Prompt kopieren, in ChatGPT/Claude o. Ä. einfügen, Wünsche ergänzen – die Antwort hier einfügen. Der Prompt enthält die Namen und IDs deiner Geräte und Räume.</p>
-        <pre class="tiny" style="white-space:pre-wrap;max-height:200px;overflow:auto;background:var(--bg-2);padding:10px;border-radius:10px">${HO.esc(JSON.stringify(example, null, 2))}</pre>
+        <pre class="tiny pre-box">${HO.esc(JSON.stringify(example, null, 2))}</pre>
         <div class="row wrap"><button class="btn sm" data-imp="prompt">${HO.icon('copy', 'sm')} KI-Prompt kopieren</button>
           <button class="btn sm" data-imp="example">Beispiel einfügen</button>
           <button class="btn sm" data-imp="export">${HO.icon('download', 'sm')} Aktuelle Flows exportieren</button></div></details>
-      <div id="flImpResult" style="margin-top:14px"></div>
+      <div id="flImpResult" class="mt14"></div>
       <div class="form-actions"><button class="btn" data-imp="check">Prüfen</button><button class="btn primary" data-imp="apply" disabled>Übernehmen</button></div>` })
     const txt = s.el.querySelector('#flImpText'), out = s.el.querySelector('#flImpResult'), applyBtn = s.el.querySelector('[data-imp="apply"]')
     const invalidate = () => { checked = null; applyBtn.disabled = true }
@@ -681,17 +681,17 @@
       const f = e.target.files[0]; if (!f) return
       txt.value = await f.text(); invalidate(); check()
     })
-    const result = r => (r.flows || []).map(e => `<div class="li" style="display:block">
+    const result = r => (r.flows || []).map(e => `<div class="li block">
         <div class="row between"><b>${HO.esc(e.name)}</b><span class="badge ${e.errors && e.errors.length ? 'bad' : e.action === 'create' ? 'accent' : 'warn'}">${e.errors && e.errors.length ? 'Fehler' : e.action === 'create' ? 'wird angelegt' : 'wird ersetzt'}</span></div>
         <div class="small muted">${e.node_count} Bausteine · ${e.edge_count} Verbindungen${e.description ? ' · ' + HO.esc(e.description) : ''}</div>
-        ${(e.warnings || []).map(w => `<div class="small" style="color:var(--warn)">${HO.esc(w)}</div>`).join('')}
-        ${(e.errors || []).map(x => `<div class="small" style="color:var(--bad)">${HO.esc(x)}</div>`).join('')}</div>`).join('')
+        ${(e.warnings || []).map(w => `<div class="small c-warn">${HO.esc(w)}</div>`).join('')}
+        ${(e.errors || []).map(x => `<div class="small c-bad">${HO.esc(x)}</div>`).join('')}</div>`).join('')
     // Have pasted JSON checked by the server and show the result per flow; only what was checked can be taken over.
     async function check() {
       if (!txt.value.trim()) { HO.toast('Bitte zuerst eine Datei wählen oder JSON einfügen.', 'warn'); return }
       try {
         const r = await HO.api('flows/import', { method: 'POST', body: txt.value, raw: 'application/json' })
-        out.innerHTML = `<div class="list">${result(r)}</div>${r.ok ? '' : '<p class="small" style="color:var(--bad)">Bitte die Fehler korrigieren und erneut prüfen.</p>'}`
+        out.innerHTML = `<div class="list">${result(r)}</div>${r.ok ? '' : '<p class="small c-bad">Bitte die Fehler korrigieren und erneut prüfen.</p>'}`
         checked = r.ok ? txt.value : null; applyBtn.disabled = !r.ok
       } catch (e) { out.innerHTML = `<div class="notice warn">${HO.icon('warn', 'sm')}<div>${HO.esc(e.message)}</div></div>`; invalidate() }
     }
@@ -720,7 +720,7 @@
 
   // Dialog "Vorlagen": tapping a template creates the flow and opens it in the editor.
   function templatesSheet() {
-    const s = HO.sheet({ title: 'Vorlagen', wide: true, body: `<p class="small muted" style="margin-top:0">Geräte sind mit dem ersten passenden vorbelegt – im Editor antippen zum Anpassen. Neue Automatisierungen starten ausgeschaltet.</p>
+    const s = HO.sheet({ title: 'Vorlagen', wide: true, body: `<p class="small muted mt0">Geräte sind mit dem ersten passenden vorbelegt – im Editor antippen zum Anpassen. Neue Automatisierungen starten ausgeschaltet.</p>
       <div class="menu-list">${TEMPLATES.map((t, i) => `<button data-t="${i}">${HO.icon('wand')}<span><b>${HO.esc(t.name)}</b>${t.nodes.some(n => byType[n.type].pro) ? ' ' + HO.proTag('flow_pro_nodes') : ''}<br><span class="small muted">${HO.esc(t.desc)}</span></span></button>`).join('')}</div>` })
     s.el.querySelector('.menu-list').addEventListener('click', async e => {
       const b = e.target.closest('[data-t]')
@@ -790,7 +790,7 @@
         HO.setHTML(page, listHTML(lastList))
         renderList(page).catch(() => { /* the last state stays; the next visit asks again */ })
       } else {
-        page.innerHTML = '<div class="spinner" style="margin-top:20vh"></div>'
+        page.innerHTML = '<div class="spinner mt20vh"></div>'
         await renderList(page)
       }
       // live: triggered flows light up briefly; wait times and the last state follow
@@ -876,10 +876,10 @@
       <div class="fl-stage-wrap" id="flStage"></div>
       <div class="fl-empty ${f.nodes.length ? 'hidden' : ''}" id="flEmpty">${HO.icon('workflow', 'lg')}<div>Zieh einen <b>Auslöser</b> aus den Bausteinen auf die Fläche,<br>dann Aktionen – und verbinde die Punkte.</div></div>
       <div class="pv-bar pv-top">
-        <div class="row g8" style="min-width:0"><button class="pv-btn" data-act="back" title="Zurück" aria-label="Zurück">${HO.icon('back')}</button>
+        <div class="row g8 minw0"><button class="pv-btn" data-act="back" title="Zurück" aria-label="Zurück">${HO.icon('back')}</button>
           <button class="pv-chip fl-name" data-act="rename" title="Umbenennen"><b id="flName">${HO.esc(f.name)}</b><span class="muted" id="flSaved">Gespeichert</span></button>
           <button class="pv-chip fl-descbtn" data-act="desc" title="Beschreibung bearbeiten"><span class="small muted" id="flDesc">${HO.esc(f.description || '')}</span></button></div>
-        <div class="row g8" style="flex:none">
+        <div class="row g8 fnone">
           <button class="pv-btn" data-act="replay" title="Letzten Durchgang zeigen" aria-label="Letzten Durchgang zeigen">${HO.icon('activity', 'sm')}</button>
           <div class="pv-chip fl-on"><span class="small">Aktiv</span><button class="room-switch ${f.enabled ? 'on' : ''}" data-act="enable" role="switch" aria-checked="${!!f.enabled}" aria-label="Automatisierung ein/aus"></button></div></div></div>
       <div class="pv-bar fl-edit" id="flEdit">
@@ -964,7 +964,7 @@
     }
     if (n.type === 'inspect') {
       parts.push(!st.at ? '<div class="notice">Noch nicht erreicht.</div>'
-        : `<div class="card fl-probe" style="background:var(--card-2)"><div class="eyebrow">Zuletzt erreicht</div>
+        : `<div class="card fl-probe bg-card2"><div class="eyebrow">Zuletzt erreicht</div>
           <dl class="kv"><dt>Wann</dt><dd>${HO.relTime(st.at)}</dd><dt>Auslöser</dt><dd>${HO.esc(st.trigger || '–')}</dd>
           ${st.device ? `<dt>Gerät</dt><dd>${HO.esc(st.device)}</dd>` : ''}${st.value !== '' && st.value != null ? `<dt>Wert</dt><dd>${HO.esc(st.value)}</dd>` : ''}</dl></div>`)
     }
@@ -987,7 +987,7 @@
     if (!sp) return
     const catLabel = FS.role(n) ? SPECS.roles[FS.role(n)].label : (SPECS.categories[sp.category] || {}).label
     const body = () => `<div class="row wrap fl-cat"><span class="badge">${HO.icon((SPECS.categories[sp.category] || {}).icon || 'info', 'sm')}${HO.esc(catLabel || '')}</span>${sp.pro ? '<span class="badge">Pro</span>' : ''}</div>
-      ${sp.help ? `<p class="small muted" style="margin-top:0">${HO.esc(sp.help)}</p>` : ''}
+      ${sp.help ? `<p class="small muted mt0">${HO.esc(sp.help)}</p>` : ''}
       ${(sp.fields || []).length || FS.roles(sp).length > 1 ? fieldsHTML(sp, n) : '<p class="muted small">Dieser Baustein braucht keine Einstellungen – einfach verbinden.</p>'}
       ${testHTML(n)}<div class="fl-inspect">${inspectHTML(n)}</div>${infoHTML(n)}`
     const s = HO.sheet({ title: sp.label, body: body(), actions: [
@@ -1130,7 +1130,7 @@
       const my = ++gen
       const id = HO.state.flowId || ss.get('ho.flowId')
       if (!id) { location.hash = 'flow'; return }
-      page.innerHTML = '<div class="fl"><div class="spinner" style="margin-top:40vh"></div></div>'
+      page.innerHTML = '<div class="fl"><div class="spinner mt40vh"></div></div>'
       let flow
       try {
         [, flow] = await Promise.all([specs(), HO.api(`flows/${encodeURIComponent(id)}`), loadLists()])

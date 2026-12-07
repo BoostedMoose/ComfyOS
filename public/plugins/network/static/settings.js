@@ -28,9 +28,9 @@
     return `<details class="mrow"><summary><span class="mrow-name">${HO.esc(target.name)}</span>
         <span class="mrow-sub small muted">${HO.esc(target.host)}:${target.port}</span>${stateBadge(target)}</summary>
       <div class="mrow-body">
-        ${target.problem ? `<div class="small" style="color:var(--warn);margin-bottom:6px">${HO.esc(target.problem)}</div>` : ''}
+        ${target.problem ? `<div class="small c-warn mb6">${HO.esc(target.problem)}</div>` : ''}
         <dl class="kv small"><dt>Adresse</dt><dd>${HO.esc(target.host)}:${target.port}</dd><dt>Zuletzt erreichbar</dt><dd>${HO.esc(lastAnswer)}</dd></dl>
-        <div class="row wrap" style="margin-top:10px">
+        <div class="row wrap mt10">
           <button class="btn sm" data-check="${HO.esc(target.key)}">${HO.icon('refresh', 'sm')} Jetzt prüfen</button>
           ${isAdopted ? '' : `<select class="sm" data-adopt-room="${HO.esc(target.device_id)}">${tools.roomOptions('')}</select>
             <button class="btn sm primary" data-adopt="${HO.esc(target.device_id)}" data-name="${HO.esc(target.name)}">${HO.icon('plus', 'sm')} In ComfyOS zeigen</button>`}
@@ -40,11 +40,11 @@
 
   function formHTML(tools) {
     return `<details class="mgroup" data-g="Gerät hinzufügen"><summary><span>Gerät hinzufügen</span></summary>
-      <form data-target-form style="margin-top:8px">
+      <form data-target-form class="mt8">
         <label class="field"><span>Name</span><input type="text" name="name" maxlength="60" required placeholder="z. B. Handy Anna" autocomplete="off"></label>
         <div class="row">
-          <label class="field" style="flex:2"><span>Adresse im Heimnetz</span><input type="text" name="host" maxlength="120" required placeholder="192.168.178.40" autocomplete="off"></label>
-          <label class="field" style="flex:1"><span>Port</span><input type="number" name="port" min="1" max="65535" value="80" required></label>
+          <label class="field grow2"><span>Adresse im Heimnetz</span><input type="text" name="host" maxlength="120" required placeholder="192.168.178.40" autocomplete="off"></label>
+          <label class="field grow"><span>Port</span><input type="number" name="port" min="1" max="65535" value="80" required></label>
         </div>
         <label class="field"><span>Raum</span><select name="room">${tools.roomOptions('')}</select></label>
         <div class="form-actions"><button class="btn primary" type="submit">${HO.icon('plus', 'sm')} Hinzufügen</button></div>
@@ -55,10 +55,10 @@
     const notAdopted = new Set((devices.new || []).map(device => device.id))
     const targets = targetList.targets || []
     return `
-      ${targets.length ? `<div class="mlist" style="margin-bottom:12px">${targets.map(target => targetRow(target, !notAdopted.has(target.device_id), tools)).join('')}</div>`
-        : '<p class="small muted" style="margin-top:4px">Noch kein Gerät eingetragen.</p>'}
+      ${targets.length ? `<div class="mlist mb12">${targets.map(target => targetRow(target, !notAdopted.has(target.device_id), tools)).join('')}</div>`
+        : '<p class="small muted mt4">Noch kein Gerät eingetragen.</p>'}
       <div class="mgroups">${formHTML(tools)}</div>
-      <p class="tiny muted" style="margin-top:12px">${HINT}</p>`
+      <p class="tiny muted mt12">${HINT}</p>`
   }
 
   function answerText(result) {
@@ -94,7 +94,7 @@
         return tools.reload()
       }
       if (target.dataset.delete) {
-        const confirmed = await HO.confirm(`„${target.dataset.name}" nicht mehr beobachten? Das Gerät verschwindet auch aus ComfyOS.`,
+        const confirmed = await HO.confirm(`„${target.dataset.name}“ nicht mehr beobachten? Das Gerät verschwindet auch aus ComfyOS.`,
           { title: 'Gerät löschen', ok: 'Löschen', danger: true })
         if (!confirmed) return
         await tools.api('targets/' + encodeURIComponent(target.dataset.delete), { method: 'DELETE' })

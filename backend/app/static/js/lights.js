@@ -118,14 +118,14 @@
       ${c.ct || c.color ? `<div class="lc-pane" data-pane="white">
         <input type="range" class="lc-ct" min="${klo}" max="${khi}" step="50" value="${Math.max(klo, Math.min(khi, kNow))}" data-lc-ct aria-label="Weißton" style="background:${ctTrack(klo, khi)}">
         <div class="row between tiny muted"><span>warm</span><span data-lc-kval></span><span>kalt</span></div>
-        <div class="chips" style="margin-top:8px">${WHITES.filter(([k]) => k >= klo - 100 && k <= khi + 100).map(([k, l]) => `<button type="button" class="chip" data-lc-k="${k}">${l}</button>`).join('')}</div></div>` : ''}
+        <div class="chips mt8">${WHITES.filter(([k]) => k >= klo - 100 && k <= khi + 100).map(([k, l]) => `<button type="button" class="chip" data-lc-k="${k}">${l}</button>`).join('')}</div></div>` : ''}
       ${c.color ? `<div class="lc-pane" data-pane="color">
         ${c.gradient ? `<div class="lc-segs" data-lc-segs></div>` : ''}
         <div class="lc-wheel" data-lc-wheel></div>
         ${c.gradient && modes.length > 1 ? `<div class="seg lc-gmode">${modes.map(m => `<button type="button" data-lc-gmode="${m}">${GMODES[m]}</button>`).join('')}</div>` : ''}</div>` : ''}
       ${(c.effects || []).length ? `<div class="lc-pane" data-pane="fx"><div class="chips">
         ${c.effects.map(e => `<button type="button" class="chip" data-lc-fx="${HO.esc(e)}">${HO.icon('sparkle', 'sm')}${HO.esc(EFFECTS[e] || e)}</button>`).join('')}</div>
-        <p class="tiny muted" style="margin:8px 0 0">Nochmal antippen schaltet den Effekt aus.</p></div>` : ''}
+        <p class="tiny muted m0 mt8">Nochmal antippen schaltet den Effekt aus.</p></div>` : ''}
       ${scenesState().scenes.length ? `<div class="lc-scenes"><div class="eyebrow">Szene auf diese Lampe</div>${HO.lights.sceneRowHTML({ dev: d.id })}</div>` : ''}</div>`
   }
 
@@ -266,10 +266,10 @@
   // Own sheet for a lamp
   HO.lights.sheet = (d, opts = {}) => {
     const ctl = HO.lights.controllable(d)
-    const s = HO.sheet({ title: d.name, body: `<div class="small muted" style="margin:-6px 0 14px">${HO.esc(d.room || '')} · ${HO.esc(HO.devState(d))}</div>
+    const s = HO.sheet({ title: d.name, body: `<div class="small muted sheet-sub">${HO.esc(d.room || '')} · ${HO.esc(HO.devState(d))}</div>
       ${d.locked ? `<div class="notice">${HO.icon('lock', 'sm')}<div>Gesperrt – ComfyOS schaltet diese Lampe nicht. Entsperren im Gerätemenü auf der Startseite.</div></div>`
         : ctl ? HO.lights.controlHTML(d) : d.online && d.control_item
-        ? `<button class="btn ${d.on ? '' : 'primary'}" style="width:100%" data-lt-sheet-toggle>${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>
+        ? `<button class="btn ${d.on ? '' : 'primary'} w100" data-lt-sheet-toggle>${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>
            <p class="tiny muted">Helligkeit und Farbe gehen nur bei Lampen an der Hue Bridge.</p>`
         : `<div class="notice warn">${HO.icon('warn', 'sm')}<div>${HO.esc(d.status_detail || 'Lampe nicht erreichbar.')}</div></div>`}` })
     if (ctl) HO.lights.bindControl(s.el, d, opts)
@@ -317,28 +317,28 @@
       if (!ls.length) return ''
       const all = [...new Set(ls.reduce((a, d) => a.concat(d.light.caps.effects), []))]
       const cur = saved(), able = fx.effect ? ls.filter(d => d.light.caps.effects.includes(fx.effect)) : ls
-      return `<div class="eyebrow" style="margin-top:16px">Effekt</div>
-        <div class="chips scroll" style="margin-top:8px"><button type="button" class="chip ${cur ? '' : 'active'}" data-fx="">Aus</button>
+      return `<div class="eyebrow mt16">Effekt</div>
+        <div class="chips scroll mt8"><button type="button" class="chip ${cur ? '' : 'active'}" data-fx="">Aus</button>
           ${all.map(e => `<button type="button" class="chip ${cur && cur.effect === e ? 'active' : ''}" data-fx="${HO.esc(e)}">${HO.icon('sparkle', 'sm')}${HO.esc(EFFECTS[e] || e)}</button>`).join('')}</div>
         ${fx.effect ? `<div class="rs-fx">
           <div class="seg sm"><button type="button" data-fx-target="room" class="${fx.target === 'room' ? 'active' : ''}">Ganzer Raum</button>
             <button type="button" data-fx-target="devices" class="${fx.target === 'devices' ? 'active' : ''}">Einzelne Lampen</button></div>
-          ${fx.target === 'devices' ? `<div class="chips" style="margin-top:8px">${able.map(d => `<button type="button" class="chip ${fx.devices.includes(d.id) ? 'active' : ''}" data-fx-dev="${HO.esc(d.id)}">${HO.esc(d.name)}</button>`).join('')}</div>` : ''}
-          <div class="seg sm" style="margin-top:10px">${[['own', 'Eigene Farben'], ['scene', 'Szenenfarbe'], ['custom', 'Eigene Farbe wählen']]
+          ${fx.target === 'devices' ? `<div class="chips mt8">${able.map(d => `<button type="button" class="chip ${fx.devices.includes(d.id) ? 'active' : ''}" data-fx-dev="${HO.esc(d.id)}">${HO.esc(d.name)}</button>`).join('')}</div>` : ''}
+          <div class="seg sm mt10">${[['own', 'Eigene Farben'], ['scene', 'Szenenfarbe'], ['custom', 'Eigene Farbe wählen']]
             .map(([k, l]) => `<button type="button" data-fx-src="${k}" class="${fx.color_source === k ? 'active' : ''}">${l}</button>`).join('')}</div>
           ${fx.color_source === 'custom' ? '<div class="lc-wheel rs-fx-wheel" data-fx-wheel></div>' : ''}
-          <label class="field" style="margin-top:10px"><span>Tempo</span><input type="range" min="0" max="100" value="${fx.speed}" data-fx-speed aria-label="Tempo des Effekts"></label>
-          <p class="tiny muted" style="margin:6px 0 0">Ein Szenenwechsel lässt den Effekt laufen. Kann eine Lampe keine Effektfarbe oder kein Tempo, nutzt sie ihre eigenen.</p></div>` : ''}`
+          <label class="field mt10"><span>Tempo</span><input type="range" min="0" max="100" value="${fx.speed}" data-fx-speed aria-label="Tempo des Effekts"></label>
+          <p class="tiny muted m0 mt6">Ein Szenenwechsel lässt den Effekt laufen. Kann eine Lampe keine Effektfarbe oder kein Tempo, nutzt sie ihre eigenen.</p></div>` : ''}`
     }
     // Section "Aktuellen Zustand speichern": as a room variant of the active scene or as a new scene.
     const saveHTML = sc => {
       const hasVar = sc && sc.variants && sc.variants[roomId]
-      return `<div class="eyebrow" style="margin-top:16px">Aktuellen Zustand speichern</div>
-        <div class="row wrap g8" style="margin-top:8px">
+      return `<div class="eyebrow mt16">Aktuellen Zustand speichern</div>
+        <div class="row wrap g8 mt8">
           ${sc ? `<button type="button" class="btn sm" data-rs-save="variant">${HO.icon('check', 'sm')} Für diesen Raum speichern</button>` : ''}
           <button type="button" class="btn sm" data-rs-save="new">${HO.icon('plus', 'sm')} Als neue Szene</button>
           ${hasVar ? `<button type="button" class="btn sm ghost" data-rs-save="reset">${HO.icon('undo', 'sm')} Raumvariante zurücksetzen</button>` : ''}</div>
-        ${sc ? `<p class="tiny muted" style="margin:6px 0 0">„Für diesen Raum speichern“: „${HO.esc(sc.name)}“ startet hier künftig genau so${hasVar ? ' (gespeichert)' : ''}. Andere Räume bleiben unberührt.</p>` : ''}`
+        ${sc ? `<p class="tiny muted m0 mt6">„Für diesen Raum speichern“: „${HO.esc(sc.name)}“ startet hier künftig genau so${hasVar ? ' (gespeichert)' : ''}. Andere Räume bleiben unberührt.</p>` : ''}`
     }
     // Content of the room dialog "Licht": head with switch, brightness, scenes, effect, saving and the lamps.
     const body = () => {
@@ -349,10 +349,10 @@
             <div class="rc-sub">${sc ? `${HO.icon('palette', 'sm')}${HO.esc(sc.name)}` : 'Keine Szene aktiv'}</div></div>
           ${sw.length ? `<button class="room-switch ${on.length ? 'on' : ''} ${sw.some(d => d._busy) ? 'busy' : ''}" role="switch" aria-checked="${!!on.length}" data-rs-all="${on.length ? 0 : 1}" aria-label="Licht ${HO.esc(name)}"></button>` : ''}</div>
         ${ls.some(d => d.light && d.online && !d.locked) ? `<input type="range" class="lt-bri" min="1" max="100" value="${avgBri(ls)}" data-rs-bri aria-label="Helligkeit ${HO.esc(name)}">` : ''}
-        ${scenesState().scenes.length ? `<div class="eyebrow" style="margin-top:16px">Szenen</div>${HO.lights.sceneRowHTML({ room: roomId }) || '<p class="tiny muted" style="margin:6px 0 0">Diesem Raum ist noch keine Szene zugeordnet – auf der Seite „Szenen“ zuordnen oder unten den aktuellen Zustand als neue Szene speichern.</p>'}` : ''}
+        ${scenesState().scenes.length ? `<div class="eyebrow mt16">Szenen</div>${HO.lights.sceneRowHTML({ room: roomId }) || '<p class="tiny muted m0 mt6">Diesem Raum ist noch keine Szene zugeordnet – auf der Seite „Szenen“ zuordnen oder unten den aktuellen Zustand als neue Szene speichern.</p>'}` : ''}
         ${sw.length ? saveHTML(sc) : ''}
         ${fxHTML()}
-        <div class="eyebrow" style="margin-top:16px">Lampen</div>
+        <div class="eyebrow mt16">Lampen</div>
         <div class="rs-lamps">${ls.map(d => `<div class="rs-lamp ${d.online ? '' : 'off'}">
           <div class="row"><button type="button" class="lt-lamp-main" data-rs-open="${HO.esc(d.id)}"><span class="lt-dot" style="${dotStyle(d)}"></span>
             <span class="lt-name">${HO.esc(d.name)}</span><span class="tiny muted">${HO.esc(HO.devState(d))}</span></button>
@@ -651,19 +651,19 @@
       <div class="sc-studio-grid"><div>
         <label class="field"><span>Name</span><input type="text" id="scName" maxlength="40" value="${HO.esc(sc.name)}" autocomplete="off" placeholder="z. B. Filmabend"></label>
         <div class="sc-preview" id="scPrev"></div>
-        <div class="row between" style="margin-top:14px"><span class="eyebrow">Farben</span><span class="tiny muted">bis 9 – der Reihe nach auf die Lampen verteilt</span></div>
+        <div class="row between mt14"><span class="eyebrow">Farben</span><span class="tiny muted">bis 9 – der Reihe nach auf die Lampen verteilt</span></div>
         <div class="sc-pal" id="scPal"></div>
-        <div class="row wrap g8" style="margin:10px 0 0">
+        <div class="row wrap g8 m0 mt10">
           <button type="button" class="btn sm" data-add="c">${HO.icon('plus', 'sm')} Farbe</button>
           <button type="button" class="btn sm" data-add="ct">${HO.icon('plus', 'sm')} Weiß</button>
           <button type="button" class="btn sm" data-photo>${HO.icon('image', 'sm')} Aus Foto</button>
           <input type="file" accept="image/*" id="scFile" hidden></div>
-        <label class="check" style="margin-top:16px"><input type="checkbox" id="scDyn" ${sc.dynamic ? 'checked' : ''}><span>Dynamisch – die Farben wandern langsam durch die Lampen</span></label>
-        <div class="seg" id="scSpeed" style="margin-top:8px">${SPEEDS.map(([v, l]) => `<button type="button" data-speed="${v}">${l}</button>`).join('')}</div>
-        <div class="row between" style="margin-top:16px"><span class="eyebrow">Räume</span>
+        <label class="check mt16"><input type="checkbox" id="scDyn" ${sc.dynamic ? 'checked' : ''}><span>Dynamisch – die Farben wandern langsam durch die Lampen</span></label>
+        <div class="seg mt8" id="scSpeed">${SPEEDS.map(([v, l]) => `<button type="button" data-speed="${v}">${l}</button>`).join('')}</div>
+        <div class="row between mt16"><span class="eyebrow">Räume</span>
           ${rooms.length ? '<span class="row g6"><button type="button" class="btn sm ghost" data-rooms="all">Alle</button><button type="button" class="btn sm ghost" data-rooms="none">Keine</button></span>' : ''}</div>
-        <div class="chips" id="scRooms" style="margin-top:8px">${rooms.map(r => `<span class="chip" data-room="${HO.esc(r.room_id)}">${HO.esc(r.name)}${sc.variants && sc.variants[r.room_id] ? ` <span class="sc-var" title="Eigener Zustand für diesen Raum gespeichert">${HO.icon('check', 'sm')}</span>` : ''}</span>`).join('') || '<span class="tiny muted">Keine Räume bekannt.</span>'}</div>
-        <p class="tiny muted" id="scRoomHint" style="margin:6px 0 0"></p></div>
+        <div class="chips mt8" id="scRooms">${rooms.map(r => `<span class="chip" data-room="${HO.esc(r.room_id)}">${HO.esc(r.name)}${sc.variants && sc.variants[r.room_id] ? ` <span class="sc-var" title="Eigener Zustand für diesen Raum gespeichert">${HO.icon('check', 'sm')}</span>` : ''}</span>`).join('') || '<span class="tiny muted">Keine Räume bekannt.</span>'}</div>
+        <p class="tiny muted m0 mt6" id="scRoomHint"></p></div>
         <div class="sc-edit" id="scEdit"></div></div>
       <div class="form-actions"><button type="button" class="btn ghost" data-st="new">Abbrechen</button>
         ${orig ? `<button type="button" class="btn ghost danger" data-st="delete">${HO.icon('trash', 'sm')} Löschen</button>` : ''}
@@ -692,11 +692,11 @@
     const $ = s => host.querySelector(s), sc = edit.sc, e = sc.palette[edit.sel]
     if (!e) { $('#scEdit').innerHTML = ''; return }
     const lo = 2000, hi = 6500
-    $('#scEdit').innerHTML = `<div class="eyebrow" style="margin-bottom:10px">Farbe ${edit.sel + 1} von ${sc.palette.length}</div>
+    $('#scEdit').innerHTML = `<div class="eyebrow mb10">Farbe ${edit.sel + 1} von ${sc.palette.length}</div>
       ${e.c ? '<div class="lc-wheel" id="scWheel"></div>'
         : `<input type="range" class="lc-ct" min="${lo}" max="${hi}" step="50" value="${Math.round(1e6 / e.ct / 50) * 50}" id="scCt" style="background:${ctTrack(lo, hi)}" aria-label="Weißton">
          <div class="row between tiny muted"><span>warm</span><span id="scK">${Math.round(1e6 / e.ct / 50) * 50} K</span><span>kalt</span></div>`}
-      <label class="field" style="margin-top:12px"><span>Helligkeit dieser Farbe · <b id="scBv">${e.b} %</b></span>
+      <label class="field mt12"><span>Helligkeit dieser Farbe · <b id="scBv">${e.b} %</b></span>
         <input type="range" min="1" max="100" value="${e.b}" id="scBri" class="lc-ct" style="background:linear-gradient(90deg,var(--card-3),${rgbCss(HO.entryRgb(e))})"></label>
       ${sc.palette.length > 1 ? `<button type="button" class="btn sm ghost danger" data-remove>${HO.icon('trash', 'sm')} Farbe entfernen</button>` : ''}`
     if (e.c) wheel($('#scWheel'), e.c, hex => { e.c = hex; studioPaint(host) },
@@ -775,7 +775,7 @@
     try { list = (await HO.api('scenes/bridge')).scenes } catch (e) { return HO.toast(e.message, 'bad') }
     if (!list.length) return HO.toast('Auf der Hue Bridge sind keine Szenen mit Farben gespeichert.', 'warn')
     const have = new Set(scenesState().scenes.map(s => s.name.toLowerCase()))
-    const sh = HO.sheet({ title: 'Szenen der Hue Bridge', wide: true, body: `<p class="small muted" style="margin-top:0">Übernommen werden Name und Farben.
+    const sh = HO.sheet({ title: 'Szenen der Hue Bridge', wide: true, body: `<p class="small muted mt0">Übernommen werden Name und Farben.
       Danach gehören die Szenen zu ComfyOS und passen in jeden Raum – auch mit Lampen, die nicht an der Bridge hängen.
       Liegt eine Szene auf der Bridge in mehreren Räumen, kommt sie nur einmal. Übernommene Szenen sind zunächst
       <b>keinem Raum zugeordnet</b> – die Räume wählst du danach im Szenen-Studio.</p>
@@ -842,7 +842,7 @@
     }
     if (!page.querySelector('#scStudio')) {
       // head without a tile as in Flow (since 0.19.2): import (e.g. from the Hue Bridge) and "Neu" open the studio
-      page.innerHTML = `<div class="section-head"><div><h2 style="margin:0">Szenen</h2>
+      page.innerHTML = `<div class="section-head"><div><h2 class="m0">Szenen</h2>
           <div class="small muted">Farbpaletten für Räume und das ganze Haus – gestartet wird auf der Startseite.</div></div>
           <div class="row"><button class="btn sm" data-act="scImport">${HO.icon('upload', 'sm')} Import</button>
           <button class="btn sm primary" data-act="scNew">${HO.icon('plus', 'sm')} Neu</button></div></div>

@@ -7,7 +7,7 @@
   function waitForRestart(target) {
     const ov = document.createElement('div')
     ov.className = 'overlay'
-    ov.innerHTML = `<div class="card" style="text-align:center;max-width:340px"><div class="spinner"></div><h3>ComfyOS startet neu</h3>
+    ov.innerHTML = `<div class="card restart-box"><div class="spinner"></div><h3>ComfyOS startet neu</h3>
       <p class="muted small" id="rsMsg">Update auf ${HO.esc(target || 'die neue Version')} wird geladen …</p></div>`
     document.body.appendChild(ov)
     let tries = 0
@@ -30,7 +30,7 @@
     if (!r.restarting) { HO.toast('Gespeichert – wirkt nach dem nächsten Start von ComfyOS.', 'warn', 6000); return }
     const ov = document.createElement('div')
     ov.className = 'overlay'
-    ov.innerHTML = `<div class="card" style="text-align:center;max-width:360px"><div class="spinner"></div><h3>ComfyOS startet neu</h3>
+    ov.innerHTML = `<div class="card restart-box"><div class="spinner"></div><h3>ComfyOS startet neu</h3>
       <p class="muted small">Gleich geht es weiter unter<br><a href="${HO.esc(r.url)}">${HO.esc(r.url)}</a>${on ? '<br>Der Browser fragt einmal nach dem Zertifikat – bestätigen.' : ''}</p></div>`
     document.body.appendChild(ov)
     setTimeout(() => { location.href = r.url }, 6000)
@@ -44,13 +44,13 @@
     const run = v.active === 'active', badge = v.job_running ? '<span class="badge warn">läuft …</span>'
       : v.installed ? `<span class="badge ${run ? 'ok' : 'bad'}">${run ? 'Dienst aktiv' : 'Dienst ' + HO.esc(v.active || 'aus')}</span>` : '<span class="badge">nicht eingerichtet</span>'
     return head(badge) + `<p class="small muted">Richtet ComfyOS als Systemdienst ein: startet automatisch mit dem Pi, nach Abstürzen und Updates neu, auf Port 80 – erreichbar unter <b>http://${HO.esc(v.installed ? v.hostname : 'comfyos')}/</b>.</p>
-      <dl class="kv" style="margin:12px 0"><dt>Gerät</dt><dd>${HO.esc(v.device)}</dd><dt>Netzwerkname</dt><dd>${HO.esc(v.hostname)}</dd>
+      <dl class="kv m0 mt12 mb12"><dt>Gerät</dt><dd>${HO.esc(v.device)}</dd><dt>Netzwerkname</dt><dd>${HO.esc(v.hostname)}</dd>
         <dt>Autostart</dt><dd>${v.enabled === 'enabled' ? 'ja' : 'nein'}</dd><dt>Diese Sitzung</dt><dd>${v.as_service ? 'läuft als Dienst' : 'manuell gestartet'}</dd></dl>
       ${v.sudo ? '' : `<div class="notice warn">${HO.icon('warn', 'sm')}<div>Keine Administratorrechte ohne Passwort. Einmalig im Terminal im ComfyOS-Ordner: <code>sudo ./install_pi.sh</code></div></div>`}
-      <label class="field"><span>Adresse im Heimnetz</span><div class="row"><span class="muted">http://</span><input type="text" id="srvName" value="${HO.esc(v.installed ? v.hostname : 'comfyos')}" maxlength="32" style="max-width:180px"><span class="muted">/</span></div></label>
+      <label class="field"><span>Adresse im Heimnetz</span><div class="row"><span class="muted">http://</span><input type="text" id="srvName" value="${HO.esc(v.installed ? v.hostname : 'comfyos')}" maxlength="32" class="mw180"><span class="muted">/</span></div></label>
       <div class="form-actions"><button class="btn primary" data-act="srvInstall" ${v.job_running || !v.sudo ? 'disabled' : ''}>${v.installed ? 'Neu einrichten' : 'Dienst einrichten'}</button>
         ${v.installed ? `<button class="btn ghost danger" data-act="srvRemove" ${v.job_running || !v.sudo ? 'disabled' : ''}>Rückgängig machen</button>` : ''}</div>
-      ${v.log ? `<pre class="tiny muted" style="white-space:pre-wrap;max-height:180px;overflow:auto;background:var(--bg-2);padding:10px;border-radius:10px;margin-top:12px">${HO.esc(v.log)}</pre>` : ''}`
+      ${v.log ? `<pre class="tiny muted pre-box mt12">${HO.esc(v.log)}</pre>` : ''}`
   }
   /* ---------- Device administration: technical, collapsible lists – building blocks for the tiles of the plugins */
   const MSTATUS = { missing: ['bad', 'Fehlt auf der Bridge'], unreachable: ['warn', 'Nicht erreichbar'], check: ['warn', 'Prüfen'],
@@ -71,14 +71,14 @@
     const [cls, label] = MSTATUS[status] || MSTATUS.ok
     return `<details class="mrow" ${open ? 'open' : ''}><summary><span class="mrow-name">${HO.esc(r.name)}</span>
         <span class="mrow-sub small muted">${HO.esc(sub != null ? sub : (r.room || ''))}</span><span class="badge ${cls}">${label}</span></summary>
-      <div class="mrow-body">${(r.issues || []).length ? `<div class="small" style="color:var(--warn);margin-bottom:6px">${r.issues.map(HO.esc).join(' · ')}</div>` : ''}
-        ${propsKV(r)}${actions ? `<div class="row wrap" style="margin-top:10px">${actions}</div>` : ''}</div></details>`
+      <div class="mrow-body">${(r.issues || []).length ? `<div class="small c-warn mb6">${r.issues.map(HO.esc).join(' · ')}</div>` : ''}
+        ${propsKV(r)}${actions ? `<div class="row wrap mt10">${actions}</div>` : ''}</div></details>`
   }
   // Collapsible group of device rows with a count and an optional hint; empty it gives nothing.
   function mGroup(title, rows, open, hint) {
     if (!rows.length) return ''
     return `<details class="mgroup" data-g="${title}" ${open ? 'open' : ''}><summary><span>${title}</span><span class="badge">${rows.length}</span></summary>
-      ${hint ? `<p class="tiny muted" style="margin:4px 0 6px">${hint}</p>` : ''}<div class="mlist">${rows.join('')}</div></details>`
+      ${hint ? `<p class="tiny muted m0 mt4 mb6">${hint}</p>` : ''}<div class="mlist">${rows.join('')}</div></details>`
   }
   const removeBtn = r => `<button class="btn sm ghost danger" data-remove="${HO.esc(r.id)}" data-name="${HO.esc(r.name)}" data-imported="${r.adopted ? 1 : 0}">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button>`
   const restoreBtn = r => `<button class="btn sm" data-restore="${HO.esc(r.id)}">Wiederherstellen</button>`
@@ -107,40 +107,40 @@
         <span class="badge ${s.active ? 'ok' : 'bad'}">${s.active ? 'aktiv' : 'ungültig'}</span></div>`).join('')
     const seg = p => `<button type="button" data-preview="${p}" class="${(pv ? pv.plan : 'owner') === p ? 'active' : ''}">${PLAN_TITLE[p]}</button>`
     const preview = !l.can_preview ? '' : `<div class="https-box"><div class="field"><span>Testansicht <span class="muted small">(nur Owner)</span></span>
-        <p class="small muted" style="margin:0">Zeigt ComfyOS so, wie es Nutzer mit Basic oder Pro erleben: Sperren greifen wirklich, und Flows, die der Plan nicht ausführt, pausieren so lange. Deine Daten bleiben unverändert. Die Ansicht endet von selbst.</p>
-        <div class="row wrap" style="margin-top:6px"><div class="seg">${seg('basic')}${seg('pro')}${seg('owner')}</div>
-          <select id="pvMinutes" aria-label="Dauer der Testansicht" style="width:auto"><option value="30">30 Minuten</option><option value="60" selected>1 Stunde</option><option value="240">4 Stunden</option><option value="1440">24 Stunden</option></select></div>
-        ${pv ? `<p class="small" style="margin:8px 0 0">Aktiv bis ${new Date(pv.until * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${l.paused_flows ? ` · ${l.paused_flows} ${l.paused_flows === 1 ? 'Flow pausiert' : 'Flows pausieren'}` : ''}.</p>` : ''}</div></div>`
+        <p class="small muted m0">Zeigt ComfyOS so, wie es Nutzer mit Basic oder Pro erleben: Sperren greifen wirklich, und Flows, die der Plan nicht ausführt, pausieren so lange. Deine Daten bleiben unverändert. Die Ansicht endet von selbst.</p>
+        <div class="row wrap mt6"><div class="seg">${seg('basic')}${seg('pro')}${seg('owner')}</div>
+          <select id="pvMinutes" aria-label="Dauer der Testansicht" class="wauto"><option value="30">30 Minuten</option><option value="60" selected>1 Stunde</option><option value="240">4 Stunden</option><option value="1440">24 Stunden</option></select></div>
+        ${pv ? `<p class="small m0 mt8">Aktiv bis ${new Date(pv.until * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${l.paused_flows ? ` · ${l.paused_flows} ${l.paused_flows === 1 ? 'Flow pausiert' : 'Flows pausieren'}` : ''}.</p>` : ''}</div></div>`
     const is = l.issuer || {}
     const issuedRows = (is.issued || []).map(x => `<div class="li"><div class="grow"><b>${HO.esc(PLAN_TITLE[x.plan] || x.plan)}${x.name ? ' · ' + HO.esc(x.name) : ''}</b>
         <div class="small muted">Nr. ${HO.esc(x.id)} · ausgestellt ${fmtDay(x.issued)}${x.exp ? ' · gültig bis ' + fmtDay(x.exp) : ' · ohne Ablauf'}${x.iid ? ' · nur Gerät ' + HO.esc(x.iid) : ''}</div></div></div>`).join('')
-    const issuer = !is.available ? '' : `<details class="https-box" id="issuerBox" ${issuerOpen ? 'open' : ''}><summary style="cursor:pointer"><b>Lizenz-Generator</b> <span class="muted small">(nur Owner)</span></summary>
+    const issuer = !is.available ? '' : `<details class="https-box" id="issuerBox" ${issuerOpen ? 'open' : ''}><summary class="ptr"><b>Lizenz-Generator</b> <span class="muted small">(nur Owner)</span></summary>
         ${is.ready ? `<p class="small muted">Stellt eine Lizenz aus, die der Empfänger unter System → Lizenz einlöst – ohne Internet. Jede Ausstellung verlangt dein ComfyOS-Passwort.</p>
           <form id="issueForm"><div class="grid cols-2">
               <label class="field"><span>Plan</span><select id="issPlan"><option value="pro">Pro</option><option value="owner">Owner</option></select></label>
-              <label class="field" style="margin-top:0"><span>Laufzeit</span><select id="issDays"><option value="">ohne Ablauf</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label></div>
+              <label class="field mt0"><span>Laufzeit</span><select id="issDays"><option value="">ohne Ablauf</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label></div>
             <label class="field"><span>Empfänger <span class="muted small">(steht in der Lizenz)</span></span><input type="text" id="issName" maxlength="80" autocomplete="off"></label>
             <label class="field"><span>Geräte-Kennung <span class="muted small">(optional – dann gilt die Lizenz nur auf diesem einen Gerät)</span></span><input type="text" id="issIid" maxlength="16" autocomplete="off" spellcheck="false" placeholder="16 Zeichen, steht beim Empfänger unter System → Lizenz"></label>
             <label class="field"><span>Dein ComfyOS-Passwort</span><input type="password" id="issPw" autocomplete="current-password" required></label>
             <div class="form-actions"><button class="btn primary" type="submit">${HO.icon('tag', 'sm')} Lizenz erstellen</button>
               <button class="btn ghost danger" type="button" data-act="signRemove">Signaturschlüssel entfernen</button></div></form>
-          ${issuedRows ? `<div class="field" style="margin-top:14px"><span>Ausgestellt</span><div class="list">${issuedRows}</div></div>` : ''}`
+          ${issuedRows ? `<div class="field mt14"><span>Ausgestellt</span><div class="list">${issuedRows}</div></div>` : ''}`
         : `<p class="small muted">Zum Ausstellen braucht diese Installation deinen Signaturschlüssel (<code>OWNER_SIGN_KEY</code> aus <code>tools/build_secrets.env</code>). Er wird nur auf diesem Gerät gespeichert, nie angezeigt und nie übertragen.</p>
-          <div class="notice warn" style="margin-bottom:10px">${HO.icon('warn', 'sm')}<div class="small">Wer dieses Gerät und dein ComfyOS-Passwort hat, kann damit Lizenzen ausstellen. Hinterlege den Schlüssel nur auf deiner eigenen Installation.</div></div>
+          <div class="notice warn mb10">${HO.icon('warn', 'sm')}<div class="small">Wer dieses Gerät und dein ComfyOS-Passwort hat, kann damit Lizenzen ausstellen. Hinterlege den Schlüssel nur auf deiner eigenen Installation.</div></div>
           <form id="signForm"><label class="field"><span>Signaturschlüssel</span><input type="password" id="signKey" autocomplete="off" spellcheck="false" required></label>
             <label class="field"><span>Dein ComfyOS-Passwort</span><input type="password" id="signPw" autocomplete="current-password" required></label>
             <div class="form-actions"><button class="btn" type="submit">Schlüssel hinterlegen</button></div></form>`}</details>`
     return head(`<span class="badge ${pv ? 'warn' : l.licensed_plan === 'basic' ? '' : 'accent'}">${pv ? 'Testansicht: ' : ''}${HO.esc(l.plan_title)}</span>`) + `
       <div class="list">${rows || '<div class="li small muted">Keine Lizenz hinterlegt – ComfyOS läuft als Basic.</div>'}</div>
-      <form id="licForm" style="margin-top:14px"><label class="field"><span>Lizenz einlösen</span>
+      <form id="licForm" class="mt14"><label class="field"><span>Lizenz einlösen</span>
           <textarea id="licText" rows="2" maxlength="8192" autocomplete="off" spellcheck="false" placeholder="Lizenzschlüssel oder Inhalt der Lizenzdatei einfügen"></textarea></label>
         <div class="form-actions"><button class="btn primary" type="submit">Einlösen</button>
           <label class="btn">${HO.icon('upload', 'sm')} Lizenzdatei<input type="file" id="licFile" accept=".comfyos-license,.json,.txt" hidden></label>
           ${l.sources.some(s => s.source === 'key') ? '<button class="btn" type="button" data-act="licCheck">Jetzt prüfen</button>' : ''}
           ${l.sources.some(s => s.source !== 'owner') ? '<button class="btn ghost danger" type="button" data-act="licRemove">Lizenz entfernen</button>' : ''}</div></form>
-      <p class="tiny muted" style="margin-top:10px">${l.provider ? `Ein gekaufter Schlüssel wird beim Einlösen und danach etwa alle 24 Stunden bei <b>${HO.esc(l.provider)}</b> geprüft. Gesendet werden nur der Schlüssel und die anonyme Geräte-Kennung. Lizenzdateien und die Owner-Lizenz funktionieren ohne Internet.`
+      <p class="tiny muted mt10">${l.provider ? `Ein gekaufter Schlüssel wird beim Einlösen und danach etwa alle 24 Stunden bei <b>${HO.esc(l.provider)}</b> geprüft. Gesendet werden nur der Schlüssel und die anonyme Geräte-Kennung. Lizenzdateien und die Owner-Lizenz funktionieren ohne Internet.`
         : 'Lizenzen werden auf dieser Installation nur lokal geprüft – dabei wird nichts ins Internet gesendet.'}</p>
-      <dl class="kv" style="margin-top:8px"><dt>Geräte-Kennung</dt><dd><code>${HO.esc(l.instance_id)}</code> <button class="btn-icon sm" type="button" data-act="iidCopy" data-value="${HO.esc(l.instance_id)}" aria-label="Kopieren">${HO.icon('copy', 'sm')}</button></dd></dl>
+      <dl class="kv mt8"><dt>Geräte-Kennung</dt><dd><code>${HO.esc(l.instance_id)}</code> <button class="btn-icon sm" type="button" data-act="iidCopy" data-value="${HO.esc(l.instance_id)}" aria-label="Kopieren">${HO.icon('copy', 'sm')}</button></dd></dl>
       ${preview}${issuer}`
   }
 
@@ -161,7 +161,7 @@
     const d = r.license
     HO.sheet({ title: 'Lizenz erstellt', body: `<p class="small muted">Schick dem Empfänger die Kurzform oder die Datei. Eingelöst wird sie unter System → Lizenz – ohne Internet.</p>
         <label class="field"><span>Kurzform</span><textarea rows="6" readonly spellcheck="false">${HO.esc(r.key)}</textarea></label>
-        <dl class="kv" style="margin-top:12px"><dt>Nummer</dt><dd>${HO.esc(d.id)}</dd><dt>Plan</dt><dd>${HO.esc(PLAN_TITLE[d.plan] || d.plan)}</dd>
+        <dl class="kv mt12"><dt>Nummer</dt><dd>${HO.esc(d.id)}</dd><dt>Plan</dt><dd>${HO.esc(PLAN_TITLE[d.plan] || d.plan)}</dd>
           ${d.name ? `<dt>Empfänger</dt><dd>${HO.esc(d.name)}</dd>` : ''}<dt>Gültig</dt><dd>${d.exp ? 'bis ' + fmtDay(d.exp) : 'ohne Ablauf'}</dd>
           ${d.iid ? `<dt>Nur Gerät</dt><dd>${HO.esc(d.iid)}</dd>` : ''}</dl>`,
       actions: [{ label: 'Fertig', kind: 'ghost' },
@@ -252,55 +252,55 @@
       <section class="card" id="homeCard"><div class="card-head"><div><div class="eyebrow">Heizung</div><h3>Zuhause / Abwesend</h3></div>${HO.icon('home')}</div>
         <p class="small muted">Welche Heizroutine gilt, wenn du zuhause bist – und welche, wenn alle weg sind. Umgeschaltet wird auf der Startseite oder per Flow.</p>
         <div class="grid cols-2"><label class="field"><span class="small muted">Zuhause</span><select data-map="present">${routineOpts(home.present_routine)}</select></label>
-          <label class="field" style="margin-top:0"><span class="small muted">Abwesend</span><select data-map="away">${routineOpts(home.away_routine)}</select></label></div>
-        ${sync.configured ? `<div class="sync-line" style="margin-top:12px">${HO.syncLine(sync)}</div>` : ''}
+          <label class="field mt0"><span class="small muted">Abwesend</span><select data-map="away">${routineOpts(home.away_routine)}</select></label></div>
+        ${sync.configured ? `<div class="sync-line mt12">${HO.syncLine(sync)}</div>` : ''}
       </section>
 
       <section class="card" id="netCard"><div class="card-head"><div><div class="eyebrow">Heimnetz</div><h3>Erreichbarkeit</h3></div>${HO.icon('globe')}</div>
         <p class="small muted">So öffnest du ComfyOS am Handy (im selben WLAN). Tipp: zum Home-Bildschirm hinzufügen – dann startet ComfyOS wie eine App.</p>
-        <div class="list">${net.urls.map(u => `<div class="li"><div class="grow"><div class="small muted">${HO.esc(u.label)}</div><a href="${HO.esc(u.url)}" style="overflow-wrap:anywhere">${HO.esc(u.url)}</a></div>
+        <div class="list">${net.urls.map(u => `<div class="li"><div class="grow"><div class="small muted">${HO.esc(u.label)}</div><a href="${HO.esc(u.url)}" class="wrap-any">${HO.esc(u.url)}</a></div>
           <button class="btn-icon sm" data-copy="${HO.esc(u.url)}" aria-label="Kopieren">${HO.icon('copy', 'sm')}</button></div>`).join('')}</div>
         ${tls ? `<div class="https-box">
           <label class="check"><input type="checkbox" id="httpsOn" ${tls.enabled ? 'checked' : ''}><span><b>HTTPS verwenden</b> <span class="muted small">(verschlüsselt, Port ${tls.https_port}; HTTP leitet dann um)</span></span></label>
-          <div class="small muted" style="margin:6px 0 0 28px">${tls.active ? `${HO.icon('lock', 'sm')} Diese Verbindung ist verschlüsselt.` : tls.enabled ? 'Eingeschaltet – wirkt nach dem Neustart.' : '<b>Empfohlen:</b> Aus – Passwort und Sitzung gehen unverschlüsselt durchs WLAN und könnten dort mitgelesen werden.'}
-            ${tls.cert && tls.cert.self_signed ? ` Selbst signiertes Zertifikat (gültig bis ${HO.esc(tls.cert.not_after)}): Der Browser fragt je Gerät einmal nach – „Trotzdem fortfahren" bzw. „Zertifikat anzeigen → vertrauen".` : ''}
-            ${tls.cert && tls.cert.sha256 ? `<details style="margin-top:6px"><summary style="cursor:pointer">Fingerabdruck zum Vergleichen</summary><code style="overflow-wrap:anywhere">${HO.esc(tls.cert.sha256)}</code></details>` : ''}</div>
-          ${tls.launcher ? '' : `<div class="notice" style="margin-top:10px">${HO.icon('info', 'sm')}<div>ComfyOS wurde noch über den alten Startbefehl gestartet. Damit HTTPS wirkt, einmal das <b>Serversetup</b> erneut ausführen (Pi) bzw. <code>start.sh</code>/<code>start.bat</code> neu starten.</div></div>`}
-          ${tls.enabled ? `<button class="btn sm" data-act="httpsRegen" style="margin-top:10px">Zertifikat neu erstellen</button>` : ''}
-          <div class="notice" style="margin-top:10px">${HO.icon('info', 'sm')}<div class="small">Nach einem Protokollwechsel (HTTP ↔ HTTPS) werden vorhandene Sitzungs-Cookies ungültig. Falls die Anmeldung danach nicht funktioniert: im Browser die Cookies für diese Seite löschen (Safari: Einstellungen → Datenschutz → Website-Daten → „comfyos" entfernen; Chrome/Firefox: Entwicklertools → Anwendung/Speicher → Cookies löschen), dann neu anmelden.</div></div>
+          <div class="small muted check-note">${tls.active ? `${HO.icon('lock', 'sm')} Diese Verbindung ist verschlüsselt.` : tls.enabled ? 'Eingeschaltet – wirkt nach dem Neustart.' : '<b>Empfohlen:</b> Aus – Passwort und Sitzung gehen unverschlüsselt durchs WLAN und könnten dort mitgelesen werden.'}
+            ${tls.cert && tls.cert.self_signed ? ` Selbst signiertes Zertifikat (gültig bis ${HO.esc(tls.cert.not_after)}): Der Browser fragt je Gerät einmal nach – „Trotzdem fortfahren“ bzw. „Zertifikat anzeigen → vertrauen“.` : ''}
+            ${tls.cert && tls.cert.sha256 ? `<details class="mt6"><summary class="ptr">Fingerabdruck zum Vergleichen</summary><code class="wrap-any">${HO.esc(tls.cert.sha256)}</code></details>` : ''}</div>
+          ${tls.launcher ? '' : `<div class="notice mt10">${HO.icon('info', 'sm')}<div>ComfyOS wurde noch über den alten Startbefehl gestartet. Damit HTTPS wirkt, einmal das <b>Serversetup</b> erneut ausführen (Pi) bzw. <code>start.sh</code>/<code>start.bat</code> neu starten.</div></div>`}
+          ${tls.enabled ? `<button class="btn sm mt10" data-act="httpsRegen">Zertifikat neu erstellen</button>` : ''}
+          <div class="notice mt10">${HO.icon('info', 'sm')}<div class="small">Nach einem Protokollwechsel (HTTP ↔ HTTPS) werden vorhandene Sitzungs-Cookies ungültig. Falls die Anmeldung danach nicht funktioniert: im Browser die Cookies für diese Seite löschen (Safari: Einstellungen → Datenschutz → Website-Daten → „comfyos“ entfernen; Chrome/Firefox: Entwicklertools → Anwendung/Speicher → Cookies löschen), dann neu anmelden.</div></div>
           </div>` : ''}
-        ${net.is_own_name && net.port80 ? '' : `<div class="notice" style="margin-top:12px">${HO.icon('info', 'sm')}<div>Für die kurze Adresse <b>${net.scheme || 'http'}://comfyos/</b>: auf dem Raspberry Pi <code>sudo ./install_pi.sh</code> ausführen (setzt Name und Port 80). Auf diesem Rechner (${HO.esc(net.hostname)}) geht auch: in der FRITZ!Box unter Heimnetz → Netzwerk das Gerät auf „comfyos" umbenennen – dann klappt <b>${net.scheme || 'http'}://comfyos${net.port80 ? '' : ':' + net.port}/</b>.</div></div>`}
+        ${net.is_own_name && net.port80 ? '' : `<div class="notice mt12">${HO.icon('info', 'sm')}<div>Für die kurze Adresse <b>${net.scheme || 'http'}://comfyos/</b>: auf dem Raspberry Pi <code>sudo ./install_pi.sh</code> ausführen (setzt Name und Port 80). Auf diesem Rechner (${HO.esc(net.hostname)}) geht auch: in der FRITZ!Box unter Heimnetz → Netzwerk das Gerät auf „comfyos“ umbenennen – dann klappt <b>${net.scheme || 'http'}://comfyos${net.port80 ? '' : ':' + net.port}/</b>.</div></div>`}
       </section>
 
       <section class="card" id="srvCard">${srvHTML(srv)}</section>
 
       <section class="card" id="secCard"><div class="card-head"><div><div class="eyebrow">Zugang</div><h3>Sicherheit</h3></div>${HO.icon('shield')}</div>
-        <dl class="kv" style="margin-bottom:6px"><dt>Zugangsdaten</dt><dd>${s.secret_backend === 'keyring' ? 'Schlüsselbund des Systems' : 'geschützte Datei (nur dieser Benutzer)'}</dd></dl>
-        ${s.secret_backend === 'keyring' ? '' : '<p class="tiny muted" style="margin-bottom:14px">Geschützt durch Dateirechte. Eine Kopie der SD-Karte enthält deine Zugangsdaten – Backups bitte sicher aufbewahren.</p>'}
+        <dl class="kv mb6"><dt>Zugangsdaten</dt><dd>${s.secret_backend === 'keyring' ? 'Schlüsselbund des Systems' : 'geschützte Datei (nur dieser Benutzer)'}</dd></dl>
+        ${s.secret_backend === 'keyring' ? '' : '<p class="tiny muted mb14">Geschützt durch Dateirechte. Eine Kopie der SD-Karte enthält deine Zugangsdaten – Backups bitte sicher aufbewahren.</p>'}
         <details class="mgroup" id="sessGroup"><summary><span>Angemeldete Geräte</span><span class="badge" id="sessBadge"></span></summary>
-          <div class="list" id="sessList" style="margin-top:6px"><div class="li small muted">Wird geladen …</div></div>
-          <p class="tiny muted" style="margin:6px 0 2px">Abmeldung nach ${s.session_idle_days || 30} Tagen ohne Nutzung.</p></details>
+          <div class="list mt6" id="sessList"><div class="li small muted">Wird geladen …</div></div>
+          <p class="tiny muted m0 mt6 mb2">Abmeldung nach ${s.session_idle_days || 30} Tagen ohne Nutzung.</p></details>
         <form id="pwForm"><label class="field"><span>Aktuelles ComfyOS-Passwort</span><input type="password" id="pwOld" autocomplete="current-password"></label>
           <label class="field"><span>Neues Passwort</span><input type="password" id="pwNew" autocomplete="new-password" minlength="6"></label>
           <div class="form-actions"><button class="btn" type="submit">Passwort ändern</button></div></form>
-        <form id="hostsForm" style="border-top:1px solid var(--line);margin-top:16px;padding-top:4px">
+        <form id="hostsForm" class="sep-top">
           <label class="field"><span>Weitere Adressen <span class="muted small">(z. B. Name im VPN, durch Komma getrennt)</span></span>
             <input type="text" id="extraHosts" maxlength="600" placeholder="comfyos.example-vpn.net" value="${HO.esc((s.allowed_hosts || []).join(', '))}"></label>
           <p class="tiny muted">IP-Adressen und Namen im Heimnetz (comfyos, *.local, *.fritz.box …) funktionieren immer. Andere Namen lehnt ComfyOS zum Schutz vor manipulierten Webseiten ab, bis du sie hier einträgst.</p>
           <div class="form-actions"><button class="btn" type="submit">Adressen speichern</button></div></form>
-        <div class="form-actions" style="border-top:1px solid var(--line);padding-top:16px"><button class="btn" data-act="logoutall">Andere Geräte abmelden</button><button class="btn ghost danger" data-act="logout">${HO.icon('logout', 'sm')} Abmelden</button></div>
+        <div class="form-actions sep-top"><button class="btn" data-act="logoutall">Andere Geräte abmelden</button><button class="btn ghost danger" data-act="logout">${HO.icon('logout', 'sm')} Abmelden</button></div>
       </section>
 
       <section class="card" id="accentCard"><div class="card-head"><div><div class="eyebrow">Darstellung · Pro</div><h3>Akzentfarbe</h3></div>${HO.icon('palette')}</div>
         <p class="small muted">Die Akzentfarbe bestimmt Buttons, Links und Hervorhebungen in ComfyOS.</p>
-        <div id="accentPicks" class="chips" style="margin:12px 0">
+        <div id="accentPicks" class="chips m0 mt12 mb12">
           ${['#109482','#2196f3','#9c27b0','#e91e63','#ff9800','#4caf50','#f44336','#607d8b',''].map(c => {
             const active = (s.accent_color || '') === c
             return c
               ? '<button class="btn sm' + (active ? ' primary' : '') + '" data-accent="' + c + '" style="min-width:40px;background:' + c + ';border-color:' + c + ';color:#fff">' + (active ? HO.icon('check', 'sm') : '&nbsp;') + '</button>'
               : '<button class="btn sm' + (active ? ' primary' : '') + '" data-accent="">Standard</button>'
           }).join('')}
-          <label class="btn sm" style="position:relative;overflow:hidden">Eigene …<input type="color" id="accentCustom" value="${HO.esc(s.accent_color || '#109482')}" style="position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;top:0;left:0"></label>
+          <label class="btn sm over-btn">Eigene …<input type="color" id="accentCustom" value="${HO.esc(s.accent_color || '#109482')}" class="over-in"></label>
         </div></section>
 
       <section class="card" id="pushCard"><div class="card-head"><div><div class="eyebrow">Flow</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
@@ -317,11 +317,11 @@
       <section class="card" id="backupCard"><div class="card-head"><div><div class="eyebrow">Datensicherung</div><h3>Backup & Restore</h3></div>${HO.icon('download')}</div>
         <p class="small muted">Erstelle Backups von Grundriss, Routinen, Flows, Einstellungen und mehr. Maximal 10 Backups werden aufbewahrt.</p>
         <div id="backupList" class="list"><div class="li small muted">Wird geladen …</div></div>
-        <div class="form-actions" style="margin-top:12px"><button class="btn primary" data-act="backupCreate">${HO.icon('download', 'sm')} Backup erstellen</button>
+        <div class="form-actions mt12"><button class="btn primary" data-act="backupCreate">${HO.icon('download', 'sm')} Backup erstellen</button>
           <label class="btn">${HO.icon('upload', 'sm')} Wiederherstellen<input type="file" accept=".zip,application/zip" id="restoreFile" hidden></label>
           <button class="btn" data-act="exportLogs">${HO.icon('list', 'sm')} Logs exportieren</button></div>
-        <details class="mgroup" style="margin-top:14px"><summary><span>Umzugspaket</span></summary>
-          <p class="small muted" style="margin:8px 0">Exportiert Einstellungen, Räume, Routinen, Flows und Zugangsdaten als verschlüsseltes Paket zum Mitnehmen auf eine neue Installation.</p>
+        <details class="mgroup mt14"><summary><span>Umzugspaket</span></summary>
+          <p class="small muted m0 mt8 mb8">Exportiert Einstellungen, Räume, Routinen, Flows und Zugangsdaten als verschlüsseltes Paket zum Mitnehmen auf eine neue Installation.</p>
           <div class="form-actions"><button class="btn" data-act="migrateExport">${HO.icon('download', 'sm')} Paket exportieren</button>
             <label class="btn">${HO.icon('upload', 'sm')} Paket einspielen<input type="file" accept=".zip,application/zip" id="migrateImport" hidden></label></div>
         </details></section>
@@ -329,19 +329,19 @@
       <section class="card" id="updateCard"><div class="card-head"><div><div class="eyebrow">Version ${HO.esc(up.current)}</div><h3>Update</h3></div>${HO.icon('download')}</div>
         <p class="small muted">Neue Versionen erscheinen als Release auf GitHub. Logs, Routinen, Grundriss, Einstellungen und Zugangsdaten bleiben erhalten; vorher wird ein Backup angelegt.</p>
         <p class="tiny muted">ComfyOS fragt GitHub nur, wenn du auf „Nach Updates suchen“ tippst. GitHub sieht dabei deine IP-Adresse und die installierte Version – sonst nichts.</p>
-        <div id="ghBox" class="list" style="margin-bottom:12px"><div class="li"><div class="grow small muted">Noch nicht gesucht.</div>
+        <div id="ghBox" class="list mb12"><div class="li"><div class="grow small muted">Noch nicht gesucht.</div>
           <button class="btn sm primary" data-act="ghCheck">${HO.icon('refresh', 'sm')} Nach Updates suchen</button></div></div>
-        <p class="tiny muted">Alternativ eine <b>comfyos-&lt;version&gt;.zip</b> neben den ComfyOS-Ordner (<code style="overflow-wrap:anywhere">${HO.esc(up.folder)}</code>) legen oder hier hochladen.</p>
+        <p class="tiny muted">Alternativ eine <b>comfyos-&lt;version&gt;.zip</b> neben den ComfyOS-Ordner (<code class="wrap-any">${HO.esc(up.folder)}</code>) legen oder hier hochladen.</p>
         <div class="list">${up.candidates.length ? up.candidates.map(c => `<div class="li"><div class="grow"><b>${HO.esc(c.file)}</b>
             <div class="small muted">${c.ok ? 'Version ' + HO.esc(c.version) + (c.newer ? ' · neuer' : ' · nicht neuer als installiert') : HO.esc(c.error)}</div></div>
             ${c.ok ? `<button class="btn sm ${c.newer ? 'primary' : ''}" data-install="${HO.esc(c.file)}" data-version="${HO.esc(c.version)}" data-newer="${c.newer ? 1 : 0}">Installieren</button>` : ''}</div>`).join('')
           : '<div class="li muted small">Kein Update-Paket gefunden.</div>'}</div>
         <div class="form-actions"><label class="btn">${HO.icon('upload', 'sm')} ZIP hochladen<input type="file" accept=".zip,application/zip" id="upFile" hidden></label>
           <button class="btn ghost" data-act="restart">${HO.icon('refresh', 'sm')} Neu starten</button></div>
-        ${up.backups.length ? `<p class="tiny muted" style="margin-top:12px">Backups: ${up.backups.map(b => HO.esc(b.file)).join(', ')}</p>` : ''}
+        ${up.backups.length ? `<p class="tiny muted mt12">Backups: ${up.backups.map(b => HO.esc(b.file)).join(', ')}</p>` : ''}
       </section>
       ${demoCardHTML()}</div>
-      <div class="row diag-link" style="justify-content:center;margin-top:18px"><a class="btn sm ghost" href="#diag" style="text-decoration:none">${HO.icon('gauge', 'sm')} Diagnose dieses Geräts</a></div>`
+      <div class="row diag-link jc-center mt16"><a class="btn sm ghost no-ul" href="#diag">${HO.icon('gauge', 'sm')} Diagnose dieses Geräts</a></div>`
     // the tiles that load later show what they showed last until their fresh content arrives
     for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
     mountGrid(page, s, 'system')
@@ -410,7 +410,7 @@
       el.innerHTML = head + `<p class="small muted">Flows können mit dem Baustein „Benachrichtigung“ eine Push-Nachricht schicken – auch wenn ComfyOS gerade nicht geöffnet ist. Jedes Gerät schaltet das hier einmal für sich ein.</p>
         <p class="tiny muted">Die Nachricht läuft über den Push-Dienst deines Browser-Herstellers (Apple, Google, Mozilla oder Microsoft). Sie ist Ende-zu-Ende-verschlüsselt: der Dienst sieht nur die Push-Adresse dieses Geräts, nicht den Text.</p>
         ${why ? `<div class="notice">${HO.icon('info', 'sm')}<div>${HO.esc(why)}</div></div>`
-          : `<label class="check" style="margin:12px 0"><input type="checkbox" id="pushOn" ${mine ? 'checked' : ''}><span>Benachrichtigungen auf diesem Gerät</span></label>`}
+          : `<label class="check m0 mt12 mb12"><input type="checkbox" id="pushOn" ${mine ? 'checked' : ''}><span>Benachrichtigungen auf diesem Gerät</span></label>`}
         ${subs.length ? `<div class="list">${subs.map(x => `<div class="li"><div class="grow"><b>${HO.esc(x.label || 'Gerät')}</b>
           <div class="small muted">${HO.esc(x.service || '')}${x.last_ok ? ' · zuletzt zugestellt ' + HO.esc(fmtWhen(x.last_ok)) : ''}</div></div>
           <button class="btn sm ghost danger" data-push-del="${HO.esc(x.id)}">Entfernen</button></div>`).join('')}</div>
@@ -501,7 +501,7 @@
     try {
       const s = await HO.api('system/info')
       const alerts = []
-      let body = '<dl class="kv" style="margin:0">'
+      let body = '<dl class="kv m0">'
       body += `<dt>Plattform</dt><dd>${HO.esc(s.platform)} ${HO.esc(s.machine)}</dd>`
       if (s.uptime != null) {
         const h = Math.floor(s.uptime / 3600), m = Math.floor((s.uptime % 3600) / 60)
@@ -535,7 +535,7 @@
       if (own.cpu != null || own.ram != null || own.disk != null) {
         body += `<p class="tiny muted sys-legend"><span class="sys-key"></span>Schraffiert: der Anteil von ComfyOS – Rechenzeit und Arbeitsspeicher des Dienstes, beim Speicherplatz seine Daten, Logs und Backups.</p>`
       }
-      if (alerts.length) body += `<div class="notice warn" style="margin-top:12px">${HO.icon('warn', 'sm')}<div>${alerts.join('. ')}.</div></div>`
+      if (alerts.length) body += `<div class="notice warn mt12">${HO.icon('warn', 'sm')}<div>${alerts.join('. ')}.</div></div>`
       // only adjust the bars if the structure stays the same – that way they glide on polling (CSS transition) instead of jumping
       const fresh = document.createElement('div')
       fresh.innerHTML = body
@@ -679,7 +679,7 @@
           } else if (t.id === 'httpsOn') {
             await switchHttps(t.checked, false)
           } else if (t.id === 'upFile' && t.files[0]) {
-            HO.toast('Lade hoch …', 'warn', 2000)
+            HO.toast('Lade hoch …', 'info', 2000)
             const info = await HO.api('update/upload', { method: 'POST', body: t.files[0], raw: 'application/zip' })
             HO.toast(`Paket ${info.version} bereit`); rerender()
           } else if (t.id === 'licFile' && t.files[0]) {
@@ -693,13 +693,13 @@
             const pw = await HO.prompt('Passwort des Umzugspakets', { label: 'Passwort', value: '' })
             if (!pw) { t.value = ''; return }
             if (!await HO.confirm('Umzugspaket einspielen? Einstellungen und Daten werden überschrieben. ComfyOS startet danach neu.', { ok: 'Einspielen', danger: true })) { t.value = ''; return }
-            HO.toast('Wird eingespielt …', 'warn', 3000)
+            HO.toast('Wird eingespielt …', 'info', 3000)
             const r = await HO.api('backups/migrate/import', { method: 'POST', body: t.files[0], raw: 'application/zip', headers: { 'X-Migration-Password': encodeURIComponent(pw) } })
             HO.toast(`Umzugspaket eingespielt: ${(r.restored || []).join(', ')}`, 'ok', 5000)
             t.value = ''; await HO.api('restart', { method: 'POST' }); waitForRestart(null)
           } else if (t.id === 'restoreFile' && t.files[0]) {
             if (!await HO.confirm('Backup wiederherstellen? Grundriss, Routinen, Flows und Einstellungen werden überschrieben. ComfyOS startet danach neu.', { ok: 'Wiederherstellen', danger: true })) { t.value = ''; return }
-            HO.toast('Wird wiederhergestellt …', 'warn', 3000)
+            HO.toast('Wird wiederhergestellt …', 'info', 3000)
             const r = await HO.api('backups/restore', { method: 'POST', body: t.files[0], raw: 'application/zip' })
             HO.toast(`Wiederhergestellt: ${r.restored.join(', ')}`, 'ok', 5000)
             await HO.api('restart', { method: 'POST' }); waitForRestart(null)
@@ -745,8 +745,8 @@
           }
           if (t.dataset.remove) {
             const imported = t.dataset.imported === '1'
-            if (!await HO.confirm(imported ? `„${t.dataset.name}" aus ComfyOS entfernen? Das Gerät bleibt bei seiner Quelle und steht dort wieder unter „Neu".`
-              : `„${t.dataset.name}" aus ComfyOS entfernen? Bei seiner Quelle (Home Base, Bridge …) bleibt das Gerät unverändert; unter „Entfernt" lässt es sich wiederherstellen.`,
+            if (!await HO.confirm(imported ? `„${t.dataset.name}“ aus ComfyOS entfernen? Das Gerät bleibt bei seiner Quelle und steht dort wieder unter „Neu“.`
+              : `„${t.dataset.name}“ aus ComfyOS entfernen? Bei seiner Quelle (Home Base, Bridge …) bleibt das Gerät unverändert; unter „Entfernt“ lässt es sich wiederherstellen.`,
             { title: 'Aus ComfyOS entfernen', ok: 'Entfernen', danger: true })) return
             await HO.api('devices/remove', { method: 'POST', body: { device_id: t.dataset.remove, removed: true } })
             HO.toast(`${t.dataset.name} entfernt`); HO.state.overview = null; return reloadLists()
@@ -775,7 +775,7 @@
                 <div class="small muted">Version ${HO.esc(g.version)}${when ? ' · ' + HO.esc(when) : ''} · ${g.newer ? 'neuer als installiert' : 'aktuell installiert ist ' + HO.esc(g.current)}${g.asset ? '' : ' · kein Paket im Release'}</div></div>
                 ${g.asset ? `<button class="btn sm ${g.newer ? 'primary' : ''}" data-act="ghInstall" data-tag="${HO.esc(g.tag)}" data-version="${HO.esc(g.version)}" data-newer="${g.newer ? 1 : 0}">Installieren</button>` : ''}
                 <button class="btn sm ghost" data-act="ghCheck" title="Erneut suchen">${HO.icon('refresh', 'sm')}</button></div>
-                ${g.notes ? `<div class="li"><div class="grow small muted" style="white-space:pre-wrap;max-height:180px;overflow:auto">${HO.esc(g.notes)}</div></div>` : ''}`
+                ${g.notes ? `<div class="li"><div class="grow small muted pre-scroll">${HO.esc(g.notes)}</div></div>` : ''}`
             } catch (err) {
               box.innerHTML = `<div class="li"><div class="grow small muted">${HO.esc(err.message)}</div><button class="btn sm" data-act="ghCheck">Erneut</button></div>`
             }
@@ -785,7 +785,7 @@
             const newer = t.dataset.newer === '1'
             if (!await HO.confirm(newer ? `Version ${t.dataset.version} von GitHub laden und installieren? ComfyOS startet danach kurz neu.`
               : `Version ${t.dataset.version} ist nicht neuer als die installierte. Trotzdem installieren?`, { ok: 'Installieren', danger: !newer })) return
-            t.disabled = true; HO.toast('Lade Release …', 'warn', 4000)
+            t.disabled = true; HO.toast('Lade Release …', 'info', 4000)
             const r = await HO.api('update/github', { method: 'POST', body: { tag: t.dataset.tag, force: !newer } })
             waitForRestart(r.to); return
           }
@@ -793,15 +793,15 @@
           else if (act === 'logout') { await HO.api('auth/logout', { method: 'POST' }); location.reload() }
           else if (act === 'srvInstall' || act === 'srvRemove') {
             const name = (page.querySelector('#srvName') || {}).value || 'comfyos'
-            const msg = act === 'srvInstall' ? `ComfyOS als Dienst einrichten und Netzwerkname „${name}" setzen? Dauert 1–3 Minuten.`
+            const msg = act === 'srvInstall' ? `ComfyOS als Dienst einrichten und Netzwerkname „${name}“ setzen? Dauert 1–3 Minuten.`
               : 'Dienst entfernen und alten Netzwerknamen wiederherstellen? ComfyOS startet danach nicht mehr automatisch.'
             if (!await HO.confirm(msg, { ok: act === 'srvInstall' ? 'Einrichten' : 'Entfernen', danger: act === 'srvRemove' })) return
             const v = await HO.api('serversetup', { method: 'POST', body: { action: act === 'srvInstall' ? 'install' : 'uninstall', hostname: name } })
             page.querySelector('#srvCard').innerHTML = srvHTML(v); pollSrv(page)
           }
           else if (act === 'restart') { if (await HO.confirm('ComfyOS jetzt neu starten?', { ok: 'Neu starten' })) { await HO.api('restart', { method: 'POST' }); waitForRestart(null) } }
-          else if (act === 'backupCreate') { HO.toast('Backup wird erstellt …', 'warn', 2000); await HO.api('backups', { method: 'POST' }); HO.toast('Backup erstellt', 'ok'); loadBackups(page) }
-          else if (act === 'backupDel') { if (await HO.confirm(`Backup „${t.dataset.file}" löschen?`, { ok: 'Löschen', danger: true })) { await HO.api(`backups/${encodeURIComponent(t.dataset.file)}`, { method: 'DELETE' }); HO.toast('Gelöscht'); loadBackups(page) } }
+          else if (act === 'backupCreate') { HO.toast('Backup wird erstellt …', 'info', 2000); await HO.api('backups', { method: 'POST' }); HO.toast('Backup erstellt', 'ok'); loadBackups(page) }
+          else if (act === 'backupDel') { if (await HO.confirm(`Backup „${t.dataset.file}“ löschen?`, { ok: 'Löschen', danger: true })) { await HO.api(`backups/${encodeURIComponent(t.dataset.file)}`, { method: 'DELETE' }); HO.toast('Gelöscht'); loadBackups(page) } }
           else if (act === 'exportLogs') { location.href = '/api/logs/export' }
           else if (act === 'migrateExport') {
             const pw = await HO.prompt('Passwort für das Umzugspaket', { label: 'Passwort (zum Entschlüsseln auf der Zielinstallation)', value: '' })
