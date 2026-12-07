@@ -51,7 +51,7 @@
   const LOAD_TONES = { candle: ['Kerzenlicht', 2200], warm: ['Warmweiß', 2700], neutral: ['Neutralweiß', 4000], cold: ['Kaltweiß', 6500] }
   // symbols of the bubble a load can carry instead of a plan symbol (since 0.29.1, `icon` – Basic, like the bubble)
   const LOAD_ICONS = [['light', 'Glühbirne'], ['switch', 'Stecker'], ['media', 'Lautsprecher'], ['flame', 'Flamme'],
-    ['sparkle', 'Funkeln'], ['sun', 'Sonne'], ['bolt', 'Strom']]
+    ['sparkle', 'Funkeln'], ['sun', 'Sonne'], ['bolt', 'Strom'], ['note', 'Notiz'], ['cart', 'Einkauf']]
   const HEX = /^#[0-9a-f]{6}$/i
   const MAX_LOADS = 80   // per floor (floorplan_store.MAX_LOADS)
   // Editor preferences in the browser (like the grid): the neighbouring floor shines through, points snap to its walls
@@ -891,7 +891,15 @@
       const carrierOf = (l, db) => (l && l.device_id && db[l.device_id]) || null
       const loadOn = (l, db) => { const d = carrierOf(l, db); return !!(d && d.online && d.on === true) }
       // State class like HO.devClass: on with its device, grey when the device is not reachable, neutral without one.
-      const loadClass = (l, db) => { const d = carrierOf(l, db); return !d ? '' : !d.online ? 'off' : d.on === true ? 'on' : '' }
+      // a board of the pinboard on a load without a device (since 0.35) – null while it is unknown or gone
+      const boardOf = l => (l && l.board && !l.device_id && HO.memos && HO.memos.board(l.board)) || null
+      const boardGone = l => !!(l && l.board && HO.memos && HO.memos.data && !HO.memos.board(l.board))
+      // state of a load: as its device; without one it carries a board ("memo") or is only a picture ("passive", since 0.35)
+      const loadClass = (l, db) => {
+        const d = carrierOf(l, db)
+        if (d) return !d.online ? 'off' : d.on === true ? 'on' : ''
+        return l.board && !boardGone(l) ? 'memo' : 'passive'
+      }
       // White tone of a light among the loads: the chosen one or the one of its kind.
       const loadTone = l => LOAD_TONES[l.tone] ? l.tone : ((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).tone || 'warm')
       // The colour a light among the loads shines in as [r, g, b]: its own colour (since 0.29.1) or its white tone.
@@ -1820,9 +1828,11 @@
           }
         }
         // loads (since 0.29): like a device – a bubble with the symbol of their kind or a plan symbol, the shadow, the
-        // place on top of the inside layer –, but without marks; the status dot only when they hang on a device
+        // place on top of the inside layer –, but without marks; the status dot only when they hang on a device. One
+        // that carries a board of the pinboard counts what is new there (since 0.35, the mark of a group)
         for (const l of st.plan.loads) {
-          const carrier = carrierOf(l, db), box = symbolBox(l, u)
+          const carrier = carrierOf(l, db), box = symbolBox(l, u), board = boardOf(l)
+          const news = board && !st.editing ? HO.memos.unread(board.id) : 0   // what is new on its board (since 0.35)
           const cls = `fp-dev fp-load ${loadClass(l, db)} ${isSel('load', l.id) ? 'sel' : ''}`
           const at = `data-kind="load" data-id="${HO.esc(l.id)}" transform="translate(${l.x} ${l.y})"`
           if (box) {
@@ -1831,16 +1841,18 @@
             shadows.push({ p: [l.x, l.y], r: (box.hw + box.hh) * 0.45, sym: { rot: box.rot, m: box.m, parts: shape.parts } })
             st.symbols.push({ x: l.x, y: l.y, key: l.furniture, rot: box.rot, m: box.m, ax: box.ax, ay: box.ay })
             if (carrier) st.bubbles.push({ x: l.x + cx, y: l.y - cy, r: R * DOT })
+            if (news) st.bubbles.push({ x: l.x + cx, y: l.y - cy, r: R * COUNT_MARK })
             s += `<g class="${cls} symbol" ${at}><rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
               <g class="fp-sym" transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)">${shape.svg}</g>
-              ${carrier ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`
+              ${carrier ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${news ? markSVG('count', cx, -cy, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`
           } else {
             const gs = R * 1.22
             shadows.push({ p: [l.x, l.y], r: R })
             st.bubbles.push({ x: l.x, y: l.y, r: R })
+            if (news) st.bubbles.push({ x: l.x + R * 0.8, y: l.y - R * 0.8, r: R * COUNT_MARK })
             s += `<g class="${cls}" ${at}><circle class="bg" r="${R}"/>
               <g class="glyph" transform="translate(${-gs / 2} ${-gs / 2}) scale(${gs / 24})">${HO.iconPaths[loadIcon(l)] || HO.iconPaths.device}</g>
-              ${l.name ? nameSVG(l.name, R) : ''}</g>`
+              ${news ? markSVG('count', R * 0.8, -R * 0.8, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, R) : ''}</g>`
           }
         }
         // groups: one bubble for several devices (always the same size), in it a chosen plan symbol, the symbol of a
@@ -2369,15 +2381,23 @@
         const kind = LOAD_KINDS[l.kind] || LOAD_KINDS.lamp, box = symbolBox(l, 1 / st.ppu), list = carriers(), carrier = carrierOf(l, db)
         const colored = HEX.test(l.color || '')
         const gone = l.device_id && !list.some(d => d.id === l.device_id)
+        const boards = HO.memos ? HO.memos.boards() : [], board = boardOf(l)
+        const hint = carrier ? `Gerade: ${HO.esc(HO.devState(carrier))} – der Verbraucher ist an, solange es an ist.`
+          : board ? 'Antippen öffnet das Board; die Zahl am Symbol zeigt, was dort neu ist.'
+          : 'Ein Zwischenstecker, Schaltaktor oder eine Lampe, die ComfyOS schaltet – oder ein Board der Pinnwand, etwa die Einkaufsliste am Kühlschrank. Ohne beides ist er nur ein Symbol.'
         return `<div class="fp-panel"><div class="row between"><h4>Verbraucher</h4>
             <button class="btn sm ghost danger" data-act="delete">${HO.icon('trash', 'sm')} Löschen</button></div>
           <label class="field mt10"><span>Name</span><input type="text" data-f="lname" maxlength="40" placeholder="${HO.esc(kind.label)}" value="${HO.esc(l.name || '')}" autocomplete="off"></label>
           <label class="field"><span>Art</span><select data-f="lkind">${Object.keys(LOAD_KINDS).map(k =>
             `<option value="${k}" ${k === l.kind ? 'selected' : ''}>${HO.esc(LOAD_KINDS[k].label)}</option>`).join('')}</select></label>
-          <label class="field"><span>Hängt an</span><select data-f="ldev"><option value="">Keinem Gerät</option>${list.map(d =>
+          <label class="field"><span>Hängt an</span><select data-f="ldev"><option value="">Nichts – nur ein Symbol</option>
+            <optgroup label="Geräte">${list.map(d =>
             `<option value="${HO.esc(d.id)}" ${d.id === l.device_id ? 'selected' : ''}>${HO.esc(d.name)}${d.room ? ' · ' + HO.esc(d.room) : ''}</option>`).join('')}
-            ${gone ? `<option value="${HO.esc(l.device_id)}" selected>Gerät nicht mehr vorhanden</option>` : ''}</select>
-            <span class="hint">${carrier ? `Gerade: ${HO.esc(HO.devState(carrier))} – der Verbraucher ist an, solange es an ist.` : 'Ein Zwischenstecker, Schaltaktor oder eine Lampe, die ComfyOS schaltet. Ohne Gerät bleibt er aus.'}</span></label>
+            ${gone ? `<option value="${HO.esc(l.device_id)}" selected>Gerät nicht mehr vorhanden</option>` : ''}</optgroup>
+            ${boards.length || l.board ? `<optgroup label="Pinnwand">${boards.map(b =>
+              `<option value="board:${HO.esc(b.id)}" ${!l.device_id && b.id === l.board ? 'selected' : ''}>${HO.esc(b.name)}</option>`).join('')}
+              ${!l.device_id && l.board && !board ? `<option value="board:${HO.esc(l.board)}" selected>Board nicht mehr vorhanden</option>` : ''}</optgroup>` : ''}</select>
+            <span class="hint">${hint}</span></label>
           ${kind.light ? `<label class="field"><span>Lichtfarbe</span><select data-f="ltone">${Object.keys(LOAD_TONES).map(k =>
             `<option value="${k}" ${!colored && loadTone(l) === k ? 'selected' : ''}>${LOAD_TONES[k][0]} (${LOAD_TONES[k][1]} K)</option>`).join('')}
             <option value="color" ${colored ? 'selected' : ''}>Eigene Farbe</option></select></label>
@@ -2388,7 +2408,8 @@
           ${HO.can('custom_appearance') ? '' : '<p class="tiny muted m0 mt6">Die Blasen sind frei, Symbole in Draufsicht gehören zu ComfyOS Pro.</p>'}
           ${box ? symbolControlsHTML(box) : ''}
           <p class="small muted m0 mt10">Nur für das Bild: ein Verbraucher erscheint in keiner Liste, keiner Szene und keinem Flow
-            und schaltet nichts. In der Ansicht öffnet Antippen das Gerät, an dem er hängt. Sein Licht und seine Schallwellen zeigt die Ansicht mit „Effekte“.</p></div>`
+            und schaltet nichts. In der Ansicht öffnet Antippen das Gerät oder das Board, an dem er hängt; ohne beides ist er ein ruhiges, gestricheltes Symbol.
+            Sein Licht und seine Schallwellen zeigt die Ansicht mit „Effekte“.</p></div>`
       }
       // Second line of the toolbar: the floors to switch between (bottom to top), "add a floor" and – with a
       // neighbouring floor – the switches for shining through and snapping.
@@ -3050,14 +3071,17 @@
       }
 
       // tapping in the view: device → details, window/door/radiator → linked device, load → the device it hangs on
-      // (since 0.29), room → room, otherwise background
+      // (since 0.29) or the board of the pinboard it carries (since 0.35), room → room, otherwise background
       function viewTap(target) {
         const kind = target && target.dataset.kind
         // stairs change the floor: a staircase leads up, the stairwell of the floor below leads down
         if (kind === 'stair' || kind === 'stairwell') { stepFloor(kind === 'stair' ? 1 : -1); return }
         if (kind === 'dev') { const d = devById()[target.dataset.id]; if (d && opts.onDeviceClick) return opts.onDeviceClick(d) }
-        else if (kind === 'load') { const d = carrierOf(loadById(target.dataset.id), devById()); if (d && opts.onDeviceClick) return opts.onDeviceClick(d) }
-        else if (kind === 'open') {
+        else if (kind === 'load') {
+          const l = loadById(target.dataset.id), board = boardOf(l)
+          if (board) return HO.memos.sheet(board.id)   // the board it carries (since 0.35), e.g. the shopping list on the fridge
+          const d = carrierOf(l, devById()); if (d && opts.onDeviceClick) return opts.onDeviceClick(d)
+        } else if (kind === 'open') {
           // one docked device: its details; several: all of them together, like a group
           const o = st.plan.openings.find(x => x.id === target.dataset.id), list = o ? dockedDevices(o, devById()) : []
           if (list.length > 1 && opts.onGroupClick) return opts.onGroupClick({ id: 'open:' + o.id, name: OPEN_LABEL[o.type], members: list.map(d => d.id) }, list)
@@ -3274,7 +3298,7 @@
           if (!l) { tip.classList.add('hidden'); return }
           place([l.x, l.y])
           tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Verbraucher · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
-            <div class="mt4">${carrier ? `an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}` : 'mit keinem Gerät verknüpft'}</div>`
+            <div class="mt4">${carrier ? `an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}` : boardOf(l) ? `Pinnwand: ${HO.esc(boardOf(l).name)}${HO.memos.unread(l.board) ? ` · ${HO.memos.unread(l.board)} neu` : ''}` : 'nur Symbol'}</div>`
           tip.classList.remove('hidden')
           return
         }
@@ -3462,7 +3486,10 @@
           it.kind = t.value
           save(); render()
         } else if (t.dataset.f === 'ldev' && st.sel.type === 'load') {
-          if (t.value) it.device_id = t.value; else delete it.device_id
+          // a device or a board of the pinboard (since 0.35, "board:<id>") – one of the two at most
+          delete it.device_id; delete it.board
+          if (t.value.indexOf('board:') === 0) it.board = t.value.slice(6)
+          else if (t.value) it.device_id = t.value
           save(); render()
         } else if (t.dataset.f === 'ltone' && st.sel.type === 'load') {
           // a white tone (the one of its kind is not stored) or an own colour, starting from the light it has now
@@ -3627,6 +3654,8 @@
         if (Math.abs(w - lastW) > 6 || (cam && Math.abs(h - lastH) > 6)) { lastW = w; lastH = h; requestAnimationFrame(() => renderSVG()) }
       }) : null
       if (ro) ro.observe(wrap)
+      // what is new on the pinboard changes the count on a load that carries a board (since 0.35)
+      const memoOff = HO.memos ? HO.memos.onChange(() => { if (!st.drag && st.plan.loads.some(l => l.board)) renderSVG() }) : null
       render()
 
       return {
@@ -3709,6 +3738,7 @@
           if (st.fxView) { st.fxView.destroy(); st.fxView = null }
           if (ro) ro.disconnect(); document.removeEventListener('keydown', onKey)
           document.removeEventListener('pointermove', trayMove); document.removeEventListener('pointerup', trayUp); document.removeEventListener('pointercancel', trayUp)
+          if (memoOff) memoOff()
         }
       }
     }

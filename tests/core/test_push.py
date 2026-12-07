@@ -126,10 +126,15 @@ for _ in range(push.MAX_FAILS - 1):
 assert {s["label"] for s in push.subscriptions()} == {"A"}, "dead subscriptions stay forever"
 assert asyncio.run(push.send_all("x" * 500, "y" * 5000)) == {"sent": 1, "failed": 0, "removed": 0}
 assert len(json.loads(sent[-1][1])["body"]) == 300 and len(json.loads(sent[-1][1])["title"]) == 80
+only = push.subscriptions()[0]["id"]                     # the pinboard leaves out subscriptions (since 0.35)
+assert push.id_for(a["endpoint"]) == only and push.id_for("https://fcm.googleapis.com/fcm/send/fremd") is None
+assert asyncio.run(push.send_all("x", "y", skip={only})) == {"sent": 0, "failed": 0, "removed": 0}
+assert asyncio.run(push.send_all("x", "y", skip={"andere"})) == {"sent": 1, "failed": 0, "removed": 0}
 push.sender = lambda *a_: 1 / 0
 assert asyncio.run(push.send_all("x", "y")) == {"sent": 0, "failed": 1, "removed": 0}
 push.sender = fake_sender
-print("4 sending: 410 removes the subscription at once, permanent errors after some attempts; length limited; nothing raises")
+print("4 sending: 410 removes the subscription at once, permanent errors after some attempts; length limited; "
+      "subscriptions in `skip` get nothing; nothing raises")
 
 # 5) Transport: pywebpush sends through the checked egress client – foreign targets never get out
 seen = []

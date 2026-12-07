@@ -4,6 +4,28 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35 – passive symbols, and loads that carry a board of the pinboard
+
+- **Wish of the operator:** a fridge or a washing machine may stand in the plan without hanging on a device, shown so
+  that one sees it is only a picture – and the shopping list can hang on the fridge.
+- **Passive symbol:** a load without `device_id` and without `board` (`loadClass` → `passive`): dashed frame
+  (`--line-2`, `4 3`), ground `--card-2`, ink `--text-2`, no glow, no status dot (design.md 5.6). Tooltip "nur Symbol".
+  A load that hangs on a device draws its state as before.
+- **A load carries a board** (`board`, an id of `memos_store`; only without `device_id` – the store drops it next to a
+  device, `LOAD_BOARD` checks the pattern): `loadClass` → `memo` (the look of a device at rest). What is new on the board
+  (`HO.memos.unread`) shows as the count mark of a group (`markSVG('count', …)`, "9+" above nine) on the bubble or the
+  symbol; its disc is punched out of the inside layer (`st.bubbles`). Not while editing. A tap in the view opens the board
+  as a dialog (`HO.memos.sheet`, `viewTap`). A board that no longer exists (`boardGone`) makes the load passive again – the
+  link stays and comes back if the board does (nothing is removed automatically).
+- **Editor:** the panel of a load, "Hängt an": "Nichts – nur ein Symbol", the optgroup "Geräte" (as before) and the
+  optgroup "Pinnwand" (values `board:<id>`); choosing one drops the other. `LOAD_ICONS` gains "Notiz" and "Einkauf".
+- **Redraw:** the floor plan subscribes `HO.memos.onChange` while mounted (`memoOff` in `destroy`) and redraws through
+  `renderSVG` – a new entry moves the count at once.
+- **Store (additive, no version change):** `_load` keeps `board`; a plan of 0.34 reads as before. The demo plan has a
+  fridge with the board "Einkauf".
+- **Tests:** `test_memos` section 8 (board only without a device), `ui_memos` (passive symbol, count on the fridge, a tap
+  opens the list).
+
 ## Since 0.33 – light is cast: shadows, cones through doors, glass, a glow outside; lamp light in the editor
 
 Wish of the operator: rooms are masks that bound the effects sharply; a lamp that is moved along an open door throws a

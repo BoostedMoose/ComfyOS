@@ -16,6 +16,7 @@ Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst. Jede Seite steht f
 | [Licht und Szenen](06-licht-und-szenen.md) | Lampen, Szenen, Raumvarianten, Effekte, Gerätesperre |
 | [Flow](07-flow.md) | Automationen bauen, testen und verstehen |
 | [Heizung und Energie](08-heizung-und-energie.md) | Heizplan, Zuhause/Abwesend, Verlauf, Stromverbrauch |
+| [Pinnwand](14-pinnwand.md) | Einkaufsliste, Nachrichten an alle, Kanban, private Notizen |
 | [Fernzugriff per VPN](09-fernzugriff-vpn.md) | ComfyOS sicher von unterwegs nutzen – mit und ohne FRITZ!Box |
 | [Sicherheit und Datenschutz](10-sicherheit-und-datenschutz.md) | Anmeldung, Sitzungen, externe Verbindungen |
 | [System und Wartung](11-system-und-wartung.md) | HTTPS, Benachrichtigungen, Backup, Umzug, Update, alte Geräte |

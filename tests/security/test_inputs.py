@@ -6,6 +6,7 @@ Attacks (C = with a valid session):
   C8   injected content: script text in names, forged log lines
   C10b the tile arrangement only writes checked tile ids
   C10c the widget view only writes known widget types, checked ids and limited texts
+  C10d the pinboard only writes checked ids, layouts and colours, limited texts and counts; path tricks stay 404
   C11  device lock, effects, room variants only for existing devices and rooms
 
     python tests/security/test_inputs.py [path-to-comfyos]
@@ -105,6 +106,55 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
     ct = (r["headers"].get("content-type") or [""])[0]
     check(r["status"] == 200 and ct.startswith("application/json"), f"C10c widget view not delivered as JSON: {ct}")
     print("C10c widget view: only known widget types and checked ids, texts and lists limited, script text stays data, no foreign files")
+
+    # C10d) The pinboard (0.35) writes to memos.json: whatever is sent, only checked ids, layouts, colours and dates,
+    #       limited texts and counts; ids in the path never become a file or a key; never a 500
+    from app import memos_store as mms
+    data_before = {x.name for x in mms.MEMOS_FILE.parent.iterdir()}
+    cfg_before = dict(settings_store.load_settings())
+    board = mms.add_board("Angriff", "kanban")["id"]
+    for m, p, body in (("POST", "/api/memos/boards", {"name": XSS, "layout": "../list", "folder": evil_id}),
+                       ("POST", "/api/memos/boards", {"name": XSS, "layout": "list", "folder": evil_id, "id": evil_id}),
+                       ("POST", "/api/memos/folders", {"name": XSS * 3}),
+                       ("POST", f"/api/memos/boards/{board}/cards", {"items": [{"title": XSS, "text": "x" * 3999, "color": "#f00",
+                                                                                "due": "2027-13-45", "col": evil_id, "lock": {"salt": "0" * 32},
+                                                                                "id": evil_id}], "dev": "abcd1234"}),
+                       ("POST", f"/api/memos/boards/{board}/cards", {"items": [{"text": "x"}] * 31}),
+                       ("POST", f"/api/memos/boards/{board}/cards", {"items": "viele"}),
+                       ("PUT", f"/api/memos/boards/{board}", {"columns": [{"id": evil_id, "name": XSS}] * 9}),
+                       ("PUT", f"/api/memos/boards/{board}", {"columns": [{"id": evil_id, "name": XSS}], "layout": "mindmap"}),
+                       ("PUT", f"/api/memos/boards/{board}", {"columns": [{"id": evil_id, "name": XSS}], "folder": evil_id}),
+                       ("PUT", "/api/memos/order", {"boards": [evil_id] * 81, "folders": []}),
+                       ("PUT", "/api/memos/order", {"boards": [evil_id, board], "folders": [XSS]}),
+                       ("PUT", "/api/memos/device", {"dev": evil_id, "endpoint": "file:///etc/passwd", "push": False}),
+                       ("PUT", "/api/memos/device", {"dev": "abcd1234", "endpoint": "http://127.0.0.1/" + "x" * 2000})):
+        r = raw(m, p, headers=hdr_json, body=json.dumps(body).encode())
+        check(r["status"] in (200, 400, 404, 422) and "Traceback" not in r["text"], f"C10d {m} {p[:40]} {str(body)[:40]!r} -> {r['status']}")
+    for v in ("..%2f..%2fauth.json", "a" * 3000, "%0d%0aX-Injected:1", ".."):
+        for m, p in (("PUT", f"/api/memos/folders/{v}"), ("DELETE", f"/api/memos/folders/{v}"), ("PUT", f"/api/memos/boards/{v}"),
+                     ("DELETE", f"/api/memos/boards/{v}"), ("POST", f"/api/memos/boards/{v}/cards"), ("POST", f"/api/memos/boards/{v}/clear"),
+                     ("PUT", f"/api/memos/boards/{board}/cards/{v}"), ("DELETE", f"/api/memos/boards/{board}/cards/{v}"),
+                     ("POST", f"/api/memos/boards/{board}/cards/{v}/open")):
+            security._hits.clear()
+            auth._fails.clear()
+            r = raw(m, p, headers=hdr_json, body=json.dumps({"name": "x", "pin": "1234", "items": [{"text": "x"}]}).encode())
+            check(r["status"] in (404, 405, 422) or (r["status"] < 500 and v == ".."), f"C10d {m} {p[:40]} -> {r['status']}")
+    stored = mms.get()
+    idok = lambda x: bool(re.match(r"^[A-Za-z0-9_-]{1,24}$", x))   # noqa: E731
+    check(all(idok(f["id"]) and len(f["name"]) <= mms.MAX_NAME for f in stored["folders"]), "C10d folder saved unchecked")
+    for b in stored["boards"]:
+        check(idok(b["id"]) and b["layout"] in mms.LAYOUTS and b["folder"] in {"", *(f["id"] for f in stored["folders"])}
+              and len(b["name"]) <= mms.MAX_NAME and len(b["columns"]) <= mms.MAX_COLUMNS and all(idok(c["id"]) for c in b["columns"]),
+              f"C10d board saved unchecked: {str(b)[:80]}")
+        for c in b["cards"]:
+            check(idok(c["id"]) and c["id"] != evil_id and c["color"] in mms.COLORS and c["due"] == "" and len(c["text"]) <= mms.MAX_TEXT
+                  and len(c["title"]) <= mms.MAX_TITLE and "lock" not in c and c["col"] in {"", *(col["id"] for col in b["columns"])},
+                  f"C10d entry saved unchecked: {str(c)[:80]}")
+    check(all(mms.valid_dev(d) and len(v["sub"]) <= 24 for d, v in stored["devices"].items()), "C10d device saved unchecked")
+    check(dict(settings_store.load_settings()) == cfg_before, "C10d the pinboard changes the settings")
+    data_after = {x.name for x in mms.MEMOS_FILE.parent.iterdir()}
+    check(data_after - data_before <= {"memos.json", "devices.json", "power.json"}, f"C10d foreign files were created: {sorted(data_after - data_before)}")
+    print("C10d pinboard: only checked ids, layouts, colours and dates, texts and counts limited, path tricks 404, no foreign files")
 
     # C11) Device lock, effects, room variants (0.15) write to devices.json/effects.json/scenes.json:
     #      only for devices/rooms that exist – path tricks never end up as a file and never as a key

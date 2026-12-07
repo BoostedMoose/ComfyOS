@@ -575,6 +575,37 @@
     render: w => `<div class="wg-heading"><h2>${HO.esc(w.opts.text || 'Abschnitt')}</h2>${w.opts.sub ? `<span class="wg-sub">${HO.esc(w.opts.sub)}</span>` : ''}</div>`
   })
 
+  /* ---------- Pinboard (since 0.35): the open entries of a board. A tap opens the board as a dialog (memos.js) – the
+     widget itself writes nothing, ticking off and adding happen there. */
+  // Content of the widget "Pinnwand": what is open on the chosen board, what is new there.
+  function memoHTML(w) {
+    const M = HO.memos
+    if (!M || !M.data) return none('note', 'Lädt …')
+    const b = M.board(w.opts.board)
+    if (!b) return none('note', M.boards().length ? 'Board wählen' : 'Noch kein Board – unter „Pinnwand“ oben rechts anlegen')
+    const cards = b.cards.filter(c => c.pinned && !c.done).concat(b.cards.filter(c => !c.pinned && !c.done))
+    const n = M.unread(b.id), shown = cards.slice(0, 8)
+    const label = c => c.locked ? (c.title || 'Private Notiz') : (c.title || String(c.text || '').split('\n')[0])
+    return `<button type="button" class="wg-memo" data-memo-open="${HO.esc(b.id)}" aria-label="${HO.esc(b.name)} öffnen${n ? `, ${n} neu` : ''}">
+      <span class="wg-memo-top"><span class="small muted">${cards.length ? `${cards.length} offen` : 'alles erledigt'}</span>${n ? `<span class="badge sm accent">${n} neu</span>` : ''}</span>
+      ${shown.length ? `<span class="wg-memo-list">${shown.map(c => `<span class="wg-memo-item${c.color ? ' memo-c-' + c.color : ''}">${HO.esc(label(c))}</span>`).join('')}</span>` : ''}
+      ${cards.length > shown.length ? `<span class="tiny muted">und ${cards.length - shown.length} weitere</span>` : ''}</button>`
+  }
+  W.register('memo', {
+    title: 'Pinnwand', icon: 'note', group: 'overview', desc: 'Ein Board der Pinnwand – etwa die Einkaufsliste', size: [4, 3], min: [2, 2], setup: true,
+    fields: [{ key: 'board', label: 'Board', type: 'select', def: '',
+      options: () => [['', 'Bitte wählen']].concat(HO.memos ? HO.memos.boards().map(b => [b.id, b.name]) : []) }],
+    name: w => { const b = HO.memos && HO.memos.board(w.opts.board); return b ? b.name : '' },
+    // the open entries of the board, drawn anew whenever the pinboard changes
+    mount(body, w) {
+      let cur = w
+      const draw = () => HO.setHTML(body, memoHTML(cur))
+      const off = HO.memos ? HO.memos.onChange(draw) : () => {}
+      draw()
+      return { update(next) { cur = next; draw() }, resize() {}, destroy() { off() } }
+    }
+  })
+
   /* ---------- Suggestion for the first page */
   // Widgets that fit this home, in reading order: [type, width, height, settings, properties].
   W.starter = function (ov) {

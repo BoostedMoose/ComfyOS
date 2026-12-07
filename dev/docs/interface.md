@@ -4,6 +4,42 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35 – the pinboard "Pinnwand" (`js/memos.js`)
+
+A page `#memos` for the household: a shopping list, messages to everybody, chores as Kanban, private notes behind a PIN
+(backend: `dev/docs/backend.md`, "Since 0.35"). Decisions of the operator: no persons (one password – "privat" means a
+PIN per note), push per device and only in Pro, a board can hang on a load in the floor plan.
+
+- **Way in:** the navigation keeps its six destinations; the pinboard is the button `#memoBtn` in the top bar (after the
+  connection pill) with the count of what is new (`.memo-count`, also in its `aria-label`). A tap opens `#memos`, a second
+  one goes back to the top.
+- **`HO.memos`** (loads before the pages, `HO.memos.start()` in the boot of `app.js`): `load()`, `board(id)`, `unread(id)`,
+  `total()`, `onChange(fn)` (returns the function to unregister), `sheet(id)` (a board as a dialog), `linkPush(force)`.
+  One live subscription for the app: a message `memos` reads anew; a short toast "Neu an der Pinnwand: …" when another
+  browser wrote and that board is not open. Back from the background (`visibilitychange`) it reads anew too.
+- **"New" without persons:** `ho.memoDev` (random mark of the browser, sent with every write), `ho.memoSeen` (board id →
+  server time of the newest entry seen). The first visit counts everything there as seen; what this browser wrote is
+  never new. Opening a board marks it seen; the "neu" badges stay until it is closed (`since` of the view).
+- **Page:** the overview (section head with "Ordner" and "Board anlegen", folder chips, one tile per board grouped by
+  folder, the empty state offers "Einkaufsliste anlegen", the card "Dieses Gerät / Benachrichtigungen" with the push
+  switch – disabled without Pro) and a board (`#memos?board=<id>`: back, title, menu "Weitere Aktionen", the boards of the
+  folder as tabs `.memo-tabs`, the board). Parameters `board=` and `folder=` in the hash.
+- **A board (`boardView`)**, on the page and in a dialog: the input line on top (shopping list: several items at once,
+  separated by comma, semicolon or line break); list and shopping list as rows with a round tick, done ones in a
+  collapsible group with "Erledigte löschen"; the shopping list offers what was bought lately as chips ("Zuletzt"); notes
+  as a grid of cards; Kanban as columns that scroll sideways (`data-scrolls`), with a mouse a card is dragged to another
+  column (HTML5 drag and drop – a finger moves it in its dialog). Ticking off shows at once and rolls back with a toast.
+- **Dialogs:** an entry (title, text, column, colour `.sc-sw` + `.memo-c-sN`, due date, pinned, private with the PIN twice);
+  a private note asks for the PIN first. A board (name, layout as a segmented control, folder, Kanban columns, push).
+  Folders save as they go ("Fertig"). An entry opened from the board dialog replaces it and brings it back when it closes
+  (`returning`) – never a sheet over a sheet.
+- **Widget "Pinnwand"** (`memo`, group overview): the open entries of one board; a tap (`data-memo-open`) opens the board
+  as a dialog – no own route, nothing while the board is being edited.
+- **Push:** after `push/subscribe` the settings call `HO.memos.linkPush(true)` so that the server knows the subscription
+  of this browser. `sw.js` posts `{type: 'open', url}` to an open window on a tap on a notification; `app.js` follows it
+  (`location.hash`).
+- **Tests:** `ui_memos`; `test_widgets` (type list).
+
 ## Since 0.34 – the design system
 
 Look and feel are fixed in `dev/docs/design.md` and were applied to the whole interface in 0.34.0; read it before any

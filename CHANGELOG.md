@@ -2,6 +2,28 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.35.0 – 2026-12-07
+
+### Neu
+
+- **Die Pinnwand.** Ein gemeinsamer Ort für den ganzen Haushalt: Einkaufsliste, Nachrichten an alle, Aufgaben und eigene Notizen. Du erreichst sie über das neue Notiz-Symbol oben rechts; die Zahl daran zeigt, wie viel andere seit deinem letzten Blick neu eingetragen haben.
+- **Vier Darstellungen für jedes Board:** eine Liste zum Abhaken, eine Einkaufsliste, Notizzettel nebeneinander und Kanban mit Spalten wie „Offen“, „In Arbeit“, „Erledigt“. Die Darstellung lässt sich jederzeit wechseln, ohne dass ein Eintrag verloren geht.
+- **Einkaufsliste in Sekunden.** Auf der leeren Pinnwand legt ein Tipp die Einkaufsliste an. Mehrere Dinge trägst du in einer Zeile ein, getrennt mit Komma („Milch, Eier, Brot“). Abgehaktes wandert nach unten, „Erledigte löschen“ räumt auf, und was ihr zuletzt gekauft habt, steht unter „Zuletzt“ zum Nachtragen mit einem Tipp bereit.
+- **Ordner und Reiter.** Boards lassen sich in Ordner sortieren, etwa „Familie“ oder „Haushalt“. Die Boards eines Ordners stehen oben als Reiter, so springst du schnell zwischen ihnen hin und her.
+- **Einträge mit allem, was man braucht:** Titel und Text, eine Farbe, ein Fälligkeitsdatum (überfällig wird gelb markiert), oben anheften. Im Kanban ziehst du Karten mit der Maus in eine andere Spalte; am Handy wählst du die Spalte im Eintrag.
+- **Private Notizen.** Eine Notiz lässt sich mit einer eigenen PIN schützen. Ohne die PIN kann niemand den Text lesen – auch nicht aus einer Sicherung. Der Titel bleibt sichtbar. Wer die PIN vergisst, kann die Notiz nur noch löschen.
+- **Neues sofort sehen.** Schreibt jemand anderes etwas an die Pinnwand, erscheint eine kurze Meldung und die Zahl oben rechts steigt. Was du selbst schreibst, zählt nie als neu.
+- **Push-Nachrichten der Pinnwand (Pro).** Neue Einträge kommen auf Wunsch als Push aufs Handy – mehrere kurz hintereinander als eine Nachricht, nie an das Gerät, das geschrieben hat. Pro Gerät abschaltbar, pro Board ebenfalls.
+- **Widget „Pinnwand“.** Zeigt die offenen Einträge eines Boards auf der Widget-Startseite; ein Tipp öffnet das Board.
+- **Symbole ohne Gerät im Grundriss.** Ein Verbraucher wie ein Kühlschrank oder eine Waschmaschine darf jetzt einfach nur dastehen, ohne an einem Gerät zu hängen. Solche Symbole sind gestrichelt und ruhig gezeichnet, damit man sieht, dass sie nichts schalten.
+- **Die Einkaufsliste am Kühlschrank.** Ein Verbraucher im Grundriss kann ein Board der Pinnwand tragen: Bei „Hängt an“ das Board wählen. Gibt es dort etwas Neues, zeigt das Symbol die Anzahl; ein Tipp öffnet die Liste direkt im Grundriss.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden.
+- Damit Push-Nachrichten der Pinnwand nicht an das eigene Gerät gehen, merkt sich ComfyOS, welches Push-Abo zu welchem Browser gehört. Hattest du Push schon vorher eingeschaltet, geschieht das beim nächsten Öffnen von selbst.
+- Die Pinnwand ist in der Sicherung enthalten. Private Notizen bleiben darin verschlüsselt.
+
 ## 0.34.0 – 2026-12-07
 
 ### Neu

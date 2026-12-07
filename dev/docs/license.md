@@ -4,6 +4,14 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35
+
+- **`memo_push` (Pro, decision of the operator):** push messages of the pinboard. Gated in two places, both monotonic:
+  `PUT /api/memos/device` refuses switching push **on** with 402 (`entitlements.gate`, not a route dependency – the route
+  also links the subscription and switches off, which stay free), and `memos_store.notify` sends nothing in Basic when
+  enforced (shadow mode only notes it). The pinboard itself, its count in the app and the toast are Basic; a browser that
+  switched push on keeps its setting when the plan ends – it just gets nothing until Pro comes back.
+
 ## Since 0.26
 
 - **The gates are armed:** `entitlements.ENFORCE = True`. An installation without a licence runs as Basic: Pro routes answer
@@ -74,6 +82,7 @@ when something was added.
   | `multi_floorplan` | further floors in the floor plan (since 0.25; the first floor and decks are Basic) | available |
   | `advanced_dashboard` | several pages in the widget view of the home page | available |
   | `energy_analytics` | energy analysis (history graph, CSV export) | available |
+  | `memo_push` | new entries of the pinboard as a push message (since 0.35; the pinboard itself, its count and the toast in the app are Basic) | available |
   | `custom_icons` | own device symbols | planned |
 
   **Limits** (Basic → Pro → Owner):

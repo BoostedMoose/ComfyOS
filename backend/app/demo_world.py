@@ -361,7 +361,10 @@ PLAN: dict[str, Any] = {
     "stairs": [{"id": "s1", "a": [20.2, 8.5], "b": [16.6, 8.5], "width": 1.6}],   # in the hallway, up to the studio
     # a load (since 0.29): a reading lamp without intelligence on the plug of the desk – it glows while that one is on
     "loads": [{"id": "l1", "x": 25.4, "y": 4.6, "kind": "lamp", "device_id": _id("pc"), "name": "Leselampe", "tone": "neutral",
-               "brightness": 70, "furniture": "floor-lamp", "size": 0.7, "rot": 315}],
+               "brightness": 70, "furniture": "floor-lamp", "size": 0.7, "rot": 315},
+              # since 0.35: the fridge carries the shopping list of the pinboard – tapping it opens the list
+              {"id": "l2", "x": 21.0, "y": 11.2, "kind": "appliance", "name": "Kühlschrank", "board": "bdemoeinkauf",
+               "furniture": "fridge", "size": 0.8}],
     "floor_id": "wohnung", "floor_name": "Wohnung",
     "floors": [{
         "id": "dach", "name": "Dachgeschoss", "level": 1,
@@ -433,8 +436,9 @@ def _flows() -> list[tuple[str, str, list[dict], list[dict]]]:
 def seed() -> None:
     """Write the starting point of the demo: floor plan, rooms of the scenes, a heating plan and the sample flows.
     Runs inside the demo (demo.reset), so every store writes to data/demo/."""
-    from . import floorplan_store, flows_store, routines_store, scenes_store, widgets_store
+    from . import floorplan_store, flows_store, memos_store, routines_store, scenes_store, widgets_store
     floorplan_store.save(PLAN)
+    _memos(memos_store)
     scenes_store.seed_rooms(list(ROOMS))
     routine = routines_store.create("Winter")
     routines_store.update_schedule(routine["key"], [
@@ -444,6 +448,21 @@ def seed() -> None:
     for name, description, nodes, edges in _flows():
         flows_store.create(name, nodes, edges, enabled=True, description=description)
     widgets_store.save({"pages": [_widget_page()]})
+
+
+def _memos(store: Any) -> None:
+    """Sample pinboard (since 0.35): the shopping list on the fridge, a board of the family and the chores as Kanban.
+    Written by the browser mark "demo", so a visitor of the demo sees them as new."""
+    store.add_board("Einkauf", "shopping", bid="bdemoeinkauf")
+    store.add_cards("bdemoeinkauf", [{"text": t} for t in ("Kaffeebohnen", "Äpfel", "Haferflocken", "Milch")], "demo")
+    family = store.add_board("Familie", "notes")
+    store.add_cards(family["id"], [
+        {"title": "Paket", "text": "Kommt heute zwischen 14 und 16 Uhr – bitte annehmen."},
+        {"text": "Mittwoch: Papiertonne rausstellen", "color": "s3", "pinned": True}], "demo")
+    chores = store.add_board("Haushalt", "kanban")
+    open_, doing = chores["columns"][0]["id"], chores["columns"][1]["id"]
+    store.add_cards(chores["id"], [{"text": "Fenster putzen", "col": open_}, {"text": "Fahrradschlauch flicken", "col": doing},
+                                   {"text": "Rauchmelder testen", "col": open_}], "demo")
 
 
 def _widget_page() -> dict[str, Any]:

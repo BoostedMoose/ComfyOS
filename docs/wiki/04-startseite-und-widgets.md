@@ -38,7 +38,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 | Gruppe | Widgets |
 |---|---|
-| Übersicht | Uhr, Grundriss, Raum, Geräte und Probleme, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen |
+| Übersicht | Uhr, Grundriss, Raum, Geräte und Probleme, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand |
 | Daten | Wetter, Messwert (Zahl, Rundanzeige oder Balken), Stromverbrauch, Heizung |
 | Aktionen | Zuhause/Abwesend, Licht, Hausszene, Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe |
 | Gestaltung | Notiz, Überschrift |
@@ -56,4 +56,4 @@ Widgets finden ihre Geräte über das, was diese können. Ein neu eingerichtetes
 
 ## Kopfzeile auf jeder Seite
 
-Oben rechts steht der Zustand aller eingeschalteten Plugins: **Online**, **Verbindet** (kurz nach dem Start) oder **Fehler**. Fährst du mit der Maus darüber, siehst du, welche Dienste dazugehören. Daneben lädt **Aktualisieren** die Seite neu.
+Oben rechts steht der Zustand aller eingeschalteten Plugins: **Online**, **Verbindet** (kurz nach dem Start) oder **Fehler**. Fährst du mit der Maus darüber, siehst du, welche Dienste dazugehören. Daneben öffnet das Notiz-Symbol die [Pinnwand](14-pinnwand.md) – die Zahl daran zählt, was andere neu eingetragen haben –, und **Aktualisieren** lädt die Seite neu.

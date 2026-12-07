@@ -33,7 +33,7 @@ Du zeichnest nur Wände, gerade, schräg oder als Bogen. Jede geschlossene Fläc
 
 ### Startseite nach Wunsch
 
-Die Startseite öffnet mit **Home**: der Grundriss als Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen – am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. Die Ansicht **Details** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten. In der **Widget-Ansicht** stellst du dir die Startseite aus 21 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+Die Startseite öffnet mit **Home**: der Grundriss als Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen – am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. Die Ansicht **Details** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
 
 ![Widget-Ansicht mit Grundriss, Wetter, Licht, Stromverbrauch, Heizung und Wiedergabe](docs/widgets.png)
 
@@ -54,6 +54,10 @@ Im Flow-Editor steckst du Abläufe aus Bausteinen zusammen: Auslöser, Bedingung
 Wochenpläne je Raum als Zeitleisten, mehrere Heizroutinen (etwa „Winter“ und „Urlaub“) und der Wechsel bei Zuhause/Abwesend. ComfyOS führt den Plan selbst aus, egal ob die Thermostate an der FRITZ!Box, an Zigbee2MQTT oder an der Home Base hängen.
 
 ![Wochenplan mit Zeitleisten für Arbeitszimmer, Bad, Flur, Kinderzimmer, Küche und Schlafzimmer](docs/heating.png)
+
+### Pinnwand für den Haushalt
+
+Einkaufsliste, Nachrichten an alle, Aufgaben als Kanban und private Notizen hinter einer PIN – in Boards mit Ordnern und Reitern. Die Einkaufsliste ist mit einem Tipp angelegt, mehrere Dinge trägst du in einer Zeile ein. Was andere neu eintragen, zählt die Zahl oben rechts; im Grundriss hängt die Liste auf Wunsch am Kühlschrank.
 
 ### Auch unterwegs und auf alten Geräten
 
@@ -140,13 +144,13 @@ Python mit FastAPI im Backend, eine Oberfläche aus reinem JavaScript und CSS, d
 
 ## Basic und Pro
 
-**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
+**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Pinnwand, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
 
 Pro gibt es, weil die Entwicklung Zeit und Geld kostet: Jede neue Funktion muss getestet werden, benötigt eventuell neue Hardware etc. Mit Pro unterstützt du die Weiterentwicklung direkt und hältst sie am Laufen. Als Dank dafür gibt es:
 
 - **Zusätzliche Flow-Bausteine** wie Schleifen, Variablen und Push-Benachrichtigungen.
 - **Mehr Möglichkeiten im Grundriss:** beliebig viele Räume und Etagen, Fenster und Heizkörper, Heatmap und Wettereffekte samt Licht durch die Fenster.
-- **Ein paar Extras:** unbegrenzt aktive Flows, Verläufe über 31 Tage, Energieauswertung je Gerät, mehrere Widget-Seiten und eine eigene Akzentfarbe.
+- **Ein paar Extras:** unbegrenzt aktive Flows, Verläufe über 31 Tage, Energieauswertung je Gerät, mehrere Widget-Seiten, Push-Nachrichten der Pinnwand und eine eigene Akzentfarbe.
 
 Pro ist eine LIFETIME Lizenz. Keine Abos, keine wiederkehrenden Kosten. Die vollständige Gegenüberstellung steht unter [Basic und Pro](docs/wiki/12-basic-und-pro.md).
 

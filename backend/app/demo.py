@@ -70,6 +70,7 @@ ALLOWED_WRITES = tuple(re.compile(p) for p in (
     r"^/api/scenes/[^/]+/variants/[^/]+$",
     r"^/api/settings/(layout|accent)$",
     r"^/api/widgets$",
+    r"^/api/memos/.+$",
 ))
 # Refused in the demo for every method: they touch the real home, the real system or the real logs. Test runs belong
 # to the real flow engine; plugin routes belong to real plugins.

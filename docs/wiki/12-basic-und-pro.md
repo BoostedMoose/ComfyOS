@@ -18,6 +18,8 @@
 | Verlauf und Diagramme | 7 Tage | 31 Tage |
 | Energieauswertung: Verlauf je Gerät, CSV-Export | – | ✅ |
 | Widget-Ansicht mit allen Widgets und Editor | 1 Seite | mehrere Seiten, Pro-Inhalte in Widgets |
+| Pinnwand mit allen Darstellungen, Ordnern und privaten Notizen | ✅ | ✅ |
+| Pinnwand: neue Einträge als Push-Nachricht | – | ✅ |
 | KI-Import für Heizpläne und Flows | Vorschau des Prompts | ✅ |
 | Eigene Akzentfarbe | – | ✅ |
 | Backup und Umzugspaket | ✅ | ✅ |

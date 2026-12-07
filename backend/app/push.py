@@ -94,6 +94,12 @@ def subscriptions() -> list[dict[str, Any]]:
              "service": urlsplit(s["endpoint"]).hostname} for s in subs]
 
 
+def id_for(endpoint: str) -> str | None:
+    """Id of the subscription with this push address (the pinboard learns which subscription a browser has)."""
+    with _lock:
+        return next((s["id"] for s in _load()["subs"] if s["endpoint"] == endpoint), None)
+
+
 def count() -> int:
     """Number of devices with notifications."""
     with _lock:
@@ -210,12 +216,14 @@ def _send_one(sub: dict, payload: str, pem: bytes) -> int:
 sender = _send_one
 
 
-async def send_all(title: str, body: str, url: str = "/#flow") -> dict[str, int]:
-    """Message to all devices with notifications switched on. Never raises – a flow does not depend on push."""
+async def send_all(title: str, body: str, url: str = "/#flow", skip: set[str] | None = None) -> dict[str, int]:
+    """Message to all devices with notifications switched on – except the subscriptions named in `skip` (the
+    pinboard leaves out the device that wrote and those that switched it off). Never raises – a flow does not
+    depend on push."""
     out = {"sent": 0, "failed": 0, "removed": 0}
     try:
         with _lock:
-            subs = _load()["subs"]
+            subs = [s for s in _load()["subs"] if not skip or s["id"] not in skip]
         if not subs or not available():
             return out
         pem = _private_pem()

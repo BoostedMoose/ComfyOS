@@ -30,8 +30,8 @@ from support import boot  # noqa: E402
 ROOT, tmp = boot.isolate("stores")
 
 from app import (device_store as ds, effects_store as es, floorplan_store as fps, flows_store as fs,  # noqa: E402
-                 home_store as hs, power_store as ps, routines_store as rs, scenes_store as ss, settings_store as st,
-                 widgets_store as wst)
+                 home_store as hs, memos_store as ms, power_store as ps, routines_store as rs, scenes_store as ss,
+                 settings_store as st, widgets_store as wst)
 from app.paths import FLOORPLAN_FILE, HOME_FILE, ROOMS_FILE, ROUTINES_FILE, ensure_dirs  # noqa: E402
 
 FIX = ROOT / "tests" / "data" / "stores"
@@ -74,6 +74,7 @@ STORES = {
     "settings.json": (st.SETTINGS_FILE, st.load_settings, lambda: st.save_settings(st.load_settings())),
     "secrets.json": (st.SECRETS_FILE, st._file_load, lambda: st._file_save(st._file_load())),
     "widgets.json": (wst.WIDGETS_FILE, wst._load, lambda: wst._save(wst._load())),
+    "memos.json": (ms.MEMOS_FILE, ms._load, lambda: ms._save(ms._load())),
 }
 
 
@@ -184,6 +185,28 @@ def scenario() -> None:
          "compact": False, "backdrop": "dots", "widgets": [
              {"id": "w000000005", "type": "note", "style": "bare", "wide": {"x": 1, "y": 4, "w": 6, "h": 2},
               "opts": {"text": "Gießen: Dienstag und Freitag\nSchlauch im Schuppen"}}]}]})
+
+    memos_scenario()
+
+
+def memos_scenario() -> None:
+    """Pinboard (since 0.35): a folder, every layout, a private note, a device with push – with the clock and ids of
+    `scenario`."""
+    folder = ms.add_folder("Familie")
+    shop = ms.add_board("Einkauf", "shopping")
+    ms.add_cards(shop["id"], [{"text": "Milch"}, {"text": "Eier"}, {"text": "Brot", "color": "s2"}], "k3j9x2")
+    first = ms.get()["boards"][0]["cards"][0]["id"]
+    ms.update_card(shop["id"], first, {"done": True}, "k3j9x2")
+    notes = ms.add_board("Nachrichten", "notes", folder["id"])
+    ms.add_cards(notes["id"], [{"title": "Handwerker", "text": "Kommt Dienstag\nzwischen 8 und 10", "pinned": True,
+                                "due": "2027-01-12"},
+                               {"title": "Tresor", "text": "nur ein Beispiel", "pin": "1234"}], "m7p2q8")
+    chores = ms.add_board("Haushalt", "kanban", folder["id"])
+    ms.add_cards(chores["id"], [{"text": "Fenster putzen"}, {"text": "Keller aufräumen", "col": chores["columns"][1]["id"]}])
+    ms.add_board("Ideen", "list")
+    ms.update_board(chores["id"], {"notify": False})
+    ms.set_device("k3j9x2", "abcdef123456", False)
+    ms.set_device("m7p2q8", "", True)
 
 
 if WRITE:

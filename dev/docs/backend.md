@@ -4,6 +4,38 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35
+
+### Pinboard "Pinnwand" (`memos_store.py`, routes `api/memos.py`)
+
+- **`data/memos.json`** (format in the docstring of the store, `version: 1`, written with `private=True`): folders, boards
+  (layout `list` | `shopping` | `notes` | `kanban`, Kanban columns, the recent items of a shopping list) with their entries,
+  and `devices` (push per browser). `rev` counts every change (`change()` moves it on, `_save` writes as it is – loading and
+  writing back gives the same bytes). The store checks and limits everything (`MAX_*`), ids by a fixed pattern; it never converts
+  – another `version` is `outdated`, shown as such and replaced by the next change.
+- **No persons:** an entry carries only `dev`, the random mark of the browser that wrote it last (`ho.memoDev`). "New" is decided
+  in the browser (entries of other marks newer than what it saw, `ho.memoSeen`); push leaves out the writing browser by the same
+  mark.
+- **Private notes:** `lock = {salt, nonce, data}` instead of the text – AES-GCM (`cryptography`) under a key from the PIN
+  (`hashlib.pbkdf2_hmac`, `ITERATIONS`), the card id as associated data. The PIN is never stored, logged or returned; a new text
+  and unlocking need it, deleting does not (the way out of a forgotten PIN). Wrong PINs are counted per note in memory
+  (`_fails`): the fifth blocks for 60 s, doubling up to an hour, with `events.log("security", …)` – 403 wrong, 429 blocked.
+  `view_card` never hands out `lock`.
+- **Routes (14):** `GET /api/memos?dev=` (with `me`: push on, subscription known), folders (`POST`, `PUT`, `DELETE`), `PUT
+  /api/memos/order`, boards (`POST`, `PUT`, `DELETE`), entries (`POST …/cards` with up to `MAX_ADD` items, `PUT`, `DELETE`,
+  `POST …/clear`, `POST …/open` with the PIN) and `PUT /api/memos/device`. Every change publishes `{"type": "memos", "board",
+  "dev"}` with `to_plugins=False` – without content; the pages read anew. Plugins never hear of the pinboard.
+- **Push (Pro `memo_push`):** `notify` bundles new entries of a board for `BUNDLE_SECONDS` (one `tasks.fire`), then
+  `push.send_all(…, skip=skipped_subs(senders))` – not to the writing browsers, not to those that switched the pinboard off. A
+  private note goes out as "Neue private Notiz". Nothing in the demo, nothing from a board with `notify: false`, nothing in Basic
+  when enforced (shadow mode only notes it). `PUT /api/memos/device` learns the subscription of a browser by its endpoint
+  (`push.id_for`); switching push on there calls `entitlements.gate("memo_push")`, switching off always works.
+- **Backup and demo:** `memos.json` is a backup file (private notes stay sealed in it). In the demo it lies in `data/demo/`;
+  `^/api/memos/.+$` is an allowed write; `demo_world.seed` writes the boards "Einkauf" (`bdemoeinkauf`, on the fridge of the
+  sample plan), "Familie" and "Haushalt".
+- Guards: `tests/core/test_memos.py`, `test_stores` (sample file), `test_push` (`skip`), `security/test_inputs` (C10d), the
+  interface `ui/ui_memos`.
+
 ## Since 0.24
 
 ### Widget view (`widgets_store.py`, routes `api/widgets.py`)

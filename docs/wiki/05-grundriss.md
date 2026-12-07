@@ -27,9 +27,11 @@ Tippe im Grundriss auf **Bearbeiten**. Änderungen werden sofort gespeichert.
 Nicht alles im Haus ist smart. Die Stehlampe hängt am Zwischenstecker, die Lichterkette am Schaltaktor, das alte Radio an der Steckdosenleiste. Mit dem Werkzeug **Verbraucher** stellst du solche Geräte dorthin, wo sie wirklich stehen. Sie machen den Grundriss realistischer und sind nur für das Bild da: In Listen, Szenen und Flows erscheinen sie nicht.
 
 - **Verknüpfen:** Unter „Hängt an“ wählst du das Gerät, das ComfyOS schaltet. Ist es an, ist auch der Verbraucher an. Hängen drei Lampen am selben Stecker, leuchten alle drei.
+- **Nur ein Symbol:** Mit „Nichts – nur ein Symbol“ steht der Verbraucher einfach da, etwa Kühlschrank oder Waschmaschine. Er ist gestrichelt und ruhig gezeichnet, damit man sieht, dass er nichts schaltet.
+- **Mit einem Board der [Pinnwand](14-pinnwand.md):** Unter „Hängt an“ steht auch jedes Board – so hängt die Einkaufsliste am Kühlschrank. Neues zeigt das Symbol als Zahl.
 - **Arten:** Lampe, Lichterkette und Kerzen leuchten mit einstellbarer Helligkeit – in einem Weißton von Kerzenlicht bis Kaltweiß oder in einer eigenen Farbe. Eine Lichterkette funkelt, Kerzen und Kamin flackern, Radio und Fernseher senden Schallwellen. Ventilator, Heizgerät und andere Geräte zeigen nur an oder aus.
 - **Aussehen:** als Blase mit einem Zeichen deiner Wahl – Glühbirne, Stecker, Lautsprecher, Flamme und andere – oder mit einem Symbol in Draufsicht (Pro), das sich frei drehen und skalieren lässt. Das Leuchten zeigt die Ansicht mit eingeschalteten **Effekten**.
-- **In der Ansicht** öffnet Antippen das Gerät, an dem der Verbraucher hängt – dort schaltest du ihn.
+- **In der Ansicht** öffnet Antippen das Gerät, an dem der Verbraucher hängt – dort schaltest du ihn – oder sein Board.
 
 ## Stockwerke
 

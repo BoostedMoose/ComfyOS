@@ -25,6 +25,7 @@
         <header class="topbar">
           <div class="row grow"><a class="brand-sm" href="#home" data-home-link title="Zur Startseite" aria-label="Zur Startseite">${HO.logo()}</a><h1 id="pageTitle" class="m0"></h1></div>
           <div class="row"><button type="button" class="conn-pill" id="connPill" aria-label="Verbindungen – zu den Plugins"><b>…</b></button>
+            <button type="button" class="btn-icon round memo-btn" id="memoBtn" aria-label="Pinnwand" title="Pinnwand">${HO.icon('note')}<span class="memo-count" hidden></span></button>
             <button class="btn-icon round" data-act="refresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button></div>
         </header>
         <div class="preview-bar" id="previewBar" hidden></div>
@@ -38,6 +39,11 @@
       location.hash = b.dataset.tab
     }))
     root.querySelector('[data-act=refresh]').addEventListener('click', redrawPage)
+    // the pinboard (since 0.35) lives behind a button of the top bar – the navigation keeps its six destinations
+    root.querySelector('#memoBtn').addEventListener('click', () => {
+      if (current === 'memos' && !HO.hashParams) HO.toTop()
+      else location.hash = 'memos'
+    })
     // logo: to the home page (on the home page to the top)
     root.querySelectorAll('[data-home-link]').forEach(a => a.addEventListener('click', e => {
       e.preventDefault()
@@ -206,11 +212,19 @@
     await HO.refreshDemo()
     await HO.refreshLicense()
     try { var cfg = await HO.api('settings'); if (cfg.accent_color) HO.applyAccent(cfg.accent_color) } catch (e) {}
+    HO.memos.start()
     HO.go(location.hash.slice(1) || 'home', true)
     HO.refreshConn()
   }
 
   window.addEventListener('hashchange', () => { if (shown) HO.go(location.hash.slice(1) || 'home') })
+  // a tapped push message while ComfyOS is open (sw.js): go to the place it names, e.g. a board of the pinboard
+  if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+    navigator.serviceWorker.addEventListener('message', e => {
+      const d = e.data
+      if (shown && d && d.type === 'open' && typeof d.url === 'string' && d.url.indexOf('/#') === 0) location.hash = d.url.slice(2)
+    })
+  }
   // Back from the background (phone): show the connection anew
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && shown) HO.refreshConn()

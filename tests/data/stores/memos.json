@@ -1,0 +1,178 @@
+{
+ "version": 1,
+ "rev": 12,
+ "folders": [
+  {
+   "id": "f0000000001",
+   "name": "Familie"
+  }
+ ],
+ "boards": [
+  {
+   "id": "b0000000002",
+   "name": "Einkauf",
+   "folder": "",
+   "layout": "shopping",
+   "notify": true,
+   "columns": [],
+   "recent": [
+    "Milch",
+    "Eier",
+    "Brot"
+   ],
+   "cards": [
+    {
+     "id": "n0000000003",
+     "title": "",
+     "text": "Milch",
+     "col": "",
+     "done": true,
+     "pinned": false,
+     "color": "",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": "k3j9x2"
+    },
+    {
+     "id": "n0000000004",
+     "title": "",
+     "text": "Eier",
+     "col": "",
+     "done": false,
+     "pinned": false,
+     "color": "",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": "k3j9x2"
+    },
+    {
+     "id": "n0000000005",
+     "title": "",
+     "text": "Brot",
+     "col": "",
+     "done": false,
+     "pinned": false,
+     "color": "s2",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": "k3j9x2"
+    }
+   ]
+  },
+  {
+   "id": "b0000000006",
+   "name": "Nachrichten",
+   "folder": "f0000000001",
+   "layout": "notes",
+   "notify": true,
+   "columns": [],
+   "recent": [],
+   "cards": [
+    {
+     "id": "n0000000007",
+     "title": "Handwerker",
+     "text": "Kommt Dienstag\nzwischen 8 und 10",
+     "col": "",
+     "done": false,
+     "pinned": true,
+     "color": "",
+     "due": "2027-01-12",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": "m7p2q8"
+    },
+    {
+     "id": "n0000000008",
+     "title": "Tresor",
+     "text": "",
+     "col": "",
+     "done": false,
+     "pinned": false,
+     "color": "",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": "m7p2q8",
+     "lock": {
+      "salt": "d1a6b2881b51fa75d7a1cd0b9be2ce7a",
+      "nonce": "1927d46169fe453ce0002bca",
+      "data": "JsRfynOZt+PZ40iepqT1qNM7ZZi3H9vc8on9dvLs/GGmqg66iMD1l1Qmz7Q="
+     }
+    }
+   ]
+  },
+  {
+   "id": "b0000000009",
+   "name": "Haushalt",
+   "folder": "f0000000001",
+   "layout": "kanban",
+   "notify": false,
+   "columns": [
+    {
+     "id": "c000000000a",
+     "name": "Offen"
+    },
+    {
+     "id": "c000000000b",
+     "name": "In Arbeit"
+    },
+    {
+     "id": "c000000000c",
+     "name": "Erledigt"
+    }
+   ],
+   "recent": [],
+   "cards": [
+    {
+     "id": "n000000000d",
+     "title": "",
+     "text": "Fenster putzen",
+     "col": "c000000000a",
+     "done": false,
+     "pinned": false,
+     "color": "",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": ""
+    },
+    {
+     "id": "n000000000e",
+     "title": "",
+     "text": "Keller aufräumen",
+     "col": "c000000000b",
+     "done": false,
+     "pinned": false,
+     "color": "",
+     "due": "",
+     "created": 1800000000.0,
+     "updated": 1800000000.0,
+     "dev": ""
+    }
+   ]
+  },
+  {
+   "id": "b000000000f",
+   "name": "Ideen",
+   "folder": "",
+   "layout": "list",
+   "notify": true,
+   "columns": [],
+   "recent": [],
+   "cards": []
+  }
+ ],
+ "devices": {
+  "k3j9x2": {
+   "sub": "abcdef123456",
+   "push": false
+  },
+  "m7p2q8": {
+   "sub": "",
+   "push": true
+  }
+ }
+}

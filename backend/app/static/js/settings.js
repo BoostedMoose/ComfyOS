@@ -431,6 +431,7 @@
         sub = await reg.pushManager.subscribe(want)
       }
       await HO.api('push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), label: deviceLabel() } })
+      if (HO.memos) HO.memos.linkPush(true)   // the pinboard leaves out the device that wrote (since 0.35)
     }
     el.addEventListener('change', async e => {
       if (e.target.id !== 'pushOn') return

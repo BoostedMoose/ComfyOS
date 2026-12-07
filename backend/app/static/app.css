@@ -23,9 +23,10 @@
      19  Light & scenes
      20  Widget view of the home page (grid, widgets, editor)
      21  View "Grundriss" of the home page (control panel)
-     22  Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
-     23  Less motion (prefers-reduced-motion)
-     24  Utilities (spacing and small helpers instead of inline styles)
+     22  Pinboard (memos.js)
+     23  Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
+     24  Less motion (prefers-reduced-motion)
+     25  Utilities (spacing and small helpers instead of inline styles)
 
    Rules for this file:
      * Runs from Safari 13: no `inset`, no `:is()`, no `dvh` – tests/core/test_compat.py names everything forbidden.
@@ -278,7 +279,8 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 /* Pressed: every tappable control answers the finger at once (design.md, section 3) */
 .btn-icon:active, .chip:active, .seg button:active, .nav button:active, .bottomnav button:active, .menu-list button:active,
 .status-pill:active, .conn-pill:active, .cp-glyph:active, .power-bar:active, .sc-card:active, .wg-cat:active, .cp-fact:active,
-.wg-switch2 button:active, .wg-scene:active, .lc-power:active { transform: scale(.98); }
+.wg-switch2 button:active, .wg-scene:active, .lc-power:active, .memo-tile:active, .memo-check:active, .memo-main:active,
+.memo-note:active, .sc-sw:active, .wg-memo:active { transform: scale(.98); }
 .pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active { transform: scale(.95); }
 /* a grouped area inside a card or sheet */
 .panel { padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
@@ -288,7 +290,7 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 .field + .field { margin-top: 14px; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .field .hint { font-size: 12px; color: var(--muted); }
-.input, input[type=text], input[type=password], input[type=email], input[type=number], input[type=time], select {
+.input, input[type=text], input[type=password], input[type=email], input[type=number], input[type=time], input[type=date], select {
   width: 100%; min-height: 44px; padding: 0 13px; border-radius: var(--r-md); border: 1px solid var(--line-2);
   background: var(--bg-2); color: var(--text); outline: none; transition: border-color var(--t-fast), box-shadow var(--t-fast); }
 textarea { width: 100%; padding: 10px 13px; border-radius: var(--r-md); border: 1px solid var(--line-2); background: var(--bg-2);
@@ -298,7 +300,7 @@ select { -webkit-appearance: none; appearance: none; padding-right: 34px;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-soft); }
-input[type=time] { color-scheme: dark; }
+input[type=time], input[type=date] { color-scheme: dark; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
@@ -972,6 +974,14 @@ polyline.fp-draft { fill: none; }
 .fp-mhandle[data-kind="symrot"] { cursor: grab; }   /* turn a plan symbol (since 0.29) */
 .fp-rotarm { fill: none; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .fp-symlabel { min-width: 52px; }
+/* loads without a device (since 0.35): only a picture – dashed frame, quiet ink, no state; one that carries a board of
+   the pinboard keeps the look of a device at rest and shows what is new there with the count mark */
+.fp-load.passive .bg { fill: var(--card-2); stroke: var(--line-2); stroke-dasharray: 4 3; }
+.fp-load.passive .glyph { stroke: var(--text-2); }
+.fp-load.passive .fp-sym * { fill: var(--card-2); stroke: var(--text-2); }
+.fp-load.passive .fp-sym .f { fill: var(--line); }
+.fp-load.passive .fp-sym .l { fill: none; }
+.fp-load.passive .fp-sym .k { fill: var(--text-2); stroke: none; }
 .fp-badge.count circle { fill: var(--accent); }
 .fp-badge.count text { fill: var(--on-accent); font-weight: 700; }
 /* symbol picker of the editor */
@@ -1888,6 +1898,79 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
   .cp-greet { font-size: 20px; }
   .cp-sub { min-height: 38px; }
   .cp-peek { right: auto; width: 440px; }
+}
+
+/* ---------- Pinboard (memos.js, since 0.35): boards of the household – a list to tick off, a shopping list, notes, Kanban.
+   Rows, tiles, chips and sheets are the ones of the rest of the app. The colour of an entry is data (the series colours)
+   and shows only as a thin stripe – never as the ground behind text. */
+.memo-c-s1 { --memo-c: var(--series-1); } .memo-c-s2 { --memo-c: var(--series-2); } .memo-c-s3 { --memo-c: var(--series-3); } .memo-c-s4 { --memo-c: var(--series-4); }
+.memo-c-s5 { --memo-c: var(--series-5); } .memo-c-s6 { --memo-c: var(--series-6); } .memo-c-s7 { --memo-c: var(--series-7); } .memo-c-s8 { --memo-c: var(--series-8); }
+/* the button in the top bar: the count of what is new as a number on it */
+.memo-btn { position: relative; }
+.memo-count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent-fill);
+  color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+.memo-count[hidden] { display: none; }
+/* overview: one tile per board */
+.memo-tile { width: 100%; font: inherit; color: inherit; text-align: left; }
+.memo-tile .t-top { width: 100%; }
+.memo-preview { display: block; margin-top: 4px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memo-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a board: the input line, then the entries */
+.memo-add { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.memo-add input { flex: 1; min-width: 0; font-size: 15px; }
+.memo-row { align-items: flex-start; gap: 6px; padding: 2px 2px 2px 0; }
+.memo-row[class*="memo-c-"] { box-shadow: inset 2px 0 0 var(--memo-c); }
+.memo-check { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0;
+  background: none; color: var(--text); cursor: pointer; }
+.memo-check .ic { box-sizing: border-box; width: 26px; height: 26px; padding: 4px; border-radius: 50%; border: 1px solid var(--muted); color: transparent;
+  transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+.memo-check.on .ic { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.memo-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 0; border: 0; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+.memo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.memo-label { min-width: 0; overflow-wrap: anywhere; }
+.memo-sub { font-size: 13px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.memo-mark { display: inline-flex; color: var(--muted); }
+.memo-row.done .memo-label, .memo-note.done .memo-label { color: var(--muted); text-decoration: line-through; }
+.memo-done .memo-list { padding: 0 12px; }
+.memo-done-foot { padding: 4px 14px 14px; }
+/* notes: cards side by side */
+.memo-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.memo-note { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 110px; padding: 12px 14px; border-radius: var(--r);
+  border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  transition: border-color var(--t-fast); }
+.memo-note[class*="memo-c-"] { box-shadow: inset 0 2px 0 var(--memo-c); }
+.memo-note .memo-label { font-size: 14px; font-weight: 600; }
+.memo-note .memo-sub { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+.memo-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+/* Kanban: columns side by side, the row scrolls sideways on the phone */
+.memo-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+.memo-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: var(--r); border: 1px solid var(--line);
+  background: var(--card-2); transition: border-color var(--t-fast); }
+.memo-col.drop { border-style: dashed; border-color: var(--accent-line); }
+.memo-col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px; font-size: 14px; }
+.memo-col-body { display: flex; flex-direction: column; gap: 8px; min-height: 44px; }
+.memo-col .memo-note { min-height: 0; padding: 10px 12px; background: var(--card-3); border-color: var(--line-2); }
+.memo-col .memo-note .memo-sub { -webkit-line-clamp: 4; }
+.memo-note.dragging { opacity: .4; }
+.memo-drop { padding: 12px 4px; text-align: center; }
+/* dialogs: layout, colours (the swatches of the scenes, `.sc-sw`), columns */
+.seg.memo-layouts { display: grid; }
+.sc-sw[class*="memo-c-"] { padding: 0; background: var(--memo-c); }
+.sc-sw.none { padding: 0; background: var(--bg-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
+.memo-checks { margin-top: 14px; }
+/* the widget "Pinnwand": what is open on a board – a tap opens it */
+.wg-memo { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.wg-memo-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wg-memo-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
+.wg-memo-item { position: relative; padding-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wg-memo-item::before { content: ""; position: absolute; top: 50%; left: 2px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
+  background: var(--memo-c, var(--line-2)); }
+@media (hover: hover) {
+  .memo-note:hover, .memo-col .memo-note:hover { border-color: var(--muted); }
+  .memo-check:hover .ic { border-color: var(--accent-text); }
 }
 
 /* ---------- Economical display (html.perf-low, set by HO.perf in core.js): old or overloaded devices.
