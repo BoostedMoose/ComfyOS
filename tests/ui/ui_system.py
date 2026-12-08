@@ -449,10 +449,13 @@ def run(p, engine, name, **ctx_args):
     else:
         page.click('.sheet-bg [data-close]')
     tap('#pvWx .pv-chip')
-    page.wait_for_timeout(150)
-    if "Gefühlt" not in page.inner_text('#pvWx'):
-        problems.append(f"{name}: the weather details do not open")
+    page.wait_for_timeout(400)
+    if not page.locator('.sheet-bg .sheet').count() or "Gefühlt" not in page.inner_text('.sheet-bg .sheet'):
+        problems.append(f"{name}: the weather does not open its dialog")
     shot("6-plan-wetter")
+    if page.locator('.sheet-bg [data-close]').count():
+        page.click('.sheet-bg [data-close]')
+        page.wait_for_selector('.sheet-bg', state='detached')
 
     # back to the home page
     tap('.pv-top [data-act="pvBack"]')

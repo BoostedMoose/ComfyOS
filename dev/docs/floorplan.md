@@ -734,7 +734,8 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   **Clouds** move in wind direction at `CLOUD_PACE` (65 %) of the speed of the lines, all about equally fast.
 - **Wind arrow** (`.fp-wind`, `renderWind` in `floorplan.js`): top right in the floor plan, only with weather effects; shows where
   the wind blows to (wind direction + 180° + north of the plan), next to it km/h (`fx.wind_kmh` from `weather.fx`, in previews
-  `wind × 80`).
+  `wind × 80`). Since 0.35.2 a host can pass `windBox`: the arrow is then written into that element instead (view "Home":
+  the line of the weather, `#cpWind`).
 - **Sun:** no round yellow glow any more. The rays arrive in parallel – a straight gradient across the picture in
   very transparent white (`--fx-light: var(--text)`), plus fine bundles of rays (`beam`): few fixed ones on a clear day,
   under clouds one breaks through now and then (`stats.rays`). Since 0.26.1 replaced by daylight and living rays

@@ -429,7 +429,7 @@ input[type=time], input[type=date] { color-scheme: dark; }
 .wx-now > div:first-of-type b { display: block; font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .wx-now > div:first-of-type span { color: var(--text-2); }
 .wx-facts { margin-left: auto; }
-.wx-facts dl, .pv-wx-more dl { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin: 0; font-size: 13px; color: var(--text-2); }
+.wx-facts dl { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin: 0; font-size: 13px; color: var(--text-2); }
 .wx-facts dd { margin: 0; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .wx-wind { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line);
   background: var(--card-2); font-size: 14px; }
@@ -447,8 +447,6 @@ input[type=time], input[type=date] { color-scheme: dark; }
 .wx-h-pop i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
 .wx-daysep { flex: none; display: flex; align-items: center; padding: 0 2px; }
 .wx-daysep span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.pv-wx-more { max-width: min(92vw, 440px); }
-.pv-wx-more .wx-wind { margin-top: 8px; padding: 8px 10px; font-size: 13px; }
 .pv-chip.warn { border-color: var(--warn-line); color: var(--warn); }
 .pv-chip.warn.severe { border-color: var(--bad-line); color: var(--bad); }
 .hero-sub { margin-top: 12px; font-size: 13px; color: var(--muted); }
@@ -806,7 +804,7 @@ polyline.fp-draft { fill: none; }
 .fp-wind { position: absolute; z-index: 4; right: 10px; top: 10px; display: flex; align-items: center; gap: 4px; padding: 5px 11px 5px 8px;
   border-radius: 999px; border: 1px solid var(--line-2); background: var(--glass); color: var(--text-2); font-size: 13px;
   font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.fp-wind svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent-text); stroke-width: 2.2; stroke-linecap: round;
+.fp-wind svg, .cp-wind svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent-text); stroke-width: 2.2; stroke-linecap: round;
   stroke-linejoin: round; transition: transform var(--t-ambient) ease; }
 .fp-wrap.has-wind .fp-title { max-width: calc(100% - 130px); }
 /* Full screen: the title is a pill like weather and warning (same height, font, surface) and sits below the back button */
@@ -1029,10 +1027,6 @@ body.chromeless #toasts { bottom: calc(var(--safe-b) + 16px); }
 .pv-chip b { font-variant-numeric: tabular-nums; font-weight: 600; }
 .pv-chip .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-2); }
 .pv-chip .ic { flex: none; }
-.pv-wx-more { padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--glass-2);
-  font-size: 13px; color: var(--text-2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.pv-wx-more dl { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin: 0; }
-.pv-wx-more dd { margin: 0; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .pv-peek { position: absolute; z-index: 4; left: 12px; right: 68px; bottom: calc(var(--safe-b) + 16px); max-width: 440px;
   padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--glass-2);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-2); }
@@ -1042,8 +1036,8 @@ body.chromeless #toasts { bottom: calc(var(--safe-b) + 16px); }
 .pv-peek .chips { margin-top: 10px; max-height: 92px; overflow: auto; }
 .pv-peek .chip .ic { width: 16px; height: 16px; }
 @media (min-width: 900px) { .pv-peek { left: 16px; } }
-/* Pills top right in full screen: weather, below it the warning, below it the opened weather details – all
-   equally high and set like the title on the left. The bar lies above the title, so that details cover it. */
+/* Pills top right in full screen: weather, below it the warning – equally high and set like the title on the left.
+   Tapping the weather opens the dialog "Wetter" (weatherSheet, since 0.35.2 – before, the details opened below it). */
 .pv-wx { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; }
 .pv > .pv-top { z-index: 5; }
 .pv-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
@@ -1825,14 +1819,15 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
 body[data-conn=ok] .cp-live { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); animation: pulse 2.4s infinite; }
 body[data-conn=wait] .cp-live { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
 body[data-conn=bad] .cp-live { background: var(--bad); }
-/* weather and warnings as text on the surface, not as pills (the opened details keep their card) */
+/* weather, wind and warnings as text on the surface, not as pills; tapping the weather or the wind opens the dialog
+   "Wetter" (since 0.35.2 – before, the details opened in the line and pushed it down). The wind (#cpWind, since
+   0.35.2) is the wind arrow of the other views: floorplan.js writes it here (opts.windBox) instead of as a pill */
 .cp-top .pv-wx { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 4px; }
-.cp-top .pv-wx-more { flex-basis: 100%; }
 .cp .pv-chip { min-height: 32px; max-width: 100%; padding: 0 4px; border-color: transparent; background: none; box-shadow: none; color: var(--text-2);
   backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: 0 1px 6px var(--bg); }
 .cp .pv-chip.warn { color: var(--warn); }
 .cp .pv-chip.warn.severe { color: var(--bad); }
-/* the plan speaks for itself here: no title, wind and legend pills */
+/* the plan speaks for itself here: no title, wind and legend pills (the wind stands in the line of the weather) */
 .cp .fp-wrap.cam .fp-title, .cp .fp-wrap.cam .fp-wind, .cp .fp-wrap.cam .fp-legend { display: none; }
 .cp-tools { right: var(--cp-inset); bottom: 78px; }
 .cp-peek { left: var(--cp-inset); right: var(--cp-inset); bottom: 78px; }

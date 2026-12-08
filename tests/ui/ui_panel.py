@@ -2,7 +2,8 @@
 
     1  phone, upright: the third button of the view switch opens the panel, the head of the page is gone (greeting,
        connection dot and "Aktualisieren" stand on the surface); the wide plan of the test world stands
-       turned by a quarter (auto turn), the stage reaches from edge to edge, the capsule shows what matters right now
+       turned by a quarter (auto turn), the stage reaches from edge to edge, the capsule shows what matters right now;
+       the wind stands in the line of the weather, tapping the weather opens its dialog (since 0.35.2)
     2  the plan stored on the server stays as drawn although the view shows it turned
     3  "Automatisch drehen" (Schaltzentrale → Ansicht) puts the plan back as drawn and turns it again
     4  a figure of the capsule opens its list; the sheet can be pulled down by its head and closes
@@ -111,6 +112,21 @@ def phone(p):
     check(abs(line["greet"] - line["tabs"]) <= 3 and line["clear"], f"1 the greeting does not stand beside the view switch at its height: {line}")
     check(len(line["text"]) > 5 and line["date"] > line["greet"] + 20 and all(abs(c - line["date"]) <= 3 for c in line["chips"]),
           f"1 date, weather and warnings do not share the line below the greeting: {line}")
+    # since 0.35.2: the wind (with weather effects) stands in the same line as arrow and km/h, and tapping the weather
+    # opens the dialog "Wetter" – the line stays where it is
+    wind = page.evaluate("""() => { const w = document.querySelector('#cpWind:not(.hidden)'), d = document.querySelector('#cpDate')
+      if (!w) return null
+      const r = w.getBoundingClientRect(), b = d.getBoundingClientRect(), svg = w.querySelector('svg')
+      return { off: Math.abs((r.top + r.height / 2) - (b.top + b.height / 2)), text: w.textContent, turned: !!svg && svg.style.transform.indexOf('rotate') >= 0 } }""")
+    check(wind is None or (wind["off"] <= 3 and "km/h" in wind["text"] and wind["turned"]), f"1 the wind does not stand in the line of the weather: {wind}")
+    if page.locator("#pvWx .pv-chip:not(.warn)").count():
+        top = page.evaluate("() => Math.round(document.querySelector('#cpDate').getBoundingClientRect().top)")
+        page.click("#pvWx .pv-chip:not(.warn)")
+        page.wait_for_selector(".sheet-bg .sheet")
+        moved = page.evaluate("() => Math.round(document.querySelector('#cpDate').getBoundingClientRect().top)") - top
+        check(moved == 0 and page.locator("#pvWx .wx-facts, #pvWx .wx-hour").count() == 0, f"1 the weather opens in the line instead of the dialog (moved {moved} px)")
+        page.click(".sheet-bg [data-close]")
+        page.wait_for_selector(".sheet-bg", state="detached")
     check(page.evaluate(TURNED), "1 the wide plan is not turned on the upright phone")
     w, h = page.evaluate(PLANE)
     check(h > w, f"1 the turned plan is not upright: {w:.0f} x {h:.0f}")

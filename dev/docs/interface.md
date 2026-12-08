@@ -4,6 +4,16 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35.2 – weather in the view "Home" and in full screen
+
+- **One weather dialog everywhere:** the weather chip of the view "Home" and of the full screen (`pvWeatherHTML`,
+  `data-act="pvWx"`) opens `weatherSheet` like the weather of the details view (`.fp-wx`) – centred with a dimmed page
+  on a wide screen, from below on the phone. Before, the details opened below the chip (`.pv-wx-more`, `wxOpen`); in
+  the view "Home" they pushed the line of the weather down. Both are gone.
+- **Wind in the view "Home"** (`#cpWind`, `.cp-wind`): the plan's wind pill stays hidden there, but the plan writes the
+  same arrow and km/h into the line of the weather (`floorplan.js` option `windBox`, `renderWind`) – turned by north
+  and the auto turn like the pill, shown only with weather effects, a tap opens the dialog "Wetter".
+
 ## Since 0.35 – the pinboard "Pinnwand" (`js/memos.js`)
 
 A page `#memos` for the household: a shopping list, messages to everybody, chores as Kanban, private notes behind a PIN
@@ -146,7 +156,7 @@ device). Nothing may be added to this view below or above the panel; the preview
 - **Head of the view on the phone** (`statusHTML`, `.cp-top`, `.cp-status`, `.cp-sub`): line 1 = connection dot and
   greeting, 38 px high like the view switch and kept clear of it (`max-width`), so it stands below notch and Dynamic
   Island. Line 2 (`.cp-sub`) = date (`#cpDate`), clock, weather and warning chips in one wrapping row – the warning no
-  longer takes a line of its own; the opened weather details take the full width below. Wide screens show both
+  longer takes a line of its own; since 0.35.2 the wind follows the weather and tapping opens the dialog "Wetter". Wide screens show both
   lines side by side. `PANEL_PAD` top is 92 px on the phone.
 - **Tests and tools that mean the detail view** choose it for their browser context: `ui.detail_view(ctx)`
   (`tests/support/ui.py`; an init script that sets `ho.homeView = classic` only while nothing is stored).

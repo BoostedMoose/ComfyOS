@@ -2,7 +2,7 @@
 (function (HO) {
   'use strict'
   let fp = null, timer = null, editing = false, filter = 'all', gen = 0, heat = null
-  let mode = 'home', peek = null, wxOpen = false   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
+  let mode = 'home', peek = null   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
   let alive = false                                // home or full-screen page currently open
   let view = (() => { try { return localStorage.getItem('ho.view') || 'tiles' } catch (e) { return 'tiles' } })()
   /* Three views of the home page: 'plan' (since 0.31: the floor plan as a control panel, see "View Grundriss";
@@ -1686,7 +1686,8 @@
           ${hasPlan ? '' : `<div class="pv-empty">${HO.icon('map', 'lg')}<div>Noch kein Grundriss gezeichnet.</div>
             <button class="btn primary" data-act="cpEdit">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
           <div class="pv-bar cp-top"><div class="cp-status" id="cpStatus">${statusHTML()}</div>
-            <div class="cp-sub"><span class="cp-date" id="cpDate">${panelDate()}</span><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div></div></div>
+            <div class="cp-sub"><span class="cp-date" id="cpDate">${panelDate()}</span><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div>
+              <button type="button" class="pv-chip cp-wind hidden" id="cpWind" data-act="pvWx" aria-haspopup="dialog"></button></div></div>
           ${hasPlan ? `<div class="pv-bar pv-tools cp-tools" id="cpTools">${panelToolsHTML(ov)}</div>` : ''}
           <div class="pv-peek cp-peek hidden" id="pvPeek"></div>
           <div class="cp-bar" id="cpFacts">${barHTML(ov)}</div>
@@ -1695,7 +1696,7 @@
     fadeBar(page.querySelector('#cpFacts'))
     if (!hasPlan) return
     fp = HO.floorplan.mount(page.querySelector('#cpStage'), {
-      camera: true, fitContent: true, pad: PANEL_PAD, autoTurn, onTurn: turn => { planTurn = turn; syncTurn() },
+      camera: true, fitContent: true, pad: PANEL_PAD, autoTurn, onTurn: turn => { planTurn = turn; syncTurn() }, windBox: page.querySelector('#cpWind'),
       plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, heat, heatRange: ov.heat_range, weather: wxFx(), onSave: savePlan,
       floor: planFloor, onFloor: id => { showPeek(null); floorChanged(id) },
       onDeviceClick: d => deviceSheet(d), onRoomClick: r => showPeek(r), onBackgroundClick: () => showPeek(null),
@@ -1843,7 +1844,7 @@
     // Open the home page: draw at once from the last state, then refresh; set up live stream, controls and regular
     // reloading.
     async render(page) {
-      editing = false; mode = 'home'; alive = true; peek = null; wxOpen = false; fxFromHash()
+      editing = false; mode = 'home'; alive = true; peek = null; fxFromHash()
       clockTimer = setInterval(drawStatus, 5000)     // the clock of the view "Grundriss" (written only when the minute changes)
       widgetDoc = null     // the widget view fresh from /api/widgets on every visit (it may have been changed on another device)
       const my = ++gen
@@ -1932,7 +1933,7 @@
         if (t.dataset.act === 'cpRefresh') { const b = document.querySelector('.topbar [data-act=refresh]'); return b && b.click() }
         if (t.dataset.act === 'cpEdit') return editFromPanel(page)
         if (t.dataset.act === 'pvPeekClose') return showPeek(null)
-        if (t.dataset.act === 'pvWx') { wxOpen = !wxOpen; return updateWeather() }
+        if (t.dataset.act === 'pvWx') return weatherSheet()
         if (t.dataset.act === 'pvRoom') {
           if (!peek) return
           return roomSheet(peek, (HO.state.overview.rooms || []).find(x => x.room_id === peek.key))
@@ -1998,15 +1999,15 @@
 
   /* ---------- Floor plan in full screen: own view #plan without navigation.
      Infinite surface with a camera (floorplan.js, camera: true): one finger pans, two fingers zoom, tapping shows details.
-     A room opens a compact card at the bottom instead of the large dialog – the plan stays visible. */
+     A room opens a compact card at the bottom instead of the large dialog – the plan stays visible.
+     Weather and warnings (full screen and view "Home"): tapping opens the same dialogs as everywhere else (weatherSheet,
+     warnSheet; since 0.35.2 – before, the weather details opened below the chip and pushed the line down). */
   function pvWeatherHTML() {
     const w = wxNow(), list = wxWarnings(), n = list.length
     const severe = n && Math.max.apply(null, list.map(warnLevel)) >= 3
     const warn = n ? `<button class="pv-chip warn ${severe ? 'severe' : ''}" data-act="warn" title="Amtliche Wetterwarnung für deinen Ort">${HO.icon('warn', 'sm')}<b>${n === 1 ? 'Warnung' : n + ' Warnungen'}</b></button>` : ''
     if (!w) return warn
-    return `<button class="pv-chip" data-act="pvWx" aria-expanded="${wxOpen}" title="Außentemperatur">${HO.icon('wx-' + w.icon, 'sm')}<b>${wxTemp(w.temperature)}</b><span class="muted">${HO.esc(w.label)} · ${HO.esc(w.place)}</span></button>${warn}
-      ${wxOpen ? `<div class="pv-wx-more">${wxFactsHTML(w)}${wxProHTML(w)}
-        <div class="tiny muted mt6">Open-Meteo · übertragen wird nur der Ort</div></div>` : ''}`
+    return `<button class="pv-chip" data-act="pvWx" aria-haspopup="dialog" title="Außen in ${HO.esc(w.place)}: ${HO.esc(w.label)} – antippen für Wind und Stundenprognose">${HO.icon('wx-' + w.icon, 'sm')}<b>${wxTemp(w.temperature)}</b><span class="muted">${HO.esc(w.label)} · ${HO.esc(w.place)}</span></button>${warn}`
   }
 
   // Short info on the tapped room in full screen: name, temperatures, light switch and its devices.
@@ -2095,7 +2096,7 @@
     chromeless: true,
     // Open the full screen: load the state, draw, set up live stream and controls.
     async render(page) {
-      editing = false; mode = 'plan'; peek = null; wxOpen = false; alive = true; fxFromHash()
+      editing = false; mode = 'plan'; peek = null; alive = true; fxFromHash()
       const my = ++gen
       page.innerHTML = '<div class="pv"><div class="spinner mt40vh"></div></div>'
       if (!HO.state.overview) await refresh()
@@ -2129,7 +2130,7 @@
           const info = (HO.state.overview.rooms || []).find(x => x.room_id === peek.key)
           return roomSheet(peek, info)
         }
-        if (act === 'pvWx') { wxOpen = !wxOpen; return updateWeather() }
+        if (act === 'pvWx') return weatherSheet()
         if (act === 'warn') return warnSheet()
         if (act === 'pvFx') return toggleFx(t, 'on')
         if (act === 'pvEffects') return toggleEffects(t, 'on')

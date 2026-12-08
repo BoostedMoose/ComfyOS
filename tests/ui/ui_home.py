@@ -388,7 +388,8 @@ def run(p, engine, name, reduced=False, **ctx_args):
     page.evaluate("() => localStorage.removeItem('ho.fpEffects')")
     page.evaluate("""async () => { const p = Object.assign({}, HO.state.overview.floorplan, {fx: true})
       HO.state.overview.floorplan = await HO.api('floorplan', {method: 'PUT', body: p}) }""")
-    # full screen: title, weather and warning are pills of equal height; opened, wind and hours are below
+    # full screen: title, weather and warning are pills of equal height; tapping the weather opens the dialog "Wetter"
+    # (wind and hours) over a dimmed page – the pill stays where it is (since 0.35.2)
     page.goto(BASE + "/#plan")
     page.wait_for_selector(".pv .pv-chip.warn", timeout=10000)
     page.wait_for_selector(".pv .fp-title:not(.hidden)", timeout=10000)
@@ -396,9 +397,15 @@ def run(p, engine, name, reduced=False, **ctx_args):
         const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().height) : null })""")
     if None in hs_ or len(set(hs_)) != 1:
         problems.append(f"{name}: Blasen im Vollbild ungleich hoch (Titel, Wetter, Warnung): {hs_}")
+    at = "() => { const r = document.querySelector('#pvWx .pv-chip:not(.warn)').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] }"
+    before = page.evaluate(at)
     page.click('#pvWx .pv-chip:not(.warn)')
-    page.wait_for_selector("#pvWx .pv-wx-more .wx-hour")
+    page.wait_for_selector(".sheet-bg .sheet .wx-hour")
+    if page.evaluate(at) != before or page.locator("#pvWx .wx-hour").count():
+        problems.append(f"{name}: the weather opens in the line of the full screen instead of the dialog")
     page.screenshot(path=str(SHOTS / f"weather-{name}-vollbild.png"))
+    page.click(".sheet-bg [data-close]")
+    page.wait_for_selector(".sheet-bg", state="detached")
     page.goto(BASE + "/#home")
     page.wait_for_selector("#fpHost .fp-wrap svg .fp-room", timeout=20000)
     print(f"{name}: {frames} animation frames, console errors: {len(errs)}")

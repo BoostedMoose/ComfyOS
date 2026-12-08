@@ -528,7 +528,8 @@
     // Mount the floor plan into an element. opts: plan, devices, rooms, heat/heatRange, weather, camera (full screen with
     // a free camera; with it `embed` and `still` for the floor plan widget, `fitContent` = the overall view shows what is
     // drawn instead of the whole area, `pad` = pixels {top, right, bottom, left} that controls cover at the edges – an
-    // object or a function –, `autoTurn` = turn the plan by a quarter when it fills the frame better that way), floor
+    // object or a function –, `autoTurn` = turn the plan by a quarter when it fills the frame better that way,
+    // `windBox` = an element outside the plan that shows the wind arrow instead of the pill in the plan), floor
     // (id of the floor shown first), floorNav (buttons in the frame to change the floor) and callbacks (onSave,
     // onDeviceClick, onRoomClick, onGroupClick, onBackgroundClick, onAssign, onNewRoom, onRoomsRenamed, onFloor,
     // onTurn). Returns the controller: update, setEditing, setHeat, zoomBy, fit, highlight, ungroup, floors, setFloor,
@@ -2233,15 +2234,16 @@
       }
       /* Wind arrow top right in the floor plan (since 0.20.1, only with weather effects): shows where the wind blows to –
          rotated by the north orientation of the plan, that is the way the wind lines and clouds move. Next to it the speed.
-         Written only on a change. */
+         Written only on a change. With opts.windBox (view "Home", since 0.35.2) the same arrow is written into that
+         element – the line of the weather – and the pill in the plan stays hidden. */
       function renderWind(fx) {
-        const box = el.querySelector('.fp-wind')
+        const outside = opts.windBox || null, box = outside || el.querySelector('.fp-wind')
         const kmh = fx ? Math.round(typeof fx.wind_kmh === 'number' ? fx.wind_kmh : (fx.wind || 0) * 80) : 0
         const on = !!fx && typeof fx.wind_dir === 'number' && kmh >= 1
         const from = on ? ((Math.round(fx.wind_dir) % 360) + 360) % 360 : 0
-        const at = on && !cam ? placeOf() : null
+        const at = on && !cam && !outside ? placeOf() : null
         const key = on ? [from, kmh, st.plan.north, at ? at.left + '/' + at.top + '/' + at.width + '/' + at.frame : ''].join('|') : ''
-        wrap.classList.toggle('has-wind', on)
+        wrap.classList.toggle('has-wind', on && !outside)
         if (key === st.windKey) return
         st.windKey = key
         box.classList.toggle('hidden', !on)

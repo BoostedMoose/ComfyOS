@@ -2,6 +2,13 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.35.2 – 2026-12-08
+
+### Behoben
+
+- **Wind in der Ansicht „Home“.** Neben dem Wetter stehen jetzt wie in den anderen Ansichten die Windrichtung als Pfeil und die Windstärke – sofern die Wettereffekte an sind.
+- **Wetter öffnet sich als Fenster.** Ein Tipp aufs Wetter in der Ansicht „Home“ und im Vollbild-Grundriss öffnet dasselbe Fenster „Wetter“ wie in „Details“: am Rechner in der Mitte mit abgedunkeltem Hintergrund, am Handy von unten. Bisher klappten die Angaben in der Zeile auf und schoben sie nach unten.
+
 ## 0.35.1 – 2026-12-07
 
 ### Verbessert
