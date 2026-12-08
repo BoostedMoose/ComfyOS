@@ -146,8 +146,8 @@
         }
         return d
       }
-      const ist = smoothLine('ist'), soll = steppedLine('soll'), off = offLine()
-      offline = !!off
+      const ist = smoothLine('ist'), soll = steppedLine('soll'), offPath = offLine()
+      offline = !!offPath
       const firstIst = pts.find(p => p.ist != null), lastIst = [...pts].reverse().find(p => p.ist != null)
       const area = ist && firstIst && lastIst ? `${ist}L${X(lastIst.t).toFixed(1)} ${H - m.b}L${X(firstIst.t).toFixed(1)} ${H - m.b}Z` : ''
       el.innerHTML = `<svg width="${W}" height="${total}" viewBox="0 0 ${W} ${total}">
@@ -157,7 +157,7 @@
         ${grid}${xa}${laneSVG}
         ${area ? `<path class="ist-area" d="${area}"/>` : ''}
         ${soll ? `<path class="soll" d="${soll}"/>` : ''}
-        ${off ? `<path class="offline" d="${off}"/>` : ''}
+        ${offPath ? `<path class="offline" d="${offPath}"/>` : ''}
         ${ist ? `<path class="ist" d="${ist}"/>` : ''}
         <line class="cross" y1="${m.t}" y2="${laneMode ? lB : H - m.b}" x1="-10" x2="-10"/>
         <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${total}" fill="transparent" class="hit"/>
