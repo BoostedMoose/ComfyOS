@@ -126,7 +126,8 @@ asyncio.run(fetching())
 
 with TestClient(main.app):
     names = tasks.running()
-    assert names == ["dynamische-szenen", "flow", "geräteverlauf", "heizplan", "live-abgleich", "lizenzprüfung"], names
+    assert names == ["dynamische-szenen", "flow", "geräteverlauf", "heizplan", "live-abgleich", "lizenzprüfung",
+                     "wächter"], names
 assert tasks.running() == [], f"still running after the shutdown: {tasks.running()}"
 # The only exception: the loader holds the running device query per plugin itself (plugins._fetching).
 SELF_KEPT = ("tasks.py", "plugins.py")
@@ -134,7 +135,7 @@ core_src = (ROOT / "backend" / "app").rglob("*.py")
 loose = [f"{p.name}" for p in core_src if p.name not in SELF_KEPT
          and ("create_task(" in p.read_text(encoding="utf-8") or "ensure_future(" in p.read_text(encoding="utf-8"))]
 assert not loose, f"background work without supervision (use tasks.spawn/fire): {loose}"
-print("5 core: six loops under supervision, cancelled on shutdown; no loose create_task in the core")
+print("5 core: seven loops under supervision, cancelled on shutdown; no loose create_task in the core")
 
 
 
@@ -160,7 +161,7 @@ async def closing():
     assert said and "OSError" in said[0] and "Stromverbrauch" in said[0], said
     assert not any("geheimer Pfad" in m for m in messages()), "error text in the event log"
 
-    def broken_record(items):
+    def broken_record(items, **kw):
         raise KeyError("geheimer Inhalt")
 
     history.record = broken_record

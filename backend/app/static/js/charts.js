@@ -10,23 +10,26 @@
     return 5
   }
 
-  /* points: [{t: epochSeconds, ist: number|null, soll: number|null, valve: 0..100|null}]
+  /* points: [{t: epochSeconds, ist: number|null, soll: number|null, valve: 0..100|null, off: bool}]
+     off: no reading because the device had no contact – drawn as a grey flat line on the last reading ("Kein Kontakt");
+     a pause of the recording itself stays a gap.
      lane: true = own lane below the chart (same time axis, own scale closed…open): the reported valve opening,
      otherwise – if the thermostat reports no valve position – the heating demand derived from "target above measured" (hatched). */
   HO.tempChart = function (el, points, { hours = 24, height = 240, lane = false } = {}) {
-    let ro, laneMode = null
+    let ro, laneMode = null, offline = false
     // Draw the chart in the current width: axes, measured as a curve, target as steps, below it valve opening or
-    // heating demand, crosshair.
+    // heating demand, times without contact, crosshair.
     const draw = () => {
       const W = Math.max(280, el.clientWidth), H = height
       const m = { l: 38, r: 12, t: 14, b: 26 }
       const now = Date.now() / 1000, t0 = now - hours * 3600
       const pts = points.filter(p => p.t >= t0)
-      if (pts.length < 2) {
+      const vals = pts.flatMap(p => [p.ist, p.soll]).filter(v => v != null)
+      offline = false
+      if (pts.length < 2 || !vals.length) {
         el.innerHTML = `<div class="empty">${HO.icon('activity')}<div>Noch zu wenige Messwerte.</div><div class="tiny">ComfyOS zeichnet alle 5 Minuten auf, solange es läuft.</div></div>`
         return
       }
-      const vals = pts.flatMap(p => [p.ist, p.soll]).filter(v => v != null)
       let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5)
       if (hi - lo < 4) { const c = (hi + lo) / 2; lo = Math.floor(c - 2); hi = Math.ceil(c + 2) }
       const X = t => m.l + (t - t0) / (now - t0) * (W - m.l - m.r)
@@ -121,7 +124,30 @@
         }
         return d
       }
-      const ist = smoothLine('ist'), soll = steppedLine('soll')
+      // Times without contact: a flat line on the reading before (or, without one, the one after) – from that reading
+      // to the next one, so that it closes the gap of the curve; a gap of the recording on either side stays open.
+      const offLine = () => {
+        let d = '', last = null, seen = null
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i]
+          if (p.ist != null) { last = seen = p; continue }
+          if (!p.off) { last = null; continue }
+          let j = i
+          while (j + 1 < pts.length && pts[j + 1].off && pts[j + 1].ist == null) j++
+          const before = last && p.t - last.t <= gap ? last : null
+          const nx = pts[j + 1], after = nx && nx.ist != null && nx.t - pts[j].t <= gap ? nx : null
+          const ref = before || after || seen || pts.slice(j + 1).find(q => q.ist != null)
+          if (ref) {
+            d += `M${X(before ? before.t : p.t).toFixed(1)} ${Y(ref.ist).toFixed(1)}` +
+              `H${X(after ? after.t : Math.min(now, pts[j].t + 300)).toFixed(1)}`
+          }
+          i = j
+          last = null
+        }
+        return d
+      }
+      const ist = smoothLine('ist'), soll = steppedLine('soll'), off = offLine()
+      offline = !!off
       const firstIst = pts.find(p => p.ist != null), lastIst = [...pts].reverse().find(p => p.ist != null)
       const area = ist && firstIst && lastIst ? `${ist}L${X(lastIst.t).toFixed(1)} ${H - m.b}L${X(firstIst.t).toFixed(1)} ${H - m.b}Z` : ''
       el.innerHTML = `<svg width="${W}" height="${total}" viewBox="0 0 ${W} ${total}">
@@ -131,6 +157,7 @@
         ${grid}${xa}${laneSVG}
         ${area ? `<path class="ist-area" d="${area}"/>` : ''}
         ${soll ? `<path class="soll" d="${soll}"/>` : ''}
+        ${off ? `<path class="offline" d="${off}"/>` : ''}
         ${ist ? `<path class="ist" d="${ist}"/>` : ''}
         <line class="cross" y1="${m.t}" y2="${laneMode ? lB : H - m.b}" x1="-10" x2="-10"/>
         <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${total}" fill="transparent" class="hit"/>
@@ -146,7 +173,7 @@
         cross.setAttribute('x1', bx); cross.setAttribute('x2', bx)
         const d = new Date(best.t * 1000)
         tip.innerHTML = `<b>${d.toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b><br>` +
-          `<span class="c-accent">Ist ${HO.temp(best.ist, true)}</span>` + (best.soll != null ? ` · <span class="c-soll">Soll ${HO.temp(best.soll, true)}</span>` : '') +
+          (best.ist == null && best.off ? '<span class="muted">Kein Kontakt</span>' : `<span class="c-accent">Ist ${HO.temp(best.ist, true)}</span>`) + (best.soll != null ? ` · <span class="c-soll">Soll ${HO.temp(best.soll, true)}</span>` : '') +
           (laneMode === 'valve' && best.valve != null ? `<br>Ventil ${best.valve > 0 ? best.valve + ' % auf' : 'zu'}`
             : laneMode === 'demand' && laneVal(best) != null ? `<br>Heizbedarf ${laneVal(best) ? 'ja' : 'nein'} <span class="muted">(abgeleitet)</span>` : '')
         tip.classList.remove('hidden')
@@ -164,7 +191,7 @@
       ro = new ResizeObserver(() => { if (Math.abs(el.clientWidth - w) > 8) { w = el.clientWidth; draw() } })
       ro.observe(el)
     }
-    return { redraw: draw, destroy: () => ro && ro.disconnect(), get lane() { return laneMode } }
+    return { redraw: draw, destroy: () => ro && ro.disconnect(), get lane() { return laneMode }, get offline() { return offline } }
   }
 
   /* Power consumption in watts.

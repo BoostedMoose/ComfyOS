@@ -29,7 +29,7 @@ from support import boot  # noqa: E402
 
 ROOT, tmp = boot.isolate("stores")
 
-from app import (device_store as ds, effects_store as es, floorplan_store as fps, flows_store as fs,  # noqa: E402
+from app import (alerts_store as als, device_store as ds, effects_store as es, floorplan_store as fps, flows_store as fs,  # noqa: E402
                  home_store as hs, memos_store as ms, power_store as ps, routines_store as rs, scenes_store as ss,
                  settings_store as st, widgets_store as wst)
 from app.paths import FLOORPLAN_FILE, HOME_FILE, ROOMS_FILE, ROUTINES_FILE, ensure_dirs  # noqa: E402
@@ -75,6 +75,7 @@ STORES = {
     "secrets.json": (st.SECRETS_FILE, st._file_load, lambda: st._file_save(st._file_load())),
     "widgets.json": (wst.WIDGETS_FILE, wst._load, lambda: wst._save(wst._load())),
     "memos.json": (ms.MEMOS_FILE, ms._load, lambda: ms._save(ms._load())),
+    "alerts.json": (als.ALERTS_FILE, als._load, lambda: als._save(als._load())),
 }
 
 
@@ -187,6 +188,29 @@ def scenario() -> None:
               "opts": {"text": "Gießen: Dienstag und Freitag\nSchlauch im Schuppen"}}]}]})
 
     memos_scenario()
+    alerts_scenario()
+
+
+def alerts_scenario() -> None:
+    """Watchers (since 0.36): changed built-in ones, own values per device, two own watchers, a browser without push of
+    the watchers and two notices – with the clock and ids of `scenario`."""
+    rules = [{"id": "heat_low", "delta": 2.0, "hold": 90,
+              "exceptions": {"dect:thermostat:bad": {"delta": 3.0, "hold": 240}, "dect:thermostat:keller": {"off": True}}},
+             {"id": "humid_low", "on": True},
+             {"id": "away_on", "kinds": ["light", "switch"], "exceptions": {"dect:plug:1": {"off": True}}},
+             {"type": "range", "name": "Gefrierschrank zu warm", "prop": "temperature", "above": -12.0, "hold": 20,
+              "push": True, "devices": ["mqtt:gefrier-sensor"]},
+             {"type": "state", "name": "Kühlschranktür offen", "prop": "open", "value": True, "hold": 3,
+              "kinds": ["contact"], "devices": ["mqtt:kuehlschrank-tuer"]}]
+    als.save_rules(rules)
+    als.set_mute("abcdef123456", False)
+    als.set_active({"heat_low|dect:thermostat:wohnen": {
+                        "rule": "heat_low", "device": "dect:thermostat:wohnen", "since": T0, "dismissed": False,
+                        "title": "Raum wird nicht warm", "place": "Wohnzimmer · Heizkörper",
+                        "detail": "17,9 °C bei Soll 21,0 °C", "level": "warn"},
+                    "plugin|plugin:mqtt": {
+                        "rule": "plugin", "device": "", "since": T0 + 60, "dismissed": True, "title": "Verbindung gestört",
+                        "place": "MQTT", "detail": "Verbindung gestört", "level": "warn"}})
 
 
 def memos_scenario() -> None:

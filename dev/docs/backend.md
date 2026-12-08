@@ -4,6 +4,41 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.36
+
+### Watchers "Wächter" (`alerts_store.py`, engine `alerts.py`, routes `api/alerts.py`)
+
+- **`data/alerts.json`** (format in the docstring of the store, `version: 1`): the watchers (`rules`), the browsers that want no
+  push of them (`mute`, push subscription ids) and the raised notices (`active`, key `"<rule>|<device id>"` or
+  `"<rule>|plugin:<id>"`). The store checks and limits everything; another `version` is `outdated`, never converted, replaced by
+  the next change.
+- **Built-in and own watchers:** `DEFAULTS` (13: heating below/above the target, window open while heating, frost, humidity
+  high/low, smoke alarm, no contact, battery, fault, window open/light on while away, plugin connection) cannot be deleted and
+  keep type and value; one a newer version brings is added with its defaults (additive). Own watchers are `range` (a value of
+  `PROPS` below/above limits) or `state` (a yes/no value of `STATES`). Each holds for device types (`kinds`, `[]` = every type
+  that reports the value) or chosen devices (`devices`); every device can be uncoupled (`exceptions`: own parameters and `hold`,
+  or `off`).
+- **Engine:** `alerts.loop` (`tasks.spawn`, task `wächter`) runs `tick` every `TICK` s; a change of the watchers runs one at once
+  (`kick` → `tasks.fire`). `findings` is pure (condition True/False/None per watcher and device), `_step` keeps the timers in
+  memory: `hold` minutes without a break, a new signature (target, fault text) starts anew, an end only after `END_MINUTES`
+  without the condition (an alarm at once). None (no value, no contact) changes nothing. An incomplete device list
+  (`core.last_merge().complete` false) ends nothing.
+- **"Obwohl sonst alles passt":** below the target does not count with an open window in the room or a target below `MIN_HEAT`;
+  above the target only with an open valve (`valve` > 0) – without a valve value only when it is colder outside than the target.
+  The outdoor temperature comes from `weather.outdoor_temperature()`: only what is cached in memory, never a request (no new
+  connection). "No contact" is left out while the whole plugin is gone – the plugin watcher reports that once.
+- **Out:** a new notice goes to the event log (kind `alert`, "Behoben – …" when it ends), to the open pages as
+  `{"type": "alerts", "active": […]}` with `to_plugins=False`, and as one push (`push.send_all(…, skip=alerts_store.muted())`) for
+  the watchers with `push`; more than one in a round are bundled. The notices are kept in the file, so a restart sends nothing
+  twice. `GET /api/overview` carries them as `alerts`.
+- **Routes (4):** `GET /api/alerts` (watchers with their defaults, notices, `props`, `states`, `kinds`, `params`, `limits`,
+  `outdated`), `PUT /api/alerts/rules` (all watchers at once), `POST /api/alerts/dismiss` (hide until the condition is gone, 404
+  for an unknown notice), `PUT /api/alerts/device` (push of the watchers for this browser, found by its endpoint via `push.id_for`).
+- **Basic:** everything is free – no gate.
+- **Backup and demo:** `alerts.json` is a backup file. The demo has its own timers (`_pending[True]`), runs `tick` in
+  `core.demo_live_loop`, writes `data/demo/alerts.json` and never sends a push; `rules` and `dismiss` are allowed writes, `device` is not.
+- Guards: `tests/core/test_alerts.py`, `test_stores` (sample file), `test_tasks` (loop list), `security/test_inputs` (C10e).
+
 ## Since 0.35
 
 ### Pinboard "Pinnwand" (`memos_store.py`, routes `api/memos.py`)

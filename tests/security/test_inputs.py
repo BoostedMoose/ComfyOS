@@ -7,6 +7,7 @@ Attacks (C = with a valid session):
   C10b the tile arrangement only writes checked tile ids
   C10c the widget view only writes known widget types, checked ids and limited texts
   C10d the pinboard only writes checked ids, layouts and colours, limited texts and counts; path tricks stay 404
+  C10e the watchers only write known types and values, checked ids and device ids, limited texts and numbers
   C11  device lock, effects, room variants only for existing devices and rooms
 
     python tests/security/test_inputs.py [path-to-comfyos]
@@ -155,6 +156,42 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
     data_after = {x.name for x in mms.MEMOS_FILE.parent.iterdir()}
     check(data_after - data_before <= {"memos.json", "devices.json", "power.json"}, f"C10d foreign files were created: {sorted(data_after - data_before)}")
     print("C10d pinboard: only checked ids, layouts, colours and dates, texts and counts limited, path tricks 404, no foreign files")
+
+    # C10e) The watchers (0.36) write to alerts.json: whatever is sent, only known types and values, ids by a fixed pattern,
+    #       checked device ids, limited texts and numbers; the built-in watchers keep their type; never a 500
+    from app import alerts_store as als
+    data_before = {x.name for x in als.ALERTS_FILE.parent.iterdir()}
+    cfg_before = dict(settings_store.load_settings())
+    for body in ({"rules": [{"id": evil_id, "type": "range", "prop": "humidity", "name": XSS, "above": 70}]},
+                 {"rules": [{"id": "heat_low", "type": "range", "prop": "../auth", "delta": 1e6}]},
+                 {"rules": [{"type": "alarm", "prop": "temperature"}, {"type": "range", "prop": "__proto__"}]},
+                 {"rules": [{"type": "state", "prop": "open", "devices": [evil_id, "a\x00b", "x" * 5000],
+                             "exceptions": {evil_id: {"off": True}, "a\nb": {"delta": 2}, "y" * 300: {"hold": 5}}}]},
+                 {"rules": [{"type": "range", "prop": "temperature", "below": float(10 ** 300), "kinds": [XSS, "light"] * 6}]},
+                 {"rules": [{"type": "range", "prop": "humidity"}] * 61},
+                 {"rules": "viele"}, {"rules": [None, 7, [evil_id]]}):
+        r = raw("PUT", "/api/alerts/rules", headers=hdr_json, body=json.dumps(body).encode())
+        check(r["status"] in (200, 400, 422) and "Traceback" not in r["text"], f"C10e Wächter {str(body)[:40]!r} -> {r['status']}")
+    for m, p, body in (("POST", "/api/alerts/dismiss", {"key": evil_id}), ("POST", "/api/alerts/dismiss", {"key": "x" * 3000}),
+                       ("PUT", "/api/alerts/device", {"endpoint": "file:///etc/passwd", "push": False}),
+                       ("PUT", "/api/alerts/device", {"endpoint": "http://127.0.0.1/" + "x" * 2000, "push": True})):
+        r = raw(m, p, headers=hdr_json, body=json.dumps(body).encode())
+        check(r["status"] in (200, 404, 422) and "Traceback" not in r["text"], f"C10e {m} {p} {str(body)[:40]!r} -> {r['status']}")
+    stored = als.get()
+    for rule in stored["rules"]:
+        base = als.DEFAULTS.get(rule["id"])
+        check(re.match(r"^[A-Za-z0-9_-]{1,24}$", rule["id"]) and rule["type"] in als.TYPES and len(rule["name"]) <= als.MAX_NAME
+              and (rule["type"] == base["type"] if base else rule["type"] in als.CUSTOM_TYPES)
+              and (rule["prop"] is None or rule["prop"] in als.PROPS or rule["prop"] in als.STATES)
+              and set(rule["kinds"]) <= set(als.KINDS) and len(rule["devices"]) <= als.MAX_DEVICES
+              and all(als.device_id_ok(d) for d in [*rule["devices"], *rule["exceptions"]])
+              and all(v is None or abs(v) <= 200_000 for v in (rule.get("below"), rule.get("above"), rule.get("delta"))),
+              f"C10e watcher saved unchecked: {str(rule)[:80]}")
+    check(stored["mute"] == [] and len(stored["rules"]) <= als.MAX_RULES, "C10e foreign mutes or too many watchers stored")
+    check(dict(settings_store.load_settings()) == cfg_before, "C10e the watchers change the settings")
+    data_after = {x.name for x in als.ALERTS_FILE.parent.iterdir()}
+    check(data_after - data_before <= {"alerts.json", "devices.json", "power.json"}, f"C10e foreign files were created: {sorted(data_after - data_before)}")
+    print("C10e watchers: only known types and values, checked ids and device ids, texts and numbers limited, no foreign files")
 
     # C11) Device lock, effects, room variants (0.15) write to devices.json/effects.json/scenes.json:
     #      only for devices/rooms that exist – path tricks never end up as a file and never as a key

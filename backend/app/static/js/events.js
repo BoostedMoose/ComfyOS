@@ -4,7 +4,7 @@
   const TYPES = { heating: ['flame', 'Heizung'], window: ['contact', 'Fenster'], device: ['device', 'Geräte'], battery: ['battery', 'Batterie'],
     command: ['power', 'Befehle'], home: ['home', 'Zuhause'], magenta: ['cloud', 'Magenta-Sync'], connection: ['globe', 'Verbindung'],
     update: ['download', 'Update'], system: ['settings', 'System'], room: ['map', 'Räume'], hue: ['light', 'Hue'], flow: ['workflow', 'Flow'],
-    security: ['shield', 'Sicherheit'], scene: ['palette', 'Szenen'], license: ['tag', 'Lizenz'] }
+    security: ['shield', 'Sicherheit'], scene: ['palette', 'Szenen'], license: ['tag', 'Lizenz'], alert: ['bell', 'Wächter'] }
   const SHORT = 10   // so viele Ereignisse stehen sofort da; der Rest klappt auf
   let filter = 'all', expanded = false
   // what the page showed last (the answers of load) – a later visit draws from it at once – and the visit it belongs to

@@ -88,7 +88,8 @@ edge of a colour swatch, a text shadow.
 | fault, offline, destructive | `--bad` `#f2657a` | `--bad-soft` | `--bad-line` |
 
 **No contact and floor plan:** `--off` (ground), `--off-line` (frame), `--off-ink` (symbol, 3 : 1 on `--off`) for a
-device that does not answer; `--fp-wall`, `--fp-line` for walls and openings.
+device that does not answer – since 0.36 also the flat line of a chart for a time without contact (`.chart .offline`,
+legend "Kein Kontakt"); `--fp-wall`, `--fp-line` for walls and openings.
 
 **Translucent grounds:** `--glass`, `--glass-2`, `--glass-3` (2.5), `--bar` (bars over scrolling content), `--veil`,
 `--veil-2` (dimmed content under an editor surface), `--scrim`, `--scrim-2` (behind a dialog, behind the restart notice).

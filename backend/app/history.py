@@ -4,7 +4,8 @@
   combines it into a consumption curve.
 * record(): measured and target temperature per device under logs/heating (JSONL per month),
   at most every SAMPLE_SECONDS per device. Only rooms with at least one thermostat
-  are recorded. The Home Base itself stores no history.
+  are recorded. The Home Base itself stores no history. A device without contact gets an
+  entry `offline: true` without a value instead (since 0.36).
 * room_series(): combines the readings per room into measured/target curves; filters out
   deleted rooms and rooms without a thermostat as soon as _active_rooms is known.
 * watch(): compares the device state with the previous one and writes events
@@ -36,11 +37,22 @@ _last_sample: dict[str, float] = {}
 _last_state: dict[str, dict[str, Any]] = {}
 # Rooms with at least one thermostat; None as long as record() has never been called.
 _active_rooms: frozenset[str] | None = None
+# device id -> name, room, room id and kind of a device whose temperature was recorded since the start – so that it can
+# be marked as without contact while its plugin does not answer and it is missing from the device list
+_known: dict[str, dict[str, Any]] = {}
 
 
-def record(devices: list[dict[str, Any]], now: float | None = None) -> int:
+def _offline(did: str, meta: dict[str, Any], now: float) -> None:
+    """Note a device without contact in the heating log: an entry without a value (since 0.36) – the chart draws "Kein
+    Kontakt" there instead of a gap. A pause of ComfyOS itself stays a gap."""
+    logstore.append("heating", {"device_id": did, **meta, "offline": True}, when=now)
+
+
+def record(devices: list[dict[str, Any]], now: float | None = None, complete: bool = True) -> int:
     """Write temperature, target and valve opening of the devices to the heating log – per device at most once per
-    sampling interval. Returns the number of new entries."""
+    sampling interval. A device without contact in such a room gets an entry `offline: true` at the same rate: an
+    offline thermostat or recorded device, and – while a plugin does not answer (`complete` false) – a recorded
+    device that is missing from the list; its room stays in the history meanwhile. Returns the number of new entries."""
     global _active_rooms
     now = now or time.time()
     added = 0
@@ -48,27 +60,46 @@ def record(devices: list[dict[str, Any]], now: float | None = None) -> int:
     rooms_with_thermostat: frozenset[str] = frozenset(
         d["room_id"] for d in devices if d.get("kind") == "thermostat" and d.get("room_id")
     )
+    if not complete and _active_rooms:
+        rooms_with_thermostat |= _active_rooms     # the rooms of a plugin that does not answer stay
     _active_rooms = rooms_with_thermostat
     sample = _sample_seconds()   # once per call – do not read the settings file per device
+    present: set[str] = set()
     with _lock:
         for d in devices:
             value = d.get("temperature")
             did = d.get("id")
-            if value is None or did is None or not d.get("online", True):
+            if did is None:
                 continue
-            if d.get("room_id") not in rooms_with_thermostat:
-                continue  # no thermostat in the room → do not record
+            present.add(did)
+            if d.get("room_id") not in rooms_with_thermostat or d.get("link_missing"):
+                continue  # no thermostat in the room → do not record; a device gone at its hub is no outage
+            offline = not d.get("online", True)
+            if (value is None and not offline) or (offline and did not in _known and d.get("kind") != "thermostat"):
+                continue
             if now - _last_sample.get(did, 0) < sample:
                 continue
             _last_sample[did] = now
-            rec = {"device_id": did, "name": d.get("name"), "room": d.get("room"),
-                   "room_id": d.get("room_id"), "kind": d.get("kind"), "value": round(float(value), 2)}
+            meta = {"name": d.get("name"), "room": d.get("room"), "room_id": d.get("room_id"), "kind": d.get("kind")}
+            if offline:
+                _offline(did, meta, now)
+                added += 1
+                continue
+            _known[did] = meta
+            rec = {"device_id": did, **meta, "value": round(float(value), 2)}
             if d.get("target") is not None:
                 rec["target"] = round(float(d["target"]), 1)
             if isinstance(d.get("valve"), (int, float)) and not isinstance(d.get("valve"), bool):
                 rec["valve"] = int(max(0, min(100, d["valve"])))   # valve opening in %
             logstore.append("heating", rec, when=now)
             added += 1
+        for did in [k for k in _known if k not in present]:
+            if complete:
+                _known.pop(did)       # all plugins answered: the device is gone (removed), not unreachable
+            elif _known[did]["room_id"] in rooms_with_thermostat and now - _last_sample.get(did, 0) >= sample:
+                _last_sample[did] = now
+                _offline(did, _known[did], now)
+                added += 1
     return added
 
 
@@ -196,8 +227,8 @@ def devices_with_history(hours: int = 168) -> list[dict[str, Any]]:
     seen: dict[str, dict[str, Any]] = {}
     for r in _recent(hours):
         did = r.get("device_id")
-        if did is None:
-            continue
+        if did is None or r.get("offline"):
+            continue  # a note "no contact" is no reading
         if active is not None and r.get("room_id") not in active:
             continue  # the room no longer exists / has no thermostat
         e = seen.setdefault(did, {"id": did, "name": r.get("name"), "room": r.get("room"), "samples": 0})
@@ -220,6 +251,7 @@ def series(device_id: str | None, hours: int = 24) -> list[dict[str, Any]]:
 def room_series(hours: int = 24) -> list[dict[str, Any]]:
     """Per room: measured (mean of the readings) and target (mean of the thermostat set points)
     in time buckets of BUCKET_SECONDS. Sensors without a set point only count towards measured.
+    `off` (since 0.36): no reading in the bucket because the devices of the room had no contact.
     Rooms without a thermostat and deleted rooms are filtered out (as soon as
     _active_rooms is known after the first record() call)."""
     active = _active_rooms  # local snapshot; None = not known yet, do not filter
@@ -235,7 +267,10 @@ def room_series(hours: int = 24) -> list[dict[str, Any]]:
         bucket = int(ts // BUCKET_SECONDS) * BUCKET_SECONDS
         room = rooms.setdefault(key, {"room_id": r.get("room_id"), "room": r.get("room"), "buckets": {}})
         room["room"] = r.get("room") or room["room"]
-        b = room["buckets"].setdefault(bucket, {"ist": [], "soll": [], "valve": {}})
+        b = room["buckets"].setdefault(bucket, {"ist": [], "soll": [], "valve": {}, "off": False})
+        if r.get("offline"):
+            b["off"] = True
+            continue
         if r.get("value") is not None and r.get("kind") in ("thermostat", "sensor", "motion", None):
             b["ist"].append(float(r["value"]))
         if r.get("target") is not None:
@@ -254,7 +289,8 @@ def room_series(hours: int = 24) -> list[dict[str, Any]]:
                         "ist": round(sum(b["ist"]) / len(b["ist"]), 2) if b["ist"] else None,
                         "soll": round(sum(b["soll"]) / len(b["soll"]), 1) if b["soll"] else None,
                         # valve opening: mean of the thermostats in the room (0–100 %), None = not reported
-                        "valve": round(sum(v) / len(v)) if v else None})
+                        "valve": round(sum(v) / len(v)) if v else None,
+                        "off": b["off"] and not b["ist"]})
         if pts:
             out.append({"room_id": room["room_id"], "room": room["room"], "points": pts, "valve": has_valve})
     out.sort(key=lambda x: str(x["room"]))
@@ -268,4 +304,5 @@ def reset() -> None:
         _last_sample.clear()
         _last_power.clear()
         _last_state.clear()
+        _known.clear()
     _active_rooms = None

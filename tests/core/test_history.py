@@ -9,6 +9,8 @@ Checks:
   4. devices_with_history() filters likewise
   5. before the first record() call (_active_rooms=None): no filtering
   6. the storage stats endpoint returns bytes/files/entries; the system load names the share of ComfyOS
+  7. valve opening logged along · 8. span of the heat map from the heating schedule
+  9. no contact (since 0.36): notes without a value instead of a gap, per bucket `off`
 """
 import sys
 import time
@@ -155,5 +157,30 @@ assert plan_with([15, 22.5]) == (15.0, 23.0)
 rs.ROUTINES_FILE.unlink()
 assert rs.heat_range() is None
 print("8 heat map span: without off/frost protection, whole degrees, at least 4 °C")
+
+# ---------------------------------------------------------------- 9: no contact (since 0.36)
+history.reset()
+logstore.clear("heating")
+base = time.time() - 3600
+sensor = lambda online=True: dev("o2", "room_O", kind="sensor", target=None, online=online)   # noqa: E731
+assert history.record([dev("o1", "room_O"), sensor()], now=base) == 2
+assert history.record([dev("o1", "room_O", online=False), sensor(False)], now=base + 600) == 2, "offline: a note each"
+assert history.record([dev("z1", "room_Z")], now=base + 1200, complete=False) == 3, \
+    "a plugin that does not answer: its recorded devices are notes without contact, its room stays"
+assert "room_O" in history._active_rooms
+assert history.record([dev("o1", "room_O"), sensor()], now=base + 1800) == 2
+assert history.record([dev("o1", "room_O"), dev("z1", "room_Z")], now=base + 2400) == 2, "all answered: o2 is gone, no note"
+gone = {**dev("o3", "room_O", online=False), "link_missing": True}
+assert history.record([dev("o1", "room_O"), sensor(False), dev("x9", "room_O", kind="sensor", online=False), gone],
+                      now=base + 3000) == 1, "only o1: o2 was forgotten, x9 never measured, o3 is gone at its hub"
+recs = [r for r in logstore.read("heating", since=base - 1) if r["device_id"] == "o1"]
+assert [bool(r.get("offline")) for r in recs] == [False, True, True, False, False, False], recs
+assert all("value" not in r and r["room_id"] == "room_O" for r in recs if r.get("offline"))
+room = next(r for r in history.room_series(hours=24) if r["room_id"] == "room_O")
+assert [p["off"] for p in room["points"]] == [False, True, True, False, False, False], room["points"]
+assert [p["ist"] is None for p in room["points"]] == [False, True, True, False, False, False]
+assert next(d for d in history.devices_with_history(hours=24) if d["id"] == "o1")["samples"] == 4, "a note counted as a reading"
+print("9 no contact: a note without a value instead of nothing – offline, or missing while a plugin does not answer; "
+      "the room keeps its history; per bucket `off`; a pause of the recording stays a gap")
 
 print("ALL HISTORY TESTS OK")

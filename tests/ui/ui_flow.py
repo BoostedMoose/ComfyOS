@@ -1,6 +1,7 @@
 """UI check with Playwright: ComfyOS Flow (list, template, dragging/tapping the palette, roles, n+1 ports, connecting,
 multi-selection with copy/paste/undo, negative number, live display, on/off, play, deleting) and two older
-fixes (average in the heating history can be clicked, docked dots do not overlap).
+fixes (average in the heating history can be clicked, docked dots do not overlap); since 0.36 the heating history of
+a room shows a time without contact as a grey line with its legend.
 Desktop/Chromium and iPhone/WebKit against a mock Home Base. Screenshots in tests/shots/.
 
     python tests/ui/ui_flow.py [path-to-comfyos]
@@ -55,11 +56,13 @@ class MockHB(QiviconConnector):
         return {"id": device_id, "name": DEV[device_id]["name"], "command": "ON" if state.get("on") else "OFF"}
 
 
-# heating history of the last 24 h for two rooms (for the average)
+# heating history of the last 24 h for two rooms (for the average); the bathroom thermostat had no contact for two
+# hours in between (since 0.36: a grey flat line instead of a gap)
 now = time.time()
 for k in range(96):
     t = now - 24 * 3600 + k * 900
-    devs = [{**DEV[T], "temperature": 19 + (k % 12) * 0.25}, {**DEV[T2], "temperature": 21 - (k % 8) * 0.2}]
+    devs = [{**DEV[T], "temperature": 19 + (k % 12) * 0.25, "online": not 40 <= k < 48},
+            {**DEV[T2], "temperature": 21 - (k % 8) * 0.2}]
     history.record(devs, now=t)
 
 # Floor plan: bathroom with window and radiator on the same wall, both docked (overlap case).
@@ -125,6 +128,11 @@ def run(p, engine, name, mobile=False, **ctx_args):
     check(page.locator("#hzChart svg path").count() > 0, "no chart for the average")
     page.locator("#hzChart").scroll_into_view_if_needed()
     shot("1-durchschnitt")
+    tap('[data-hroom="r2"]')
+    page.wait_for_function("() => !!document.querySelector('#hzChart path.offline')", timeout=5000)
+    check(page.locator("#hzLegend .off").is_visible(), "the legend does not name the time without contact")
+    check(page.locator("#hzChart path.ist").count() == 1, "the measured curve is missing next to the line without contact")
+    shot("1b-kein-kontakt")
 
     # ---------- Fix 2: docked devices (window + radiator on the same wall) do not overlap
     page.goto(BASE + "/#plan")

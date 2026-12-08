@@ -432,7 +432,7 @@
   // every symbol: lock top left, no contact or fault bottom right, weak battery top right. At a plan symbol the status
   // dot sits top right (`dot`), the battery moves to the bottom left.
   function deviceMarks(d, cx, cy, b, dot) {
-    const fault = d.alarm || (d.errors && d.errors.length)
+    const fault = d.alarm || (d.errors && d.errors.length) || noticed(d)
     return (d.locked ? markSVG('lock', -cx, -cy, b) : '') +
       (HO.lowBattery(d) ? markSVG('battery', dot ? -cx : cx, dot ? cy : -cy, b) : '') +
       (!d.online ? markSVG('offline', cx, cy, b) : fault ? markSVG('error', cx, cy, b, d.alarm ? 'alarm' : '') : '')
@@ -442,9 +442,11 @@
     const out = []
     if (d.locked) out.push({ x: -cx, y: -cy, r: b })
     if (HO.lowBattery(d)) out.push({ x: dot ? -cx : cx, y: dot ? cy : -cy, r: b })
-    if (!d.online || d.alarm || (d.errors && d.errors.length)) out.push({ x: cx, y: cy, r: b })
+    if (!d.online || d.alarm || (d.errors && d.errors.length) || noticed(d)) out.push({ x: cx, y: cy, r: b })
     return out
   }
+  // Does a watcher report something at this device (since 0.36)? Shown with the mark of a fault.
+  const noticed = d => !!(HO.alerts && HO.alerts.issues(d).length)
 
   /* Position of the sun (simplified NOAA formulas, accurate to ~1°): az = azimuth from north clockwise, el = elevation.
      Purely local – only needs the approximate place, no query to the internet. */
@@ -1834,7 +1836,7 @@
           if (dp) {
             // docked = small dot at the element itself (radiator: on the body, window/door: outside) – in the
             // view and in the editor. In the editor the grab area is larger: dragging the dot away detaches the device.
-            const iss = d.alarm || (d.errors && d.errors.length) ? 'ind-bad' : HO.lowBattery(d) ? 'ind-warn' : ''
+            const iss = d.alarm || (d.errors && d.errors.length) ? 'ind-bad' : HO.lowBattery(d) || noticed(d) ? 'ind-warn' : ''
             shadows.push({ p: dp.p, r: dp.r })
             st.bubbles.push({ x: dp.p[0], y: dp.p[1], r: dp.r })
             s += `<g class="fp-dev ${HO.devClass(d)} ${sel} docked dock-ind ${iss}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${dp.p[0]} ${dp.p[1]})">

@@ -25,7 +25,7 @@ Der Schalter unter dem Grundriss gilt für das ganze Haus. Unter *System → Ein
 
 Auf der Seite Heizplan zeigt ein Diagramm Ist- und Solltemperatur je Raum über 24 Stunden oder 7 Tage. Darunter liegt eine Spur für das Heizkörperventil: wann es offen war und wie weit. Meldet ein Thermostat keine Ventilstellung, zeigt die Spur schraffiert den Heizbedarf (Soll über Ist).
 
-ComfyOS zeichnet dafür selbst alle fünf Minuten auf. Die Home Base speichert keinen Verlauf.
+ComfyOS zeichnet dafür selbst alle fünf Minuten auf. Die Home Base speichert keinen Verlauf. Hatte ein Gerät keinen Kontakt – weil es offline war oder sein Plugin nicht erreichbar –, zeigt das Diagramm dort eine graue, flache Linie auf dem letzten Messwert („Kein Kontakt“). Eine Lücke bleibt nur, wenn ComfyOS selbst nicht lief.
 
 ## Stromverbrauch
 

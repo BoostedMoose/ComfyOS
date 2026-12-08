@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, core, demo, events, live_audio, plugins, security
-from .api import (audio, auth as auth_api, backup, demo as demo_api, devices, floorplan, flows, heating, history,
+from .api import (alerts as alerts_api, audio, auth as auth_api, backup, demo as demo_api, devices, floorplan, flows, heating, history,
                   license as license_api, memos, plugins as plugins_api, push as push_api, rooms, routines, scenes, settings,
                   system, update, widgets)
 from .paths import app_version
@@ -136,7 +136,7 @@ async def security_gate(request: Request, call_next):
 
 # ---------------------------------------------------------------- Routes (order matters for overlapping paths)
 ROUTERS = (auth_api, system, license_api, settings, devices, plugins_api, scenes, rooms, floorplan, routines,
-           heating, flows, push_api, history, update, backup, audio, demo_api, widgets, memos)
+           heating, flows, push_api, history, update, backup, audio, demo_api, widgets, memos, alerts_api)
 for _module in ROUTERS:
     app.include_router(_module.router)
 

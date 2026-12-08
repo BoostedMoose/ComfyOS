@@ -132,7 +132,7 @@
     if (alarm) out.unshift('Rauchmelder meldet Alarm')
     const err = d.filter(x => x.online && x.errors && x.errors.length).length
     if (err) out.push(n(err, 'Gerät meldet einen Fehler', 'Geräte melden Fehler'))
-    return out
+    return out.concat(HO.alerts ? HO.alerts.summary() : [])     // notices of the watchers (since 0.36)
   }
   /* ---------- Weather for the address (the backend asks Open-Meteo only with postcode/town, caches 15 min) */
   const wxNow = () => { const c = HO.state.weather; return c && c.data && c.data.available ? c.data : null }
@@ -969,6 +969,7 @@
       if (m.type === 'toast') return alive ? HO.toast(m.text, 'ok', 6000) : undefined   // Flow-Benachrichtigung (away: the page shown says it)
       if (m.type === 'scenes') { ov.scenes = { scenes: m.scenes, active: m.active }; return schedulePartial() }
       if (m.type === 'effects') { ov.effects = m.rooms || {}; return schedulePartial() }
+      if (m.type === 'alerts') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
       if (m.type !== 'device') return
       const d = ov.devices.find(x => x.id === m.id)
       if (!d) return refreshSoon()
@@ -1224,7 +1225,9 @@
       ${loads.length === 1 ? `Das Objekt <b>${HO.esc(loadName(loads[0]))}</b> hängt an diesem Gerät – es leuchtet bzw. läuft im Grundriss, solange das Gerät an ist.`
     : 'Objekte an diesem Gerät: ' + loads.map(l => `<b>${HO.esc(loadName(l))}</b>`).join(', ') + ' – sie leuchten bzw. laufen im Grundriss, solange das Gerät an ist.'}</div></div>` : ''
     const s = HO.sheet({ title: d.name, body: `<div class="row mb14"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div><div><b>${HO.esc(HO.devState(d))}</b></div></div>
-      ${issues.length ? `<div class="dev-issues">${issues.map(i => `<div class="t-flag ${i.k} wide">${HO.icon(i.k === 'battery' ? 'battery' : i.k === 'offline' ? 'offline' : 'warn', 'sm')}<span>${HO.esc(i.t)}</span>${i.k === 'error' ? `<button class="btn-ack" data-ack-error="${HO.esc(i.t)}" title="Ausblenden">${HO.icon('close', 'sm')}</button>` : ''}</div>`).join('')}</div>` : ''}${loadNote}${ctl}
+      ${issues.length ? `<div class="dev-issues">${issues.map(i => `<div class="t-flag ${i.k} wide">${HO.icon(i.k === 'battery' ? 'battery' : i.k === 'offline' ? 'offline' : 'warn', 'sm')}<span>${HO.esc(i.t)}</span>${i.alert ? `<button class="btn-ack" data-alert-dismiss="${HO.esc(i.alert)}" title="Ausblenden" aria-label="Hinweis ausblenden">${HO.icon('close', 'sm')}</button>`
+        : i.k === 'error' ? `<button class="btn-ack" data-ack-error="${HO.esc(i.t)}" title="Ausblenden">${HO.icon('close', 'sm')}</button>` : ''}</div>`).join('')}</div>` : ''}${loadNote}${ctl}
+      ${HO.alerts.deviceHTML(d)}
       <dl class="kv">${kv.map(([k, v]) => `<dt>${HO.esc(k)}</dt><dd>${HO.esc(v)}</dd>`).join('')}</dl>
       ${vals ? `<details class="mt14"><summary class="small muted ptr">Alle Werte</summary><dl class="kv mt10">${vals}</dl></details>` : ''}
       ${d.link_missing ? '' : `<div class="form-actions sep-top"><span data-plugin-actions></span><button class="btn sm ghost danger" data-remove="1">${HO.icon('trash', 'sm')} Aus ComfyOS entfernen</button></div>`}` })
@@ -1288,7 +1291,16 @@
         } catch (e) { HO.toast(e.message, 'bad') }
       })
     }
+    HO.alerts.bindDevice(s, d)     // the watchers that look at this device (since 0.36)
     s.el.addEventListener('click', async e => {
+      const notice = e.target.closest('[data-alert-dismiss]')
+      if (notice) {
+        await HO.alerts.dismiss(notice.dataset.alertDismiss)
+        notice.closest('.t-flag').remove()
+        if (!s.el.querySelector('.dev-issues .t-flag')) { const di = s.el.querySelector('.dev-issues'); if (di) di.remove() }
+        partial()
+        return
+      }
       const ackBtn = e.target.closest('[data-ack-error]')
       if (ackBtn) {
         const txt = ackBtn.dataset.ackError

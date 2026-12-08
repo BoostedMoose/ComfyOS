@@ -237,7 +237,7 @@
      after it (SYS_LATE, kept when the page is left). A later visit draws from both at once and asks anew behind it
      (since 0.33.4) – before, every visit showed a spinner and then built the page in five steps. */
   let sysData = null, sysGen = 0
-  const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'backupList']
+  const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'alertsCard', 'backupList']
   // Ask for everything the tab "Einstellungen" shows at once.
   const loadSys = () => Promise.all([HO.api('settings'), HO.api('network'), HO.api('update'),
     HO.api('sync/status'), HO.api('home'), HO.api('routines'), HO.api('serversetup').catch(() => ({ supported: false })),
@@ -303,8 +303,10 @@
           <label class="btn sm over-btn">Eigene …<input type="color" id="accentCustom" value="${HO.esc(s.accent_color || '#109482')}" class="over-in"></label>
         </div></section>
 
-      <section class="card" id="pushCard"><div class="card-head"><div><div class="eyebrow">Flow</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
+      <section class="card" id="pushCard"><div class="card-head"><div><div class="eyebrow">Dieses Gerät</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
         <p class="small muted">Wird geladen …</p></section>
+
+      ${HO.alerts.cardHTML()}
 
       <section class="card" id="egressCard"><div class="card-head"><div><div class="eyebrow">Datenschutz</div><h3>Externe Verbindungen</h3></div>${HO.icon('globe')}</div>
         <p class="small muted">Wird geladen …</p></section>
@@ -350,6 +352,7 @@
     loadSessions(page)
     loadEgress(page)
     loadPush(page)
+    HO.alerts.mount(page)
     loadBackups(page)
   }
 
@@ -407,7 +410,7 @@
         : !window.isSecureContext ? 'Push geht nur über eine sichere Verbindung. Öffne ComfyOS über die https-Adresse (siehe Erreichbarkeit).'
         : !pushSupported() ? 'Dieser Browser kann hier keine Push-Nachrichten empfangen. Auf iPhone und iPad: ComfyOS über „Teilen → Zum Home-Bildschirm“ installieren und von dort öffnen.' : ''
       const subs = st.subscriptions || []
-      el.innerHTML = head + `<p class="small muted">Flows können mit dem Baustein „Benachrichtigung“ eine Push-Nachricht schicken – auch wenn ComfyOS gerade nicht geöffnet ist. Jedes Gerät schaltet das hier einmal für sich ein.</p>
+      el.innerHTML = head + `<p class="small muted">Flows (Baustein „Benachrichtigung“), die Pinnwand und die Wächter schicken Push-Nachrichten – auch wenn ComfyOS gerade nicht geöffnet ist. Jedes Gerät schaltet das hier einmal für sich ein.</p>
         <p class="tiny muted">Die Nachricht läuft über den Push-Dienst deines Browser-Herstellers (Apple, Google, Mozilla oder Microsoft). Sie ist Ende-zu-Ende-verschlüsselt: der Dienst sieht nur die Push-Adresse dieses Geräts, nicht den Text.</p>
         ${why ? `<div class="notice">${HO.icon('info', 'sm')}<div>${HO.esc(why)}</div></div>`
           : `<label class="check m0 mt12 mb12"><input type="checkbox" id="pushOn" ${mine ? 'checked' : ''}><span>Benachrichtigungen auf diesem Gerät</span></label>`}
@@ -445,7 +448,7 @@
           HO.toast('Benachrichtigungen auf diesem Gerät ausgeschaltet')
         }
       } catch (err) { HO.toast(err.message || 'Benachrichtigungen konnten nicht eingeschaltet werden.', 'bad', 6000) }
-      draw(); loadEgress(page)
+      draw(); loadEgress(page); HO.alerts.mount(page)
     })
     el.addEventListener('click', async e => {
       const del = e.target.closest('[data-push-del]'), test = e.target.closest('[data-push-test]')

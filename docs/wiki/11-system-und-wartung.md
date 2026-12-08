@@ -10,7 +10,7 @@ Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst ausgestellt ist
 
 ## Benachrichtigungen
 
-Unter *System → Benachrichtigungen* schaltest du Push für dieses Gerät ein. Danach erreichen dich Nachrichten aus Flows auch dann, wenn ComfyOS nicht geöffnet ist. Voraussetzungen: HTTPS, und auf iPhone und iPad muss ComfyOS zum Home-Bildschirm hinzugefügt sein.
+Unter *System → Benachrichtigungen* schaltest du Push für dieses Gerät ein. Danach erreichen dich Nachrichten aus Flows, von der Pinnwand und von den [Wächtern](15-waechter.md) auch dann, wenn ComfyOS nicht geöffnet ist. Voraussetzungen: HTTPS, und auf iPhone und iPad muss ComfyOS zum Home-Bildschirm hinzugefügt sein.
 
 ## Als App installieren
 

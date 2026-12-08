@@ -4,6 +4,43 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.36 – watchers "Wächter" (`js/alerts.js`)
+
+Notices when something stays outside its range for a while (backend: `dev/docs/backend.md`, "Since 0.36"). Decisions of the
+operator: everything in Basic; shown in the app and as push; limits per device type, every device can be uncoupled.
+
+- **`HO.alerts`** (loads after `memos.js`, `HO.alerts.start()` in the boot of `app.js`): `active()`, `of(id)` (notices of a
+  device), `issues(d)`, `summary()`, `dismiss(key)`, `cardHTML()`/`mount(page)` (the tile), `deviceHTML(d)`/`bindDevice(s, d)`
+  (the device dialog). One live subscription: a message `alerts` replaces `ov.alerts`, a toast names a new notice, the page
+  draws anew (`schedulePartial`).
+- **Where a notice shows** – no new component, the existing places of a fault:
+  - the flags of the device dialog (`HO.devIssues` adds `HO.alerts.issues(d)`) with "Ausblenden" (`data-alert-dismiss`);
+    notices that repeat a flag of their own (no contact, battery, fault, alarm, window open while away) are left out there;
+  - the floor plan marks the device like a fault (`deviceMarks`, `markSpots`; docked ones `ind-warn`);
+  - "Handlungsbedarf" on the home page (`issuesOf` adds `HO.alerts.summary()`; more than two become "N Hinweise der Wächter");
+  - the event log (kind `alert`, symbol bell, filter "Wächter").
+- **Tile "Wächter"** under System (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
+  (`details.mgroup` – Heizung, Raumklima, Geräte und Sicherheit, Eigene Wächter) with a badge on/total; per row the condition
+  in words, "Bearbeiten" and a `.room-switch`; the list "Gerade gemeldet" with "Ausblenden"; "Eigenen Wächter anlegen"; the push
+  switch of this browser (`PUT /api/alerts/device`; without push on this browser a hint to "Benachrichtigungen" instead).
+- **Dialog of a watcher** (`ruleSheet`): name (own ones), "Messwert"/"Zustand" as `.seg`, value, limits or difference, how long,
+  "Gerätetypen"/"Einzelne Geräte" as `.seg` with chips or a checkbox list, push, the devices with their own values ("Entfernen").
+  "Zurücksetzen" for a built-in watcher, "Löschen" for an own one (with `HO.confirm`), "Speichern"/"Anlegen".
+- **Device dialog:** a group "Wächter" lists the watchers that look at the device, "Anpassen" opens `excSheet` – "Wie alle",
+  "Eigene Werte" or "Aus" for this device.
+- **Push tile "Dieses Gerät":** the eyebrow says "Dieses Gerät" (before "Flow"); the text names flows, the pinboard and the watchers.
+- **Tests:** `ui_system` (tile), `ui_home` (flags); `core/test_alerts`.
+
+### Heating history: "Kein Kontakt" instead of a gap
+
+- `history.record` notes a device without contact as `{"offline": true}` without a value (offline, or missing while a plugin
+  does not answer – `core._observe` passes `complete`); `room_series` marks such a bucket `off` (no reading, a note).
+- `HO.tempChart` draws a run of `off` points as a flat line (`.chart .offline`, `--off-ink`) on the reading before – or the one
+  after – from that reading to the next, so the curve has no gap; a pause of the recording itself stays a gap. The tooltip says
+  "Kein Kontakt"; the legend entry `#hzLegend .off` shows only when the chart draws such a line (`chart.offline`). The average
+  (`avgPoints`) counts a point as without contact when no room has a value and one had no contact.
+- **Tests:** `core/test_history` 9, `ui/ui_flow` (history of the bathroom).
+
 ## Since 0.35.3 – external connections in two groups
 
 - **Tile "Externe Verbindungen"** (`settings.js` `loadEgress`, `egressGroup`): the targets of `/api/system/egress`

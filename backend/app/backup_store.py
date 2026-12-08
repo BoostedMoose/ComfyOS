@@ -33,7 +33,7 @@ _NAME_RE = re.compile(r"comfyos-backup-[A-Za-z0-9._-]{1,60}\.zip")
 
 _DATA_FILES = ("floorplan.json", "routines.json", "rooms.json", "home.json",
                "flows.json", "scenes.json", "egress.json", "devices.json", "effects.json", "power.json",
-               "widgets.json", "memos.json")
+               "widgets.json", "memos.json", "alerts.json")
 
 
 class BackupError(ValueError):

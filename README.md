@@ -59,6 +59,10 @@ Wochenpläne je Raum als Zeitleisten, mehrere Heizroutinen (etwa „Winter“ un
 
 Einkaufsliste, Nachrichten an alle, Aufgaben als Kanban und private Notizen hinter einer PIN – in Boards mit Ordnern und Reitern. Die Einkaufsliste ist mit einem Tipp angelegt, mehrere Dinge trägst du in einer Zeile ein. Was andere neu eintragen, zählt die Zahl oben rechts; im Grundriss hängt die Liste auf Wunsch am Kühlschrank.
 
+### Wächter
+
+ComfyOS merkt, wenn etwas zu lange nicht passt: ein Raum wird nicht warm, obwohl das Fenster zu ist; im Bad bleibt die Luft feucht; ein Fenster steht offen, während niemand zuhause ist; ein Gerät hat keinen Kontakt mehr. Der Hinweis erscheint am Gerät, im Grundriss und unter „Handlungsbedarf“, auf Wunsch auch als Push-Nachricht. Grenzen gelten je Gerätetyp, einzelne Geräte bekommen eigene Werte, und eigene Wächter beobachten jeden Messwert – etwa den Gefrierschrank.
+
 ### Auch unterwegs und auf alten Geräten
 
 <img src="docs/mobile.png" alt="Startseite auf dem Handy" width="280" align="right">
@@ -162,7 +166,7 @@ Python mit FastAPI im Backend, eine Oberfläche aus reinem JavaScript und CSS, d
 
 ## Basic und Pro
 
-**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Pinnwand, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
+**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Pinnwand, Wächter, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
 
 Pro gibt es, weil die Entwicklung Zeit und Geld kostet: Jede neue Funktion muss getestet werden, benötigt eventuell neue Hardware etc. Mit Pro unterstützt du die Weiterentwicklung direkt und hältst sie am Laufen. Als Dank dafür gibt es:
 

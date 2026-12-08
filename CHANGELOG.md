@@ -2,6 +2,27 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.36.0 – 2026-12-08
+
+### Neu
+
+- **Wächter.** ComfyOS merkt jetzt, wenn etwas zu lange nicht passt, und sagt es dir. Ein Hinweis kommt erst, wenn der Zustand eine Weile ohne Unterbrechung anhält, und verschwindet von selbst, sobald wieder alles stimmt. Du findest die Wächter unter *System → Wächter*; alle sind in Basic enthalten.
+- **Heizung, die nicht tut, was sie soll.** „Raum wird nicht warm“ meldet sich, wenn ein Raum deutlich unter dem Soll bleibt, obwohl sonst alles passt – nicht bei offenem Fenster und nicht bei abgesenktem Soll. „Raum wird zu warm“ meldet sich nur, wenn das Thermostat trotzdem weiter heizt. Dazu kommen „Fenster offen beim Heizen“ und „Frostgefahr“.
+- **Raumklima, Geräte und Sicherheit.** Weitere eingebaute Wächter melden hohe oder zu niedrige Luftfeuchte, Rauchmelder-Alarm (sofort), Geräte ohne Kontakt, schwache Batterien, Gerätefehler, gestörte Verbindungen zu einem Plugin sowie offene Fenster und brennendes Licht, während niemand zuhause ist.
+- **Eigene Wächter.** Beobachte jeden Messwert oder Zustand, wie du willst: den Gefrierschrank wärmer als −12 °C, die Waschmaschine, die seit Stunden Strom zieht, das Garagentor, das zu lange offen steht. Ein Wächter gilt für ganze Gerätetypen oder für einzelne Geräte.
+- **Jedes Gerät darf abweichen.** Im Gerätefenster stehen unter „Wächter“ alle Wächter, die das Gerät beobachten. Mit „Anpassen“ bekommt ein einzelnes Gerät eigene Werte – etwa ein kühleres Schlafzimmer – oder der Wächter lässt es ganz in Ruhe.
+- **Hinweise überall, wo du hinschaust:** am Gerät, im Grundriss, unter „Handlungsbedarf“ auf der Startseite und im Ereignisprotokoll (neuer Filter „Wächter“). Mit „Ausblenden“ versteckst du einen Hinweis, bis sich die Sache erledigt hat.
+- **Als Push-Nachricht.** Wichtige Wächter senden ihren Hinweis auch aufs Handy. In der Kachel „Wächter“ schaltest du das für jedes Gerät einzeln aus und ein; mehrere Hinweise auf einmal kommen als eine Nachricht.
+
+### Verbessert
+
+- **Heizverlauf ohne Lücken.** War ein Thermostat offline oder sein Plugin nicht erreichbar, zeigt das Diagramm auf der Seite Heizplan dort jetzt eine graue, flache Linie auf dem letzten Messwert statt einer Lücke – mit „Kein Kontakt“ in der Legende und beim Antippen. Eine Lücke bleibt nur, wo ComfyOS selbst nicht lief. Das gilt ab dem Update; ältere Lücken bleiben.
+
+### Hinweise
+
+- Push-Nachrichten der Wächter kommen nur auf Geräten an, auf denen Push unter *System → Benachrichtigungen* eingeschaltet ist. Wer die Hinweise dort nicht möchte, schaltet sie in der Kachel „Wächter“ für dieses Gerät aus.
+- Die Wächter kommen in Sicherungen mit.
+
 ## 0.35.3 – 2026-12-08
 
 ### Verbessert

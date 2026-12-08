@@ -97,7 +97,7 @@
         <div class="row gap-sm"><div class="seg"><button data-hours="24" class="${S.hours === 24 ? 'active' : ''}">24 Std.</button><button data-hours="168" class="${S.hours === 168 ? 'active' : ''}">7 Tage</button></div><button class="btn-icon sm" data-act="logSettings" title="Log-Einstellungen">${HO.icon('settings', 'sm')}</button></div></div>
       ${rooms.length ? `<div class="chips scroll mb12">${rooms.map(h => `<span class="chip ${(h.room_id || h.room) === S.histRoom ? 'active' : ''}" data-hroom="${HO.esc(h.room_id || h.room)}">${HO.esc(h.room_id ? roomName(h.room_id) : h.room)}</span>`).join('')}${rooms.length > 1 ? `<span class="chip ${S.histRoom === '__avg__' ? 'active' : ''}" data-hroom="__avg__">⌀ Durchschnitt</span>` : ''}</div>` : ''}
       <div class="chart" id="hzChart"></div>
-      <div class="chart-legend" id="hzLegend"><span><i class="bg-accent"></i>Ist</span><span><i class="bg-soll"></i>Soll</span><span class="lane" hidden></span></div></section>`
+      <div class="chart-legend" id="hzLegend"><span><i class="bg-accent"></i>Ist</span><span><i class="bg-soll"></i>Soll</span><span class="off" hidden><i class="bg-off"></i>Kein Kontakt</span><span class="lane" hidden></span></div></section>`
   }
 
   // Dialog "Log-Einstellungen": measuring interval and retention period, delete the history.
@@ -139,16 +139,17 @@
     mountChart(page)
   }
 
-  // History of the average of all rooms: per point in time the last value of each room, at most 30 minutes old.
+  // History of the average of all rooms: per point in time the last value of each room, at most 30 minutes old;
+  // without any value and a room without contact at that time, the point counts as without contact.
   function avgPoints() {
     const rooms = S.hist.filter(h => h.points.some(p => p.ist != null))
     if (!rooms.length) return []
     // per point in time: last value of each room (at most 30 min old) – otherwise the average jumps
     // if rooms measure in different time buckets
     const HOLD = 1800, ts = [...new Set(rooms.flatMap(r => r.points.map(p => p.t)))].sort((a, b) => a - b)
-    const last = rooms.map(() => ({ i: 0, ist: null, istT: -Infinity, soll: null, sollT: -Infinity, valve: null, valveT: -Infinity }))
+    const last = rooms.map(() => ({ i: 0, ist: null, istT: -Infinity, soll: null, sollT: -Infinity, valve: null, valveT: -Infinity, offT: -Infinity }))
     return ts.map(t => {
-      let iS = 0, iN = 0, sS = 0, sN = 0, vS = 0, vN = 0
+      let iS = 0, iN = 0, sS = 0, sN = 0, vS = 0, vN = 0, off = false
       rooms.forEach((r, k) => {
         const c = last[k]
         while (c.i < r.points.length && r.points[c.i].t <= t) {
@@ -156,12 +157,14 @@
           if (p.ist != null) { c.ist = p.ist; c.istT = p.t }
           if (p.soll != null) { c.soll = p.soll; c.sollT = p.t }
           if (p.valve != null) { c.valve = p.valve; c.valveT = p.t }
+          if (p.off) c.offT = p.t
         }
         if (c.ist != null && t - c.istT <= HOLD) { iS += c.ist; iN++ }
         if (c.soll != null && t - c.sollT <= HOLD) { sS += c.soll; sN++ }
         if (c.valve != null && t - c.valveT <= HOLD) { vS += c.valve; vN++ }
+        if (c.offT === t) off = true
       })
-      return { t, ist: iN ? Math.round(iS / iN * 100) / 100 : null, soll: sN ? Math.round(sS / sN * 10) / 10 : null, valve: vN ? Math.round(vS / vN) : null }
+      return { t, ist: iN ? Math.round(iS / iN * 100) / 100 : null, soll: sN ? Math.round(sS / sN * 10) / 10 : null, valve: vN ? Math.round(vS / vN) : null, off: !iN && off }
     })
   }
 
@@ -178,6 +181,8 @@
       lg.hidden = !mode
       lg.innerHTML = mode === 'valve' ? '<i class="bg-valve"></i>Ventil offen (%)' : '<i class="hatch"></i>Heizbedarf (abgeleitet)'
     }
+    const lo = page.querySelector('#hzLegend .off')   // "Kein Kontakt" only if the chart shows such a time
+    if (lo) lo.hidden = !(S.chart && S.chart.offline)
   }
 
   /* ---------- Daten */

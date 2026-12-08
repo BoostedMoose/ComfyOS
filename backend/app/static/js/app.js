@@ -213,6 +213,7 @@
     await HO.refreshLicense()
     try { var cfg = await HO.api('settings'); if (cfg.accent_color) HO.applyAccent(cfg.accent_color) } catch (e) {}
     HO.memos.start()
+    HO.alerts.start()
     HO.go(location.hash.slice(1) || 'home', true)
     HO.refreshConn()
   }

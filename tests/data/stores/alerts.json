@@ -1,0 +1,252 @@
+{
+ "version": 1,
+ "rules": [
+  {
+   "id": "heat_low",
+   "type": "below_target",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 90,
+   "prop": null,
+   "delta": 2.0,
+   "kinds": [
+    "thermostat"
+   ],
+   "devices": [],
+   "exceptions": {
+    "dect:thermostat:bad": {
+     "delta": 3.0,
+     "hold": 240
+    },
+    "dect:thermostat:keller": {
+     "off": true
+    }
+   }
+  },
+  {
+   "id": "heat_high",
+   "type": "above_target",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 180,
+   "prop": null,
+   "delta": 2.0,
+   "kinds": [
+    "thermostat"
+   ],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "window_heat",
+   "type": "window_heating",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 20,
+   "prop": null,
+   "kinds": [
+    "contact"
+   ],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "frost",
+   "type": "range",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 30,
+   "prop": "temperature",
+   "below": 7.0,
+   "above": null,
+   "kinds": [
+    "thermostat"
+   ],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "humid_high",
+   "type": "range",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 120,
+   "prop": "humidity",
+   "below": null,
+   "above": 65.0,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "humid_low",
+   "type": "range",
+   "name": "",
+   "on": true,
+   "push": false,
+   "hold": 360,
+   "prop": "humidity",
+   "below": 30.0,
+   "above": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "smoke",
+   "type": "alarm",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 0,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "offline",
+   "type": "offline",
+   "name": "",
+   "on": true,
+   "push": false,
+   "hold": 60,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "battery",
+   "type": "battery",
+   "name": "",
+   "on": true,
+   "push": false,
+   "hold": 0,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "fault",
+   "type": "fault",
+   "name": "",
+   "on": true,
+   "push": false,
+   "hold": 10,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "away_open",
+   "type": "away_open",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 5,
+   "prop": null,
+   "kinds": [
+    "contact"
+   ],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "away_on",
+   "type": "away_on",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 30,
+   "prop": null,
+   "kinds": [
+    "light",
+    "switch"
+   ],
+   "devices": [],
+   "exceptions": {
+    "dect:plug:1": {
+     "off": true
+    }
+   }
+  },
+  {
+   "id": "plugin",
+   "type": "plugin",
+   "name": "",
+   "on": true,
+   "push": true,
+   "hold": 30,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
+   "id": "c0000000007",
+   "type": "range",
+   "name": "Gefrierschrank zu warm",
+   "on": true,
+   "push": true,
+   "hold": 20,
+   "prop": "temperature",
+   "below": null,
+   "above": -12.0,
+   "kinds": [],
+   "devices": [
+    "mqtt:gefrier-sensor"
+   ],
+   "exceptions": {}
+  },
+  {
+   "id": "c0000000008",
+   "type": "state",
+   "name": "Kühlschranktür offen",
+   "on": true,
+   "push": false,
+   "hold": 3,
+   "prop": "open",
+   "value": true,
+   "kinds": [
+    "contact"
+   ],
+   "devices": [
+    "mqtt:kuehlschrank-tuer"
+   ],
+   "exceptions": {}
+  }
+ ],
+ "mute": [
+  "abcdef123456"
+ ],
+ "active": {
+  "heat_low|dect:thermostat:wohnen": {
+   "rule": "heat_low",
+   "device": "dect:thermostat:wohnen",
+   "since": 1800000000.0,
+   "dismissed": false,
+   "title": "Raum wird nicht warm",
+   "place": "Wohnzimmer · Heizkörper",
+   "detail": "17,9 °C bei Soll 21,0 °C",
+   "level": "warn"
+  },
+  "plugin|plugin:mqtt": {
+   "rule": "plugin",
+   "device": "",
+   "since": 1800000060.0,
+   "dismissed": true,
+   "title": "Verbindung gestört",
+   "place": "MQTT",
+   "detail": "Verbindung gestört",
+   "level": "warn"
+  }
+ }
+}

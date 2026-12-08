@@ -17,7 +17,7 @@ import time
 
 from fastapi import HTTPException, Request, Response
 
-from . import (auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
+from . import (alerts, auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
                heating_scheduler, heating_sync, history, home_store, license, plugins, power_store, push, room_assign,
                routines_store, scenes_store, tasks)
 from .plugin_api import Plugin, PluginError
@@ -502,11 +502,13 @@ async def demo_live_loop():
     """Live comparison of the demo (demo.py): like live_loop, but for the pages in the demo and with the demo home –
     so its sample values (motion, temperatures) move. Started with the first page in the demo, ends by itself when
     none is open any more. It runs as a task of its own in the demo; the real home never sees it. It also runs the
-    heating schedule of the demo (heating_scheduler) – as long as a page of the demo is open."""
+    heating schedule (heating_scheduler) and the watchers (alerts, since 0.36) of the demo – as long as a page of the
+    demo is open."""
     demo.enter()
     prev: dict[str, dict] = {}
     idle = 0.0
     since_schedule = heating_scheduler.TICK
+    since_alerts = alerts.TICK
     while idle < DEMO_LIVE_IDLE:
         await asyncio.sleep(LIVE_TICK)
         if not any(getattr(q, "demo", False) for q in _listeners):
@@ -520,6 +522,13 @@ async def demo_live_loop():
                 await heating_scheduler.tick()
             except Exception as exc:
                 tasks.report("demo-heizplan", type(exc).__name__)
+        since_alerts += LIVE_TICK
+        if since_alerts >= alerts.TICK:
+            since_alerts = 0.0
+            try:
+                await alerts.tick()
+            except Exception as exc:
+                tasks.report("demo-wächter", type(exc).__name__)
         try:
             cur = {str(d["id"]): d for d in effective(await merged_devices(max_age=LIVE_TICK - 0.5)) if d.get("id")}
         except Exception as exc:
@@ -575,6 +584,7 @@ async def startup():
     tasks.spawn("live-abgleich", live_loop)
     tasks.spawn("dynamische-szenen", scene_loop)
     tasks.spawn(heating_scheduler.TASK, heating_scheduler.loop)
+    tasks.spawn(alerts.TASK, alerts.loop)
     flow_engine.engine.hooks.update(
         devices=flow_devices, publish=lambda m: publish(m),
         apply_device=lambda d, s: apply_device(d, s, "flow"), apply_lights=lambda on, r: apply_lights(on, r, "flow"),
@@ -667,7 +677,8 @@ def _observe(items: list[dict]) -> None:
         return
     # Recording must never make a query fail; it is reported anyway (at most now and then).
     try:
-        history.record(items)
+        merge = last_merge()
+        history.record(items, complete=bool(merge is None or merge.complete))   # missing devices = unreachable only then
         history.record_power(items)
         history.watch(items)
     except Exception as exc:

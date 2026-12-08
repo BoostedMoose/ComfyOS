@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import (core, device_store, effects_store, events, floorplan_store, flow_engine, heating_sync, home_store,
+from .. import (alerts_store, core, device_store, effects_store, events, floorplan_store, flow_engine, heating_sync, home_store,
                 routines_store, scenes_store, settings_store, weather)
 
 router = APIRouter()
@@ -162,7 +162,7 @@ async def overview():
             "routines": rs, "sync": heating_sync.public_status(), "integrations": core.integrations(), "room_pending": core.room_pending(devs),
             "scenes": scenes_store.public(), "room_order": floorplan_store.card_order(),
             "layout_home": (settings_store.load_settings().get("layout") or {}).get("home", {}),
-            "heat_range": list(hr) if hr else None, "geo": _geo(),
+            "heat_range": list(hr) if hr else None, "geo": _geo(), "alerts": alerts_store.active_view(),
             "power": {k: v for k, v in core.power_summary(devs).items() if k in ("since", "kwh_since_reset", "kwh_today")}}
 
 

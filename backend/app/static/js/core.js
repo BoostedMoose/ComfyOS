@@ -644,13 +644,14 @@ window.HO = window.HO || {};
     if (!m || m.type !== 'button' || !m.id) return
     HO.buttonSeen[m.id] = { button: String(m.button || ''), name: String(m.name || m.button || ''), press: String(m.press || ''), at: Date.now() }
   }
-  // Issues of a device: no contact, battery, fault, alarm
+  // Issues of a device: no contact, battery, fault, alarm – and since 0.36 the notices of the watchers (alerts.js)
   HO.devIssues = d => {
     const acked = HO.ackedErrors[d.id]
     return [
       !d.online ? { k: 'offline', t: 'Kein Kontakt' + (d.status_detail ? ' – ' + d.status_detail : '') } : null,
       d.alarm ? { k: 'alarm', t: 'Alarm!' } : null,
       ...(d.errors || []).filter(t => !acked || !acked.has(t)).map(t => ({ k: 'error', t })),
+      ...(HO.alerts ? HO.alerts.issues(d) : []),
       HO.lowBattery(d) ? { k: 'battery', t: 'Batterie schwach' + (d.battery != null ? ` (${d.battery} %)` : '') } : null
     ].filter(Boolean)
   }

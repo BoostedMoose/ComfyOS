@@ -350,6 +350,17 @@ def demo_weather() -> dict:
             "fx": fx(cur), "wind_report": wind_report(cur), "today": [], "updated": int(time.time())}
 
 
+def outdoor_temperature() -> float | None:
+    """Outdoor temperature of the last weather answer – never a query: the watchers (alerts.py) only read what the
+    weather fetched anyway, so they open no connection of their own. None without a recent answer; in the demo the
+    sample weather."""
+    data = demo_weather() if demo.active() else _mem["data"]
+    if not data or not data.get("available") or (not demo.active() and time.time() - _mem["at"] > 3 * TTL):
+        return None
+    t = data.get("temperature")
+    return float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+
+
 async def current(address: Any) -> dict:
     """Current weather for the address; never an exception - on problems available=False with the reason. In the
     demo the sample weather (no query)."""

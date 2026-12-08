@@ -20,6 +20,7 @@
 | Widget-Ansicht mit allen Widgets und Editor | 1 Seite | mehrere Seiten, Pro-Inhalte in Widgets |
 | Pinnwand mit allen Darstellungen, Ordnern und privaten Notizen | ✅ | ✅ |
 | Pinnwand: neue Einträge als Push-Nachricht | – | ✅ |
+| Wächter: eingebaute und eigene, je Gerät anpassbar, mit Push-Nachricht | ✅ | ✅ |
 | KI-Import für Heizpläne und Flows | Vorschau des Prompts | ✅ |
 | Eigene Akzentfarbe | – | ✅ |
 | Backup und Umzugspaket | ✅ | ✅ |

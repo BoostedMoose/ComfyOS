@@ -17,6 +17,7 @@ Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst – die lokale Smar
 | [Flow](07-flow.md) | Automationen bauen, testen und verstehen |
 | [Heizung und Energie](08-heizung-und-energie.md) | Heizplan, Zuhause/Abwesend, Verlauf, Stromverbrauch |
 | [Pinnwand](14-pinnwand.md) | Einkaufsliste, Nachrichten an alle, Kanban, private Notizen |
+| [Wächter](15-waechter.md) | Hinweise, wenn ein Raum nicht warm wird, die Luft zu feucht ist oder ein Gerät schweigt |
 | [Fernzugriff per VPN](09-fernzugriff-vpn.md) | ComfyOS sicher von unterwegs nutzen – mit und ohne FRITZ!Box |
 | [Sicherheit und Datenschutz](10-sicherheit-und-datenschutz.md) | Anmeldung, Sitzungen, externe Verbindungen |
 | [System und Wartung](11-system-und-wartung.md) | HTTPS, Benachrichtigungen, Backup, Umzug, Update, alte Geräte |
