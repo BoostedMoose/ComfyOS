@@ -483,6 +483,7 @@
     return `<details class="mgroup" data-g="${id}"${open ? ' open' : ''}><summary><span class="row g8"><span class="statusdot ${live ? 'ok' : ''}" role="img" aria-label="${state}" title="${state}"></span>${title}</span>
       <span class="badge">${list.length}</span></summary><div class="mlist"><div class="list egress-list">${list.map(egressRow).join('')}</div></div></details>`
   }
+  // Fills the card of outgoing connections with the two groups; on an error the card says it is not available.
   async function loadEgress(page) {
     const el = page.querySelector('#egressCard')
     if (!el) return
