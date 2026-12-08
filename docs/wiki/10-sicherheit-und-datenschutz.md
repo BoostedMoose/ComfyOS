@@ -24,7 +24,7 @@ ComfyOS hat **ein** Passwort, das du beim ersten Aufruf festlegst (siehe [Erste 
 
 ComfyOS sendet **keine** Telemetrie, keine Statistik und keine Absturzberichte. Der Browser lädt nichts von fremden Servern, keine Schriften, keine Skripte, keine Bilder.
 
-Eine frische Installation baut **keine einzige** Verbindung ins Internet auf. Nur diese Funktionen verlassen das Heimnetz, jeweils nur, wenn du sie nutzt. Die aktuelle Liste mit Zustand steht in ComfyOS unter *System → Externe Verbindungen*.
+Eine frische Installation baut **keine einzige** Verbindung ins Internet auf. Nur diese Funktionen verlassen das Heimnetz, jeweils nur, wenn du sie nutzt. Die aktuelle Liste mit Zustand steht in ComfyOS unter *System → Externe Verbindungen*: oben die gerade aktiven Verbindungen, darunter eingeklappt die ausgeschalteten und die, die nur auf Knopfdruck verbinden. Der Punkt am Kopf einer Gruppe ist grün, sobald eine ihrer Verbindungen aktiv ist.
 
 | Funktion | Ziel | Gesendet | Wann |
 |---|---|---|---|

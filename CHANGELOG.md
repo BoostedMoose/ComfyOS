@@ -2,6 +2,12 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.35.3 – 2026-12-08
+
+### Verbessert
+
+- **Externe Verbindungen übersichtlicher.** Unter *System → Datenschutz* stehen die Verbindungen ins Internet jetzt in zwei Gruppen: „Aktiv“ und „Aus oder bei Bedarf“. Jede Gruppe lässt sich einklappen; der Punkt an ihrem Kopf zeigt auf einen Blick, ob gerade eine ihrer Verbindungen aktiv ist (grün) oder keine (grau), daneben die Anzahl. Die ruhenden Verbindungen sind anfangs eingeklappt.
+
 ## 0.35.2 – 2026-12-08
 
 ### Behoben

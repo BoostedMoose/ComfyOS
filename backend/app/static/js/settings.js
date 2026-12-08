@@ -469,17 +469,28 @@
   // grey = off or only on demand – since 0.24 no yellow any more, nothing is wrong there; the word is in the tooltip
   // and for screen readers), a short title, the purpose in one line and a compact line with what is sent and when.
   // The hosts are in the tooltip of the entry.
+  // Since 0.35.3 the targets stand in two collapsible groups (details.mgroup): "Aktiv" (state on, open) and "Aus oder
+  // bei Bedarf" (off, on demand; closed – open only while nothing is active). The dot in the head of a group is its overall state: green as soon as one
+  // of its connections is active, grey otherwise; the count beside it says how many it holds.
+  const egressRow = c => `<div class="li egress"${c.hosts.length ? ` title="Ziel: ${HO.esc(c.hosts.join(', '))}"` : ''}>
+    <span class="statusdot ${EGRESS_DOT[c.state] || ''}" role="img" aria-label="${HO.esc(c.state_text)}" title="${HO.esc(c.state_text)}"></span>
+    <div class="grow"><b>${HO.esc(c.title)}</b><div class="small muted">${HO.esc(c.purpose)}</div>
+    <div class="tiny muted">Sendet ${HO.esc(c.data)} · ${HO.esc(c.trigger)}${c.last_used ? ' · zuletzt ' + HO.esc(fmtWhen(c.last_used)) : ''}</div></div></div>`
+  // One group of targets; empty it gives nothing.
+  function egressGroup(id, title, list, open) {
+    if (!list.length) return ''
+    const live = list.some(c => c.state === 'on'), state = live ? 'Mindestens eine Verbindung aktiv' : 'Keine Verbindung aktiv'
+    return `<details class="mgroup" data-g="${id}"${open ? ' open' : ''}><summary><span class="row g8"><span class="statusdot ${live ? 'ok' : ''}" role="img" aria-label="${state}" title="${state}"></span>${title}</span>
+      <span class="badge">${list.length}</span></summary><div class="mlist"><div class="list egress-list">${list.map(egressRow).join('')}</div></div></details>`
+  }
   async function loadEgress(page) {
     const el = page.querySelector('#egressCard')
     if (!el) return
     try {
-      const r = await HO.api('system/egress')
+      const r = await HO.api('system/egress'), on = r.connections.filter(c => c.state === 'on')
       el.innerHTML = el.querySelector('.card-head').outerHTML +
         `<p class="small muted">Keine Telemetrie. Nur diese Verbindungen verlassen dein Heimnetz:</p>
-        <div class="list egress-list">${r.connections.map(c => `<div class="li egress"${c.hosts.length ? ` title="Ziel: ${HO.esc(c.hosts.join(', '))}"` : ''}>
-          <span class="statusdot ${EGRESS_DOT[c.state] || ''}" role="img" aria-label="${HO.esc(c.state_text)}" title="${HO.esc(c.state_text)}"></span>
-          <div class="grow"><b>${HO.esc(c.title)}</b><div class="small muted">${HO.esc(c.purpose)}</div>
-          <div class="tiny muted">Sendet ${HO.esc(c.data)} · ${HO.esc(c.trigger)}${c.last_used ? ' · zuletzt ' + HO.esc(fmtWhen(c.last_used)) : ''}</div></div></div>`).join('')}</div>`
+        <div class="mgroups">${egressGroup('on', 'Aktiv', on, true)}${egressGroup('idle', 'Aus oder bei Bedarf', r.connections.filter(c => c.state !== 'on'), !on.length)}</div>`
     } catch (e) { el.querySelector('p').textContent = 'Nicht verfügbar.' }
   }
 

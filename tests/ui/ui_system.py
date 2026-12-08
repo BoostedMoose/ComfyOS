@@ -137,7 +137,18 @@ def run(p, engine, name, **ctx_args):
     # yellow; the word in its label), no
     # badge; title short, the text of an entry uses the whole width of the tile next to the dot (seen squeezed on the phone
     # with Matter up to 0.22.0)
-    page.wait_for_selector("#egressCard .li")
+    # since 0.35.3 in two collapsible groups ("Aktiv" open, "Aus oder bei Bedarf" closed unless nothing is active),
+    # each head with the dot of its overall state and the count
+    page.wait_for_selector("#egressCard .mgroup")
+    groups = page.evaluate("""() => [...document.querySelectorAll('#egressCard details.mgroup')].map(d => ({ g: d.dataset.g, open: d.open,
+        dot: !!d.querySelector('summary .statusdot[aria-label]'), green: !!d.querySelector('summary .statusdot.ok'),
+        count: +(d.querySelector('summary .badge') || {}).textContent, rows: d.querySelectorAll('.li').length,
+        live: d.querySelectorAll('.li .statusdot.ok').length }))""")
+    bad = [g for g in groups if not g["dot"] or g["count"] != g["rows"] or g["green"] != (g["live"] > 0)
+           or (g["g"] == "on") != (g["live"] == g["rows"])]
+    if not groups or bad or not any(g["open"] for g in groups):
+        problems.append(f"{name}: external connections: groups, their dot, count or open state wrong: {groups}")
+    page.evaluate("() => document.querySelectorAll('#egressCard details.mgroup').forEach(d => { d.open = true })")
     narrow = page.evaluate("""() => [...document.querySelectorAll('#egressCard .li')].filter(li => {
         const text = li.querySelector('.small'), dot = li.querySelector('.statusdot'), title = li.querySelector('b')
         return !dot || !dot.getAttribute('aria-label') || li.querySelector('.badge') || !title || title.textContent.length > 40

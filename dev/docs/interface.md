@@ -4,6 +4,14 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.35.3 – external connections in two groups
+
+- **Tile "Externe Verbindungen"** (`settings.js` `loadEgress`, `egressGroup`): the targets of `/api/system/egress`
+  stand in two collapsible groups of the existing component `details.mgroup` – "Aktiv" (`state === 'on'`, open) and
+  "Aus oder bei Bedarf" (`off`, `on_demand`; closed, open only while nothing is active, so the tile never looks
+  empty). The head of a group carries the dot of its overall state (green as soon as one connection is active, grey
+  otherwise, the word in `aria-label`) and the count. The rows are unchanged. Check: `ui_system` (groups, dot, count).
+
 ## Since 0.35.2 – weather in the view "Home" and in full screen
 
 - **One weather dialog everywhere:** the weather chip of the view "Home" and of the full screen (`pvWeatherHTML`,
