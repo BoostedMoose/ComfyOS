@@ -280,7 +280,7 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 .btn-icon:active, .chip:active, .seg button:active, .nav button:active, .bottomnav button:active, .menu-list button:active,
 .status-pill:active, .conn-pill:active, .cp-glyph:active, .power-bar:active, .sc-card:active, .wg-cat:active, .cp-fact:active,
 .wg-switch2 button:active, .wg-scene:active, .lc-power:active, .memo-tile:active, .memo-check:active, .memo-main:active,
-.memo-note:active, .sc-sw:active, .wg-memo:active { transform: scale(.98); }
+.memo-note:active, .sc-sw:active, .wg-memo:active, button.stat:not([disabled]):active { transform: scale(.98); }
 .pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active { transform: scale(.95); }
 /* a grouped area inside a card or sheet */
 .panel { padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
@@ -482,6 +482,10 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 .stat .stat-note .ic { flex: none; color: var(--accent-text); }
 .stat.warn .stat-note, .stat.warn .stat-note .ic { color: var(--warn); }
 .stat .stat-issues { display: block; margin-top: 2px; }
+/* Five key figures (the pinboard, since 0.37): the fifth spans the row below – five side by side only where there is room */
+.stats.n5 > :last-child { grid-column: 1 / -1; }
+@media (hover: hover) { button.stat:not([disabled]):hover { border-color: var(--line-2); } }
+@media (min-width: 1100px) { .stats.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } .stats.n5 > :last-child { grid-column: auto; } }
 
 /* Devices: room cards (head always equally high, background = scene image or current light) */
 /* Columns and arrangement (since 0.19.3) as on the System page: #devBox is an HO.tileGrid (.mz) */

@@ -59,7 +59,7 @@ def hooks():
     """Connect the engine with the replacement functions of this test."""
     eng.hooks.update(devices=devices, publish=lambda m: None, push=lambda *a: calls.append(a),
                      **{k: hook for k in ("apply_device", "apply_lights", "apply_home", "apply_routine", "apply_scene", "stop_scene",
-                                          "set_lock", "switch_locked")})
+                                          "set_lock", "switch_locked", "plugin_action")})
 
 
 def N(id_, type_, **config):
@@ -103,7 +103,7 @@ GOOD = {
     "set_device": {"target": ALL}, "set_scene": {"scene": "abend", "target": ALL}, "set_routine": {"routine": "nacht"},
     "playback": {"target": ALL, "do": "favorite", "favorite": "Radio"},
     "lock": {"target": ALL, "switch": "off"}, "set_var": {"name": "x", "op": "add", "window": 10},
-    "http": {"url": "https://example.com/x"}, "timer": {"wait": 5}, "rate": {"wait": 5}, "random": {"mode": "delay", "min": 1, "max": 2},
+    "http": {"url": "https://example.com/x"}, "plugin_action": {"action": "ki/ask", "var": "antwort"}, "timer": {"wait": 5}, "rate": {"wait": 5}, "random": {"mode": "delay", "min": 1, "max": 2},
 }
 JUNK = {"target": "kein objekt", "prop": 7, "value": "abc", "wait": "x", "name": None, "scene": 5, "days": "mo", "at": "25:99",
         "from": [], "to": {}, "every": -1, "n": "viele", "p": None, "gap": "?", "times": 10 ** 9, "below": [], "state": 3,

@@ -65,9 +65,18 @@ print(f"1 all external hosts in the code are registered ({len(egress.REGISTRY)} 
 seen: list[str] = []
 
 
+model_bodies: list[str] = []      # what the AI assistant sent to the model (section 3c)
+
+
 def handler(req: httpx.Request) -> httpx.Response:
     """Responses of all services ComfyOS may contact; records the target of every request."""
     seen.append(req.url.host)
+    if req.url.host == "api.anthropic.com":
+        model_bodies.append(req.content.decode("utf-8"))
+        if len(model_bodies) % 2:           # first round: the model wants the weather, second round: it answers
+            return httpx.Response(200, json={"stop_reason": "tool_use", "content": [
+                {"type": "tool_use", "id": "tu_1", "name": "get_weather", "input": {}}]})
+        return httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": "Es ist bewölkt."}]})
     if req.url.path == "/redirect":
         return httpx.Response(302, headers={"location": "https://evil.example.com/steal"})
     if req.url.host == "api.github.com":
@@ -143,6 +152,28 @@ with TestClient(main.app) as client:
     assert client.get("/api/plugins/matter/status").json()["runtime"]["installed"] is False
     print("3b with an address only Open-Meteo and DWD (warnings can be switched off); update search only GitHub; Node.js for Matter only at"
           "the push of a button and only with a matching checksum – each only on its trigger")
+
+    # 3c) AI assistant (0.37): nothing goes out before a key is entered; then only to the host of the chosen provider,
+    # and never the address, the place, exact coordinates, device ids or presence devices
+    seen.clear()
+    assert client.post("/api/plugins/assistant/ask", json={"text": "Wie ist das Wetter?"}).status_code == 400 and seen == [], seen
+    key = "sk-" + "prv" * 6
+    assert client.put("/api/plugins/assistant/settings", json={"values": {"anthropic_key": key}}).status_code == 200
+    egr = {c["id"]: c["state"] for c in client.get("/api/system/egress").json()["connections"]}
+    assert egr["plugin.assistant.anthropic"] == "on" and egr["plugin.assistant.openai"] == "off", egr
+    assert any(p["id"] == "assistant" for p in client.get("/api/status").json()["panels"]), "no button in the top bar"
+    answer = client.post("/api/plugins/assistant/ask", json={"text": "Wie ist das Wetter in der Musterstraße?"})
+    assert answer.status_code == 200 and answer.json()["answer"] == "Es ist bewölkt.", answer.text
+    assert set(seen) <= {"api.anthropic.com", "api.open-meteo.com", "geocoding-api.open-meteo.com"} and "api.anthropic.com" in seen, seen
+    sent = "".join(model_bodies)
+    device_ids = [d["id"] for d in client.get("/api/devices").json() if d.get("id")]
+    for private in ["10115", "Berlin", "52.52", "13.4", key] + device_ids:
+        assert private not in sent, f"{private} went to the model"
+    plain = sent.replace('\\"', '"')     # the tool result travels as a JSON string inside the request body
+    assert '"latitude": 53' in plain and '"sunrise"' in plain, ("approximate coordinates and sun times are allowed", plain[-600:])
+    assert key not in client.get("/api/plugins").text and key not in client.get("/api/events").text
+    seen.clear()
+    print("3c AI assistant: silent without a key, then only its provider; no address, place, exact coordinates or device ids")
 
     # 4) No secrets in logs, events and exports
     jwt = "eyJ" + "a" * 20 + ".eyJ" + "b" * 20 + "." + "c" * 20

@@ -92,8 +92,7 @@ def run(p, engine, name, **ctx_args):
     ctx.grant_permissions(["clipboard-read", "clipboard-write"]) if engine == "chromium" else None
     page = ctx.new_page()
     errs = []
-    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)    page.on("pageerror", lambda e: errs.append(str(e)))
     shot = lambda n, **kw: page.screenshot(path=str(SHOTS / f"{name}-{n}.png"), **kw)  # noqa: E731
 
     # ---------- System: Hue koppeln/importieren, Home-Base-Liste

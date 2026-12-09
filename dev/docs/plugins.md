@@ -4,6 +4,32 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.37 – plugin API revision 9 and the AI assistant
+
+- **Permission `weather`:** `context.weather()` returns a `WeatherView` put together by `core._plugin_weather`: current values,
+  the next hours, titles of warnings in force, today's sunrise/sunset (`flow_engine.sun_times`, from the geo cache or the
+  fallback place) and whether it is dark. Never the address or the place name; coordinates only in whole degrees
+  (`plugins.weather_view` rounds once more). Weather is only queried when it is on in the floor plan – the same query as the
+  home page, no new connection.
+- **Manifest `panel`** (`{"label", "icon"}`, needs `static`; icons from `plugins.PANEL_ICONS`): a button in the top bar for an
+  enabled, configured plugin (`plugins.panels()` → `/api/status` → `panels`, drawn by `HO.plugins.panelButtons`). Tapping opens an
+  `HO.sheet` and calls `panel(body, tools)` of the plugin's `settings.js` registration. The demo has none (`_registry`).
+- **Flow actions:** `Plugin.flow_actions()` → `FlowAction(id, label, hint)`, `Plugin.run_flow_action(id, text) -> str`. The core
+  checks ids and labels (`_flow_actions_of`), lists them in `public()` → `flow_actions`, runs them with `plugins.run_flow_action`
+  (90 s timeout, texts ≤ 2000 characters, foreign errors only by their kind) – the flow node "Plugin-Aktion" calls it through the
+  engine hook `plugin_action` (`dev/docs/flow.md`).
+- **AI assistant (`public/plugins/assistant/`, Basic, wish of the operator 09.12.2026):** Claude, ChatGPT, Mistral or a local
+  model (OpenAI-compatible endpoint in the home network). No devices; access `devices, rooms, scenes, home, weather`. One secret
+  per provider, each egress key only reaches its own host (`local` = `scope: "lan"`, plus `is_local_host` before the request).
+  `house.py` builds a snapshot per request: aliases `G1/R1/S1` instead of ids, stand-in names ("Lampe 3", "Raum 2") with
+  "Namen verschleiern" (default for cloud), translation both ways; presence devices, buttons, unknown devices and labelled
+  capabilities are left out. Write tools only exist when the settings allow them (mode `ask`/`direct`/`read`, kinds, scenes,
+  home; flows only with `allow_flows`); every call is checked again (`plan_action`: locked, `can_set`, ranges 5–30 °C) and runs
+  through `context.command` & co. Limits: 6 rounds, 10 changes, 30 requests in 10 min. Proposals of the mode `ask` live in
+  memory for 5 min (`/confirm`, `/discard`); nothing of a conversation is stored or logged. Status: `configured` = key (or
+  address + model), `connected` = last request worked; `egress` names the chosen provider "on". Tests:
+  `public/plugins/assistant/tests/test_assistant.py`, `plugins/test_plugins` 8e, `security/test_privacy` 3c, `core/test_demo` 4.
+
 ## Since 0.24
 
 - **Widgets find devices by capability:** the widget view of the home page (`dev/docs/interface.md`) knows no plugin. A widget

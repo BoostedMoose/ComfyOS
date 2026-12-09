@@ -11,7 +11,10 @@ text; a Kanban board shows its columns without the page growing sideways, withou
 cut off; in the floor plan a passive symbol stays passive and the fridge carrying the shopping list counts what is new
 and opens the list in the large dialog; in the editor boards on no Objekt wait under "Nicht verknüpft", one is dragged
 (desktop) or tapped and the Objekt tapped (phone) onto the washing machine – which is marked while dragging –,
-"Trennen" gives it back, and one put on empty space brings a new Objekt along (since 0.35.1). Screenshots in tests/shots/.
+"Trennen" gives it back, and one put on empty space brings a new Objekt along (since 0.35.1). Since 0.37: the tooltip
+of the fridge lists the open entries (desktop), the key figure "Pinnwand" of the home page opens the pinboard, the
+button of the top bar is pressed there and leads back, and a board is hung on an Objekt from its own dialog.
+Screenshots in tests/shots/.
 """
 import sys
 from pathlib import Path
@@ -244,6 +247,17 @@ def run(p, engine, name, **ctx_args):
         page.wait_for_selector(".sheet", state="detached")
     except Exception:
         problems.append(f"{name}: a tap on the fridge does not open its shopping list")
+    if name == "desktop":   # the tooltip is for the mouse: it lists what is still open on the board (since 0.37)
+        page.hover('#fpHost .fp-load[data-id="l1"]')
+        try:
+            page.wait_for_selector("#fpHost .fp-tip:not(.hidden)", timeout=4000)
+            tip = page.text_content("#fpHost .fp-tip") or ""
+            if "offen" not in tip or "Joghurt" not in tip or "weitere" not in tip:
+                problems.append(f"{name}: the tooltip of the fridge does not list the open entries ({tip!r})")
+            page.screenshot(path=str(SHOTS / f"memos-{name}-7b-tooltip.png"))
+        except Exception:
+            problems.append(f"{name}: no tooltip over the fridge")
+        page.mouse.move(2, 2)
 
     # editor: boards on no Objekt wait under "Nicht verknüpft"; one is dragged (mouse) or tapped and the Objekt tapped
     # (phone) onto the washing machine, "Trennen" gives it back, put on empty space it brings a new Objekt along
@@ -308,6 +322,44 @@ def run(p, engine, name, **ctx_args):
         problems.append(f"{name}: a board put on empty space brings no new Objekt along")
     page.click('[data-act="fpEdit"]')
     page.wait_for_selector(".fp-tray", state="hidden")
+
+    # since 0.37: the key figure "Pinnwand" on the home page opens the pinboard; the button of the top bar is pressed
+    # there and leads back to the page before; a board is hung on an Objekt from its own dialog
+    try:
+        page.wait_for_selector('#infoBox .stat-memo[data-act="memos"]', timeout=5000)
+        if "offen" not in (page.text_content("#infoBox .stat-memo") or ""):
+            problems.append(f"{name}: the key figure of the pinboard does not say what is open")
+        page.locator("#infoBox .hero-info").screenshot(path=str(SHOTS / f"memos-{name}-10-kennzahl.png"))
+        page.click("#infoBox .stat-memo")
+        page.wait_for_function("() => location.hash === '#memos'", timeout=5000)
+    except Exception:
+        problems.append(f"{name}: no key figure of the pinboard on the home page, or a tap does not open it")
+        page.evaluate("() => { location.hash = 'memos' }")
+    page.wait_for_selector('#memoBtn[aria-pressed="true"]')
+    page.evaluate("id => { location.hash = 'memos?board=' + id }", ids["Haushalt"])
+    page.wait_for_selector('[data-m="menu"]')
+    page.click('[data-m="menu"]')
+    page.click('.menu-list button:has-text("Bearbeiten")')
+    try:
+        page.wait_for_selector('.sheet #mbLoad option[value="load:l2"]', state="attached", timeout=6000)
+        page.select_option(".sheet #mbLoad", "load:l2")
+        page.locator(".sheet").screenshot(path=str(SHOTS / f"memos-{name}-11-im-grundriss.png"))
+        page.click(".sheet .sheet-foot .btn.primary")
+        page.wait_for_selector(".sheet", state="detached")
+        if not wait_store(page, lambda loads: loads.get("l2", {}).get("board") == ids["Haushalt"]):
+            problems.append(f"{name}: choosing the washing machine in the board dialog does not hang the board on it")
+    except Exception:
+        problems.append(f"{name}: the board dialog offers no Objekt of the floor plan")
+        if page.locator(".sheet").count():
+            page.locator(".sheet").screenshot(path=str(SHOTS / f"memos-{name}-11-fehler.png"))
+            page.click('.sheet .sheet-foot button:has-text("Abbrechen")')
+            page.wait_for_selector(".sheet", state="detached")
+    page.click("#memoBtn")
+    try:
+        page.wait_for_function("() => location.hash === '#home'", timeout=5000)
+        page.wait_for_selector('#memoBtn[aria-pressed="false"]')
+    except Exception:
+        problems.append(f"{name}: the button of the pinboard does not lead back to the page before")
 
     print(f"{name}: console errors: {len(errs)}")
     problems.extend(f"{name} Konsole: {e}" for e in errs)

@@ -109,6 +109,20 @@ sonos_manifest = plugins.read_manifest(PUBLIC / "plugins" / "sonos")
 assert sonos_manifest.api_revision == 8 and sonos_manifest.id_prefixes == ["sonosroom:"] and not sonos_manifest.secrets
 assert [(e["key"], e["scope"], e["udp"]) for e in sonos_manifest.egress] == [("speakers", "lan", True)]
 assert manifest_error({"egress": [{"key": "x", "desc": "d", "scope": "lan", "udp": True}]}) == ""
+# Revision 9: weather by permission, a button in the top bar ("panel" needs "static"), the AI assistant
+assert manifest_error({"access": ["weather"], "static": "static/", "panel": {"label": "Probe", "icon": "sparkle"}}) == ""
+for change, word in (({"panel": {"label": "P"}}, "static"), ({"static": "static/", "panel": "Probe"}, "panel"),
+                     ({"static": "static/", "panel": {"label": "", "icon": "note"}}, "panel.label"),
+                     ({"static": "static/", "panel": {"label": "P", "icon": "<svg>"}}, "icon")):
+    msg = manifest_error(change)
+    assert msg and word in msg, (change, msg)
+ai_manifest = plugins.read_manifest(PUBLIC / "plugins" / "assistant")
+assert ai_manifest.api_revision == 9 and ai_manifest.access == ["devices", "rooms", "scenes", "home", "weather"]
+assert ai_manifest.panel == {"label": "KI-Assistent", "icon": "sparkle"}
+assert ai_manifest.secrets == ["anthropic_key", "openai_key", "mistral_key", "local_key"]
+assert [(e["key"], e["scope"], e["hosts"]) for e in ai_manifest.egress] == [
+    ("anthropic", "internet", ["api.anthropic.com"]), ("openai", "internet", ["api.openai.com"]),
+    ("mistral", "internet", ["api.mistral.ai"]), ("local", "lan", [])], "each provider only at its own host, the local model only at home"
 print("1 manifest: required fields, id = folder, API version and revision, entry point, prefixes, egress, settings, secrets,"
       "helper program and access rights checked")
 
@@ -390,7 +404,7 @@ def setup(context):
 
     # "port closed" is an answer (the device is there), silence is not – the network plugin distinguishes by that
     assert client.portal.call(stream_error, "refused") == "ConnectionRefused" and client.portal.call(stream_error, "silent") == "DeviceUnreachable"
-    assert nctx.api_revision == plugin_api.API_REVISION == 8
+    assert nctx.api_revision == plugin_api.API_REVISION == 9
     enable("netz", False)
     assert {c["id"]: c for c in ok(client.get("/api/system/egress"))["connections"]}["plugin.netz.cloud"]["state"] == "off"
     print("8 egress: LAN target only into the home network, internet target only to declared hosts and in the register – for HTTP and"
@@ -528,6 +542,66 @@ def setup(context):
         enable(pid, False)
     print("8d access with permission: view of all devices without internals, switching through the core (lock, event log 'durch …'),"
           "room light, scenes, home state; without permission and disabled none of it")
+
+    # ------------------------------------------------------------------ 8e) Revision 9: weather, panel, flow actions
+    from app import floorplan_store, flow_engine, weather
+    ASKER = '''
+from plugin_api import FlowAction
+class P(Plugin):
+    def flow_actions(self):
+        return [FlowAction("echo", "Echo", "gibt den Text zurück"), FlowAction("Böse Id", "falsch"), "kein FlowAction"]
+    async def run_flow_action(self, action_id, text):
+        if text == "fehler":
+            raise ValueError("interne Adresse 10.0.0.1")
+        if text == "plugin":
+            raise PluginError("Das geht gerade nicht.")
+        return "Echo: " + text
+def setup(context):
+    return P(context)
+'''
+    folder = write_plugin("wetterfrosch", ASKER, {"api_revision": 9, "access": ["weather"], "static": "static/",
+                                                  "panel": {"label": "Frosch", "icon": "note"}})
+    (folder / "static").mkdir(exist_ok=True)
+    (folder / "static" / "settings.js").write_text("HO.plugins.register('wetterfrosch', { panel() {} })", encoding="utf-8")
+    write_plugin("ohnewetter", WATCHER, {"api_revision": 9})
+    ok(client.post("/api/plugins/rescan"))
+    assert "panels" in ok(client.get("/api/status")) and not any(p["id"] == "wetterfrosch" for p in ok(client.get("/api/status"))["panels"])
+    for pid in ("wetterfrosch", "ohnewetter"):
+        enable(pid, password=PW)
+    shown = listed()["wetterfrosch"]
+    assert shown["panel"] == {"label": "Frosch", "icon": "note"} and [a["key"] for a in shown["access"]] == ["weather"]
+    assert shown["flow_actions"] == [{"id": "echo", "label": "Echo", "hint": "gibt den Text zurück"}], "unchecked flow actions came through"
+    assert {"id": "wetterfrosch", "label": "Frosch", "icon": "note", "version": "1.0.0"} in ok(client.get("/api/status"))["panels"]
+    wctx, octx9 = plugins.active("wetterfrosch").context, plugins.active("ohnewetter").context
+    assert denied(octx9.weather) == "PluginError", "weather without permission"
+    plan_before = floorplan_store.get()
+    plan = dict(plan_before)
+    plan.update(address="Musterweg 1, 12345 Musterstadt", weather=False)
+    floorplan_store.save(plan)
+    weather._write_cache({"query": "12345|musterstadt", "lat": 52.52, "lon": 13.41, "place": "Musterstadt", "cc": "DE"})
+    view = client.portal.call(wctx.weather)
+    assert isinstance(view, plugin_api.WeatherView) and not view.available and "ausgeschaltet" in view.reason
+    assert (view.latitude, view.longitude) == (53, 13) and view.sunrise and view.sunset, view
+    assert "Musterstadt" not in repr(view) and "52.5" not in repr(view) and "13.41" not in repr(view), "place or exact coordinates in the view"
+    assert "api.open-meteo.com" not in outbound, "weather asked although switched off"
+    floorplan_store.save(plan_before)
+    # flow node "Plugin-Aktion": the hook of the engine runs the action; foreign errors only by their kind
+    run = flow_engine.engine.hooks.get("plugin_action") or plugins.run_flow_action
+    assert client.portal.call(run, "wetterfrosch/echo", "Hallo") == "Echo: Hallo"
+    for ref, text, word in (("wetterfrosch/echo", "fehler", "ValueError"), ("wetterfrosch/echo", "plugin", "geht gerade nicht"),
+                            ("wetterfrosch/gibtsnicht", "x", "nicht mehr"), ("ohnewetter/echo", "x", "nicht mehr"),
+                            ("gibtsnicht/echo", "x", "nicht eingeschaltet")):
+        try:
+            client.portal.call(run, ref, text)
+            raise AssertionError(f"not refused: {ref}")
+        except plugin_api.PluginError as exc:
+            assert word in str(exc) and "10.0.0.1" not in str(exc), (ref, str(exc))
+    assert plugins.flow_actions() == [{"id": "wetterfrosch/echo", "plugin": "Wetterfrosch", "label": "Echo", "hint": "gibt den Text zurück"}]
+    for pid in ("wetterfrosch", "ohnewetter"):
+        enable(pid, False)
+    assert plugins.flow_actions() == [] and not any(p["id"] == "wetterfrosch" for p in ok(client.get("/api/status"))["panels"])
+    print("8e revision 9: weather only with permission, without place and with whole-degree coordinates; panel button only for enabled"
+          "plugins; flow actions checked, their errors without foreign text")
 
     # ------------------------------------------------------------------ 8c) Heizroutinen abgleichen (context.heating)
     from app import routines_store
@@ -688,7 +762,10 @@ for must in ("public/plugins/hue/manifest.json", "public/plugins/hue/__init__.py
              "public/plugins/sonos/household.py", "public/plugins/sonos/routes.py", "public/plugins/sonos/static/settings.js",
              "public/plugins/fritzbox/manifest.json", "public/plugins/fritzbox/__init__.py", "public/plugins/fritzbox/aha.py",
              "public/plugins/fritzbox/tr064.py", "public/plugins/fritzbox/routes.py",
-             "public/plugins/fritzbox/static/settings.js", "backend/app/demo.py", "backend/app/demo_world.py"):
+             "public/plugins/fritzbox/static/settings.js", "backend/app/demo.py", "backend/app/demo_world.py",
+             "public/plugins/assistant/manifest.json", "public/plugins/assistant/__init__.py", "public/plugins/assistant/house.py",
+             "public/plugins/assistant/providers.py", "public/plugins/assistant/routes.py",
+             "public/plugins/assistant/static/settings.js"):
     assert must in files, f"missing in the release package: {must}"
 assert not [f for f in files if "node_modules" in f], "node_modules in the release package"
 bundle = (PUBLIC / "plugins" / "matter" / "bridge" / "dist" / "bridge.mjs").read_text(encoding="utf-8")

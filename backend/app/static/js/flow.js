@@ -7,7 +7,7 @@
   const FS = HO.flowSpec
   const CATS = ['source', 'logic', 'action']
   let SPECS = null, byType = {}
-  let D = { devices: [], rooms: [], routines: [], flows: [], vars: {}, scenes: [], groups: [] }   // choice lists for the fields
+  let D = { devices: [], rooms: [], routines: [], flows: [], vars: {}, scenes: [], groups: [], actions: [] }   // choice lists for the fields
   const ss = { get: k => { try { return sessionStorage.getItem(k) } catch (e) { return null } },
     set: (k, v) => { try { sessionStorage.setItem(k, v) } catch (e) { } } }
   const clone = o => JSON.parse(JSON.stringify(o))
@@ -24,14 +24,18 @@
     }
     return SPECS
   }
-  // Load everything nodes choose from: devices, rooms, heating routines, flows, scenes and groups of the floor plan.
+  // Load everything nodes choose from: devices, rooms, heating routines, flows, scenes, groups of the floor plan and the
+  // actions plugins offer to flows (since 0.37, node "Plugin-Aktion").
   async function loadLists() {
-    const [devices, rooms, routines, list, scenes, plan] = await Promise.all([HO.api('devices').catch(() => []), HO.api('rooms').catch(() => []),
+    const [devices, rooms, routines, list, scenes, plan, plugins] = await Promise.all([HO.api('devices').catch(() => []), HO.api('rooms').catch(() => []),
       HO.api('routines').catch(() => ({ routines: [] })), HO.api('flows').catch(() => ({ flows: [], vars: {} })),
-      HO.api('scenes').catch(() => ({ scenes: [] })), HO.api('floorplan').catch(() => ({}))])
+      HO.api('scenes').catch(() => ({ scenes: [] })), HO.api('floorplan').catch(() => ({})), HO.api('plugins').catch(() => ({ plugins: [] }))])
+    const actions = []
+    ;(plugins.plugins || []).forEach(p => (p.flow_actions || []).forEach(a =>
+      actions.push({ id: p.id + '/' + a.id, label: a.label, hint: a.hint, plugin: p.name })))
     D = { devices: devices.slice().sort((a, b) => HO.byName(a.name, b.name)), rooms: rooms.filter(r => r.room_id),
       routines: routines.routines || [], flows: list.flows || [], vars: list.vars || {}, scenes: scenes.scenes || [],
-      groups: HO.floorplan.groupsOf(plan).filter(g => g.id) }
+      groups: HO.floorplan.groupsOf(plan).filter(g => g.id), actions }
     return list
   }
 
@@ -140,6 +144,7 @@
       case 'routine': return v ? ((D.routines.find(r => r.key === v) || {}).name || 'Routine fehlt') : '…'
       case 'flow': return v ? ((D.flows.find(r => r.id === v) || {}).name || 'Flow fehlt') : (f.optional ? 'jeder Flow' : '…')
       case 'scene': return v ? ((D.scenes.find(x => x.id === v) || {}).name || 'Szene fehlt') : (f.optional ? 'jede Szene' : '…')
+      case 'plugin_action': { const a = D.actions.find(x => x.id === v); return a ? a.plugin + ': ' + a.label : v ? 'Aktion fehlt' : '…' }
       case 'button': return v ? ((buttonsOf(n).find(b => b.id === v) || {}).name || 'Taste ' + v) : 'jede Taste'
       case 'color': return v || ''
       case 'toggle': return v ? 'ja' : 'nein'
@@ -172,7 +177,9 @@
       if (f.widget === 'flow' && !f.optional && !v) return 'Flow wählen'
       if (f.widget === 'scene' && !f.optional && !v) return 'Szene wählen'
       if (f.widget === 'scene' && v && D.scenes.length && !D.scenes.some(x => x.id === v)) return 'Szene fehlt'
-      if (f.widget === 'var' && !String(v || '').trim()) return 'Namen eingeben'
+      if (f.widget === 'plugin_action' && !v) return 'Aktion wählen'
+      if (f.widget === 'plugin_action' && !D.actions.some(x => x.id === v)) return 'Plugin aus'
+      if (f.widget === 'var' && !f.optional && !String(v || '').trim()) return 'Namen eingeben'
       if (f.required && !String(v || '').trim()) return 'Adresse eingeben'
     }
     const needsCond = n.type === 'hold' || n.type === 'not' || (n.type === 'loop' && FS.value(n, 'mode') === 'while')
@@ -312,6 +319,13 @@
       return `<select>${opt('', f.optional ? 'Jede Szene' : '— Szene wählen —', !v)}${missing}${D.scenes.map(x => opt(x.id, x.name, x.id === v)).join('')}</select>
         ${!D.scenes.length ? '<span class="hint">Noch keine Szenen – unter „Szenen“ anlegen.</span>' : ''}`
     },
+    // Field "Aktion" of the node "Plugin-Aktion": what the enabled plugins offer; a choice that is gone stays visible.
+    plugin_action(f, v) {
+      const missing = v && !D.actions.some(a => a.id === v) ? opt(v, 'Aktion fehlt (Plugin aus?)', true) : ''
+      const cur = D.actions.find(a => a.id === v)
+      return `<select>${opt('', '— Aktion wählen —', !v)}${missing}${D.actions.map(a => opt(a.id, a.plugin + ': ' + a.label, a.id === v)).join('')}</select>
+        <span class="hint">${!D.actions.length ? 'Kein eingeschaltetes Plugin bietet Flow-Aktionen an.' : cur && cur.hint ? HO.esc(cur.hint) : 'Angeboten wird, was eingeschaltete Plugins Flows erlauben.'}</span>`
+    },
     // Field "Taste" of the trigger "Taster": the buttons of the chosen devices; a choice that no longer exists stays visible.
     button(f, v, n) {
       const list = buttonsOf(n)
@@ -358,7 +372,7 @@
   function readField(box, f, n) {
     const q = s => box.querySelector(s)
     switch (f.widget) {
-      case 'property': case 'routine': case 'flow': case 'scene': case 'button': return q('select').value || null
+      case 'property': case 'routine': case 'flow': case 'scene': case 'button': case 'plugin_action': return q('select').value || null
       case 'color': return q('input').value
       case 'target': {
         const t = {}, pick = (sel, key) => [...box.querySelectorAll(sel)].map(c => c.dataset[key])

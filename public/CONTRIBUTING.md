@@ -236,6 +236,16 @@ Two roles are meant for installations that are more than a device source (exampl
 A plugin with targets on the internet says in `status()["egress"]` whether it currently uses them
 (`{"<key>": ["on" | "off" | "on_demand", "Text"]}`) – that way the true state is shown under *System → Externe Verbindungen*.
 
+## Weather, panels and flow actions (revision 9)
+
+- `"access": ["weather"]` → `context.weather()`: weather and today's sun times, never the address; coordinates in whole degrees.
+- `"panel": {"label": "…", "icon": "sparkle"}` (needs `"static"`) → a button in the top bar; register `panel(body, tools)` next to
+  `render` in `static/settings.js`. Keep a panel small: it opens in a sheet.
+- `flow_actions()` / `run_flow_action(action_id, text)` → the flow node "Plugin-Aktion". Return a short text; raise `PluginError`
+  with a message for the user. Example: `plugins/assistant`.
+- A plugin that talks to a language model never hands it ids, addresses or anything the user did not choose to share – see
+  `plugins/assistant/house.py`.
+
 ## Versions
 
 - `version` in the manifest is the version of the plugin (semver).

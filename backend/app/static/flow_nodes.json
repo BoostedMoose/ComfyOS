@@ -1,7 +1,7 @@
 {
   "version": 3,
   "kinds": ["signal", "bool"],
-  "widgets": ["target", "property", "propbool", "propnum", "select", "number", "duration", "time", "moment", "weekday", "toggle", "text", "textarea", "routine", "flow", "var", "token", "scene", "color", "rooms", "button"],
+  "widgets": ["target", "property", "propbool", "propnum", "select", "number", "duration", "time", "moment", "weekday", "toggle", "text", "textarea", "routine", "flow", "var", "token", "scene", "color", "rooms", "button", "plugin_action"],
   "categories": {
     "source": { "label": "Auslöser & Bedingungen", "icon": "bolt" },
     "logic": { "label": "Logik", "icon": "split" },
@@ -326,6 +326,14 @@
                  { "key": "toast", "widget": "toggle", "label": "Als Hinweis in der geöffneten App", "default": true },
                  { "key": "push", "widget": "toggle", "label": "Als Push-Nachricht aufs Gerät", "default": false }],
       "summary": "{text}",
-      "help": "Schreibt ins Ereignisprotokoll, zeigt auf Wunsch einen Hinweis in der App und schickt eine Push-Nachricht an alle Geräte, auf denen Benachrichtigungen eingeschaltet sind (System → Benachrichtigungen). Platzhalter: {trigger}, {device}, {value}, {flow}; in einer Schleife auch {index} und {count}." }
+      "help": "Schreibt ins Ereignisprotokoll, zeigt auf Wunsch einen Hinweis in der App und schickt eine Push-Nachricht an alle Geräte, auf denen Benachrichtigungen eingeschaltet sind (System → Benachrichtigungen). Platzhalter: {trigger}, {device}, {value}, {flow}; in einer Schleife auch {index} und {count}." },
+
+    { "type": "plugin_action", "category": "action", "label": "Plugin-Aktion", "icon": "sparkle",
+      "inputs": [{ "id": "in", "kind": "signal" }], "outputs": [{ "id": "out", "kind": "signal", "label": "danach" }],
+      "fields": [{ "key": "action", "widget": "plugin_action", "label": "Aktion" },
+                 { "key": "text", "widget": "textarea", "label": "Text an das Plugin", "default": "{trigger}", "max": 2000 },
+                 { "key": "var", "widget": "var", "label": "Antwort in Variable (leer = verwerfen)", "default": "", "optional": true, "advanced": true }],
+      "summary": "{action}",
+      "help": "Bittet ein Plugin um etwas, das es Flows anbietet – z. B. den KI-Assistenten um eine Antwort oder eine Schaltung nach deinen Worten. Die Antwort kann in eine Text-Variable. Platzhalter: {trigger}, {device}, {value}, {flow}." }
   ]
 }

@@ -27,6 +27,7 @@ from typing import Any, Callable
 import httpx
 
 from . import device_store, egress, events, flow_catalog, flow_engine as fe, flows_store, home_store, scenes_store
+from .plugin_api import PluginError
 from .flow_engine import (
     ALL_DAYS, cfg, Ctx, days, dur_text, FlowError, fnum, HANDLERS, hm, LOOP_MAX_TIMES, LOOP_MIN_GAP, LOOP_WATCHDOG,
     moment, moment_text, node, parse_ts, show, SWITCH_KINDS, target_empty, truthy, _err_text, _ev, _target)
@@ -879,4 +880,31 @@ async def _http(ctx, n, port):
     if r.status_code >= 400:
         raise FlowError(f"HTTP-Aufruf: Antwort {r.status_code}")
     ctx.log(f"{method} {urllib.parse.urlsplit(url).hostname} → {r.status_code}")
+    return ["out"]
+
+
+@node("plugin_action", "signal")
+async def _plugin_action(ctx, n, port):
+    """Node "Plugin-Aktion" (since 0.37): hands a text (placeholders filled in) to an action a plugin offers to flows
+    (`Plugin.flow_actions`, e.g. the AI assistant) and keeps the answer in a text variable if one is named. The plugin's
+    own error text ends the run; foreign errors only by their kind (`plugins.run_flow_action`)."""
+    ref = str(cfg(n, "action", "") or "")
+    if not ref:
+        raise FlowError("Plugin-Aktion: keine Aktion gewählt")
+    run = ctx.hooks.get("plugin_action")
+    if run is None:
+        raise FlowError("ComfyOS ist noch nicht bereit.")
+    try:
+        answer = await run(ref, ctx.fmt(cfg(n, "text", ""))[:2000])
+    except PluginError as exc:
+        raise FlowError(f"Plugin-Aktion: {str(exc)[:300]}")
+    name = " ".join(str(cfg(n, "var", "") or "").split())[:40]
+    if name:
+        eng = ctx.eng
+        if name not in eng.vars and len(eng.vars) >= flows_store.MAX_VARS:
+            raise FlowError("Plugin-Aktion: zu viele Variablen")
+        eng.set_var(name, str(answer)[:flows_store.MAX_TEXT])
+        ctx.vars_changed = True
+    shown = " ".join(str(answer).split())
+    ctx.log(f"Plugin-Aktion: „{shown[:120]}{'…' if len(shown) > 120 else ''}“" if shown else "Plugin-Aktion ausgeführt")
     return ["out"]

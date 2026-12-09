@@ -13,6 +13,8 @@
            (the room named like the suggestion is preselected).
            reload() only redraws the content of this tile, reloadAll() fetches the state of all plugins anew (after pairing/unpairing).
            api() calls the plugin's own routes under /api/plugins/<id>/…; ui are the list building blocks of the System page.
+   A plugin with "panel" in its manifest (since 0.37, API revision 9) gets a button in the top bar; tapping it opens a
+   sheet and calls panel(body, tools) of the same registration (tools as above, without the tile's lists).
    A plugin too outputs foreign text only through HO.esc. */
 (function (HO) {
   'use strict'
@@ -194,7 +196,36 @@
     } catch (err) { HO.toast(err.message, 'bad', 5000) }
   }
 
+  let panelKey = ''
+  // Buttons of the top bar for plugins with a panel (data: status → panels). Drawn only when the list changes.
+  function panelButtons(panels) {
+    const box = document.getElementById('pluginPanels'), key = JSON.stringify(panels || [])
+    if (!box || key === panelKey) return
+    panelKey = key
+    box.hidden = !panels.length
+    box.innerHTML = panels.map(p => `<button type="button" class="btn-icon round" data-plugin-panel="${HO.esc(p.id)}"
+      aria-label="${HO.esc(p.label)}" title="${HO.esc(p.label)}">${HO.icon(p.icon)}</button>`).join('')
+    box.querySelectorAll('[data-plugin-panel]').forEach(b => b.addEventListener('click', () => {
+      const meta = panels.find(p => p.id === b.dataset.pluginPanel)
+      if (meta) openPanel(meta)
+    }))
+  }
+  // Open the panel of a plugin in a sheet; an error in it stays in the sheet.
+  async function openPanel(meta) {
+    const s = HO.sheet({ title: meta.label, body: '<div data-plugin-panel-body><p class="small muted">Lädt …</p></div>' })
+    const body = s.el.querySelector('[data-plugin-panel-body]')
+    await loadScript({ id: meta.id, version: meta.version, script: true })
+    const tile = tiles[meta.id]
+    if (!tile || !tile.panel) { body.innerHTML = '<p class="small muted">Dieses Plugin bringt keine Ansicht mit.</p>'; return }
+    const base = 'plugins/' + encodeURIComponent(meta.id) + '/'
+    const tools = { plugin: meta, api: (path, opts) => HO.api(base + path, opts), close: () => s.close(), ui: HO.plugins.ui }
+    try { await tile.panel(body, tools) } catch (e) {
+      body.innerHTML = `<p class="small muted">${HO.esc(e.message || 'Die Ansicht konnte nicht gezeichnet werden.')}</p>`
+    }
+  }
+
   HO.plugins = {
+    panelButtons, openPanel,
     ui: { actionButtons, sourceActions },       // list building blocks of the System page (settings.js registers the others)
     register(id, tile) { tiles[id] = tile },
     /* Actions the plugin of a device offers for this device (loads its interface when needed) */

@@ -79,16 +79,16 @@
         <button class="btn" data-lights="0">${HO.icon('power', 'sm')} Alle Lichter aus</button></div></section>`
   }
   // Key figures of the home: devices online (with action needed), average temperature, open windows, weak
-  // batteries.
+  // batteries – and since 0.37 the pinboard (what is open, what is new; tapping opens it).
   function statsHTML(ov) {
-    const d = ov.devices, iss = issuesOf(ov)
+    const d = ov.devices, iss = issuesOf(ov), memo = memoStatHTML()
     const online = d.filter(x => x.online).length
     const open = d.filter(x => x.kind === 'contact' && x.open && x.online).length
     const low = d.filter(HO.lowBattery).length
     const temps = (ov.rooms || []).map(r => r.temperature).filter(v => v != null)
     const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null
     return `<section class="card hero-info">
-      <div class="stats">
+      <div class="stats${memo ? ' n5' : ''}">
         <button type="button" class="stat stat-status ${iss.length ? 'warn' : ''}" data-act="issues" ${iss.length ? 'title="Geräte mit Problemen anzeigen"' : 'disabled'}>
           <span>Geräte online</span><b>${online}/${d.length}</b>
           <span class="stat-note">${HO.icon(iss.length ? 'warn' : 'check', 'sm')}${iss.length ? 'Handlungsbedarf' : 'Alles OK'}</span>
@@ -96,7 +96,19 @@
         <div class="stat"><span>Ø Raumtemperatur</span><b>${HO.temp(avg)}</b></div>
         <div class="stat ${open ? 'warn' : ''}"><span>Fenster offen</span><b>${open}</b></div>
         <div class="stat ${low ? 'warn' : ''}"><span>Batterie schwach</span><b>${low}</b></div>
+        ${memo}
       </div></section>`
+  }
+  // Key figure "Pinnwand" (since 0.37): entries still open on all boards, below it what is new – a tap opens the
+  // pinboard. Nothing until the pinboard is read (memos.js); the home page draws anew when it changes (HO.memos.onChange
+  // next to schedulePartial).
+  function memoStatHTML() {
+    const M = HO.memos
+    if (!M || !M.data) return ''
+    const open = M.openTotal(), news = M.total(), none = !M.boards().length
+    return `<button type="button" class="stat stat-memo" data-act="memos" title="Pinnwand öffnen">
+      <span>Pinnwand</span><b>${none ? '–' : open + ' offen'}</b>
+      <span class="stat-note">${HO.icon('note', 'sm')}${none ? 'Noch keine Boards' : news ? news + ' neu' : 'Nichts Neues'}</span></button>`
   }
 
   /* House scene: one scene for all rooms it is assigned to (each room with its variant).
@@ -903,6 +915,8 @@
     rafPending = true
     requestAnimationFrame(() => { rafPending = false; partial() })
   }
+  // the pinboard changed – its key figure follows (since 0.37); partial() draws nothing while the home page is not shown
+  if (HO.memos) HO.memos.onChange(schedulePartial)
   /* A control in a dialog is being dragged (colour wheel, brightness – since 0.30.3): the floor plan follows in every
      frame, its light is what one looks at; the blocks of the page lie dimmed below the dialog and follow at most every
      DRAG_BLOCKS ms. Rewriting them per pointer move made the browser layer and paint the whole page each time – the
@@ -1641,6 +1655,13 @@
     }
     const speakers = HO.caps.devices(d, 'playing'), playing = speakers.filter(HO.playingNow)
     if (speakers.length) out.push({ id: 'media', icon: 'media', value: String(playing.length), unit: 'von ' + speakers.length, label: 'Wiedergabe', tone: playing.length ? 'lit' : '', level: playing.length / speakers.length, bar: playing.length > 0, title: 'Lautsprecher anzeigen' })
+    // the pinboard (since 0.37): entries still open; in the capsule only while something is new
+    const M = HO.memos
+    if (M && M.data && M.boards().length) {
+      const open = M.openTotal(), news = M.total(), all = M.boards().reduce((n, b) => n + b.cards.length, 0)
+      out.push({ id: 'memos', icon: 'note', value: String(open), unit: news ? news + ' neu' : 'offen', label: 'Pinnwand', tone: news ? 'lit' : '',
+        level: all ? open / all : 0, bar: news > 0, title: 'Pinnwand öffnen' })
+    }
     const bad = d.filter(x => HO.devIssues(x).length), online = d.filter(x => x.online).length
     out.push({ id: 'issues', icon: bad.length ? 'warn' : 'check', value: bad.length ? String(bad.length) : 'OK', unit: online + '/' + d.length + ' online',
       label: bad.length ? 'Probleme' : 'Geräte', tone: bad.length ? 'warn' : 'lit', level: d.length ? online / d.length : 0, bar: bad.length > 0, title: bad.length ? 'Geräte mit Problemen anzeigen' : 'Alle Geräte arbeiten' })
@@ -1803,6 +1824,7 @@
   // A key figure was tapped: open its list – the devices behind the number, with their controls.
   function factSheet(id) {
     const named = (a, b) => HO.byName(a.name, b.name)
+    if (id === 'memos') { location.hash = 'memos'; return }   // the pinboard is a page of its own
     if (id === 'power') return powerSheet()
     if (id === 'scenes') return houseSheet()
     if (id === 'climate') return climateSheet()
@@ -1977,6 +1999,7 @@
           location.hash = 'plan'
           return
         }
+        if (t.dataset.act === 'memos') { location.hash = 'memos'; return }
         if (t.dataset.act === 'issues') {
           filter = 'issues'; render(page)
           const box = page.querySelector('#devBox'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' })

@@ -69,7 +69,7 @@ ComfyOS merkt, wenn etwas zu lange nicht passt: ein Raum wird nicht warm, obwohl
 
 ComfyOS lässt sich als App zum Home-Bildschirm hinzufügen. Es läuft auch auf älteren iPads ab iPadOS 13 und passt die Darstellung an, wenn ein Gerät nicht mitkommt. Von unterwegs erreichst du es über ein VPN ins Heimnetz, nie über eine offene Portfreigabe.
 
-Außerdem dabei: Gerätesperre, Stromverbrauch je Gerät, Temperatur- und Heizverlauf, amtliche Wetterwarnungen des DWD mit Hinweis auf offene Fenster, Push-Benachrichtigungen, Backup und Umzugspaket, Updates per Klick und eine **Demo-Wohnung** zum Ausprobieren, ganz ohne eigene Geräte.
+Außerdem dabei: ein optionaler KI-Assistent, Gerätesperre, Stromverbrauch je Gerät, Temperatur- und Heizverlauf, amtliche Wetterwarnungen des DWD mit Hinweis auf offene Fenster, Push-Benachrichtigungen, Backup und Umzugspaket, Updates per Klick und eine **Demo-Wohnung** zum Ausprobieren, ganz ohne eigene Geräte.
 
 <br clear="right">
 
@@ -84,6 +84,7 @@ Außerdem dabei: Gerätesperre, Stromverbrauch je Gerät, Temperatur- und Heizve
 | **Matter** | Deine Geräte in Alexa, Apple Home und Google Home, umgekehrt Matter-Geräte in ComfyOS | lokal, ohne Skill und Konto |
 | **Sonos** | Wiedergabe, Lautstärke, Favoriten, Gruppen, Ton des PCs auf dem Lautsprecher | lokal, ohne Sonos-Konto |
 | **Netzwerk** | Anwesenheit: „Handy im WLAN“ | Erreichbarkeit im Heimnetz |
+| **KI-Assistent** | Fragen ans Zuhause und Schalten per Text, auch in Flows: Claude, ChatGPT, Mistral oder ein lokales Modell | Anbieter deiner Wahl, ohne Adresse und Standort; lokal ganz im Heimnetz |
 
 Eigene Plugins sind ein Ordner mit einem Manifest und etwas Python. Wie das geht, steht im [Wiki](docs/wiki/21-plugins-entwickeln.md).
 

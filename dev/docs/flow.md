@@ -4,6 +4,14 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.37
+
+- **Node "Plugin-Aktion" (`plugin_action`, Basic):** fields action (widget `plugin_action`: the `flow_actions` of the enabled
+  plugins from `GET /api/plugins`, value `"<plugin>/<action>"`; a missing one stays visible as "Aktion fehlt"), text (textarea with
+  placeholders) and an optional variable for the answer (advanced). `flow_nodes._plugin_action` calls the engine hook
+  `plugin_action` (`plugins.run_flow_action`, set in `core.startup`); a `PluginError` ends the run with its text. The catalogue
+  thus has 34 nodes (16 Basic, 18 Pro); format 3 unchanged. First user: the AI assistant ("KI fragen", `dev/docs/plugins.md`).
+
 ## Since 0.23
 
 - **Node "Taster" (`button`, Basic):** trigger with the fields device (target with `"buttons": true` – only devices that carry

@@ -10,6 +10,7 @@
     ['settings', 'System', 'settings']
   ]
   let current = null, shown = false, version = ''
+  let memoReturn = ''   // the page (with its parameters) shown before the pinboard – where its button leads back to
 
   // Draw the frame of the app: sidebar, header with connection pill, content area and the tabs on the phone.
   function shell() {
@@ -25,6 +26,7 @@
         <header class="topbar">
           <div class="row grow"><a class="brand-sm" href="#home" data-home-link title="Zur Startseite" aria-label="Zur Startseite">${HO.logo()}</a><h1 id="pageTitle" class="m0"></h1></div>
           <div class="row"><button type="button" class="conn-pill" id="connPill" aria-label="Verbindungen – zu den Plugins"><b>…</b></button>
+            <span class="row" id="pluginPanels" hidden></span>
             <button type="button" class="btn-icon round memo-btn" id="memoBtn" aria-label="Pinnwand" title="Pinnwand">${HO.icon('note')}<span class="memo-count" hidden></span></button>
             <button class="btn-icon round" data-act="refresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button></div>
         </header>
@@ -39,10 +41,10 @@
       location.hash = b.dataset.tab
     }))
     root.querySelector('[data-act=refresh]').addEventListener('click', redrawPage)
-    // the pinboard (since 0.35) lives behind a button of the top bar – the navigation keeps its six destinations
+    // the pinboard (since 0.35) lives behind a button of the top bar – the navigation keeps its six destinations; while
+    // it is shown, the same button leads back to the page before it (since 0.37, wish of the operator)
     root.querySelector('#memoBtn').addEventListener('click', () => {
-      if (current === 'memos' && !HO.hashParams) HO.toTop()
-      else location.hash = 'memos'
+      location.hash = current === 'memos' ? (memoReturn || 'home') : 'memos'
     })
     // logo: to the home page (on the home page to the top)
     root.querySelectorAll('[data-home-link]').forEach(a => a.addEventListener('click', e => {
@@ -137,6 +139,8 @@
     document.body.setAttribute('data-conn', bad ? 'bad' : connecting ? 'wait' : st.configured ? 'ok' : 'none')
     el.title = (items.length ? items.map(i => `${i.name}: ${CONN_TEXT[i.state] || i.state}`).join(' · ') : (st.message || '')) + ' – zu den Plugins'
     el.innerHTML = `<span class="statusdot ${bad ? 'bad' : connecting ? 'spin' : st.configured ? 'ok' : ''}"></span><b>${!st.configured ? 'Nichts verbunden' : bad ? 'Fehler' : connecting ? 'Verbindet' : 'Online'}</b>`
+    // buttons of plugins with a panel of their own (manifest "panel", since 0.37 – e.g. the AI assistant)
+    if (st.panels && HO.plugins) HO.plugins.panelButtons(st.panels)
     clearTimeout(connTimer)
     if (items.some(i => i.state === 'connecting')) connTimer = setTimeout(() => { if (shown && !document.hidden) HO.refreshConn() }, 4000)
   }
@@ -158,6 +162,7 @@
       else { location.hash = tab + (params ? '?' + params : ''); return }   // hashchange calls go() again → the back button works (parameters stay, e.g. settings?tab=plugins)
     }
     const changed = params !== (HO.hashParams || '')
+    if (tab === 'memos' && current && current !== 'memos') memoReturn = current + (HO.hashParams ? '?' + HO.hashParams : '')
     HO.hashParams = params
     if (tab === current && !force && !changed) return
     const prev = current && HO.pages[current]

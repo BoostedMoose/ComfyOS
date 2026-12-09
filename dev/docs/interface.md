@@ -4,6 +4,15 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.37 – plugin panels and the heating chart area
+
+- **Panel buttons in the top bar:** `#pluginPanels` between the connection pill and the pinboard button, filled by
+  `HO.plugins.panelButtons(status.panels)` in `HO.setConn` (redrawn only when the list changes). A button opens an `HO.sheet` and
+  hands its body to `panel(body, tools)` of the plugin (`js/plugins.js`, `dev/docs/plugins.md`). First user: the AI assistant
+  (conversation only in the open page, proposals with "Abbrechen" / "Ausführen").
+- **Heating chart:** `smoothLine` returns one path per piece of the curve; the area below is closed to the axis per piece. Up to
+  0.36 it was closed once over all pieces – with "Kein Kontakt" splitting the curve every piece but the last got a chord.
+
 ## Since 0.36 – watchers "Wächter" (`js/alerts.js`)
 
 Notices when something stays outside its range for a while (backend: `dev/docs/backend.md`, "Since 0.36"). Decisions of the
@@ -66,12 +75,25 @@ A page `#memos` for the household: a shopping list, messages to everybody, chore
 PIN per note), push per device and only in Pro, a board can hang on a load in the floor plan.
 
 - **Way in:** the navigation keeps its six destinations; the pinboard is the button `#memoBtn` in the top bar (after the
-  connection pill) with the count of what is new (`.memo-count`, also in its `aria-label`). A tap opens `#memos`, a second
-  one goes back to the top.
+  connection pill) with the count of what is new (`.memo-count`, also in its `aria-label`). A tap opens `#memos`; since
+  0.37 the button is pressed there (`.on`, `aria-pressed`, label "Pinnwand schließen") and a second tap goes back to the
+  page shown before it, with its parameters (`memoReturn` in `app.js`, without one `#home`) – up to 0.36 it scrolled to the
+  top.
 - **`HO.memos`** (loads before the pages, `HO.memos.start()` in the boot of `app.js`): `load()`, `board(id)`, `unread(id)`,
   `total()`, `onChange(fn)` (returns the function to unregister), `sheet(id)` (a board as a dialog – since 0.35.1 the
   large one, `HO.sheet({size: 'xl'})`: up to 1040 px wide and 88 % high on wide screens, the bottom sheet on the phone),
-  `icon(board)` (the symbol of its layout, since 0.35.1), `linkPush(force)`.
+  `icon(board)` (the symbol of its layout, since 0.35.1), `linkPush(force)`; since 0.37 `openOf(board)` (what is still to
+  do, pinned first: not ticked off, on a Kanban board with two or more columns also not in the last one – "Erledigt" by
+  convention, whatever it is called), `openTotal()` and `labelOf(card)`.
+- **Open entries elsewhere (since 0.37):** the tooltip of an Objekt with a board in the floor plan lists them (at most
+  five, then "und N weitere"); the board tiles preview them; the home page has a key figure "Pinnwand" – the fifth tile of
+  `.stats` (`.stats.n5`, `data-act="memos"`) and the fact `memos` of the view "Grundriss" (in the capsule only while
+  something is new) – a tap opens `#memos`. The home page subscribes `HO.memos.onChange(schedulePartial)` once.
+- **A board in the floor plan from the pinboard (since 0.37):** the board dialog has a field "Im Grundriss" (read after
+  it opens): "Nicht verknüpft", the Objekte by floor (one that carries another board says so – choosing it moves that one
+  to "Nicht verknüpft"), and "Neues Objekt neben einem Gerät" (every placed device; a new Objekt like the one the editor
+  makes for a board dropped on empty space, 0.9 cells to the right). Saving reads the plan anew and stores it through
+  `HO.floorplan.linkBoard(plan, board, to)` (and `placedOf(plan)`), `PUT /api/floorplan` – no route of its own.
   One live subscription for the app: a message `memos` reads anew; a short toast "Neu an der Pinnwand: …" when another
   browser wrote and that board is not open. Back from the background (`visibilitychange`) it reads anew too.
 - **"New" without persons:** `ho.memoDev` (random mark of the browser, sent with every write), `ho.memoSeen` (board id →

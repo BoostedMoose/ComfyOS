@@ -36,8 +36,9 @@ Eine frische Installation baut **keine einzige** Verbindung ins Internet auf. Nu
 | Flow: HTTP-Aufruf | von dir eingetragen | was du im Baustein einträgst | wenn der Flow auslöst |
 | Gerätekatalog beim Anlernen | Telekom | Katalog-Zugang der Home Base, gewähltes Gerät | nur im Anlern-Assistenten |
 | Magenta-Sync | Telekom | Telekom-Login, Heizpläne, Zuhause/Abwesend | nur wenn eingerichtet |
+| KI-Assistent | der gewählte Anbieter: Anthropic, OpenAI oder Mistral (ein lokales Modell bleibt im Heimnetz) | deine Frage, Geräte und Räume (auf Wunsch mit Ersatznamen), ihr Zustand, Wetter ohne Ort, API-Schlüssel – nie Adresse, genauer Standort oder Kennungen | nur wenn du oder ein Flow fragt, nachdem du ihn eingerichtet hast |
 | Lizenzprüfung | Lizenzanbieter | Lizenzschlüssel, anonyme Geräte-Kennung | nur mit gekauftem Schlüssel, etwa alle 24 h |
 
 Den Sonnenstand für die Schatten im Grundriss berechnet ComfyOS selbst. Lizenzdateien werden auf dem Gerät geprüft, ohne Internet.
 
-**Nie gesendet werden:** Geräte-, Raum- und Grundrissdaten, Verläufe, Adressen im Heimnetz und die Kennung der Home Base.
+**Nie gesendet werden** (außer an den KI-Assistenten, wenn du ihn einrichtest – und dann wie oben beschrieben): Geräte-, Raum- und Grundrissdaten, Verläufe, Adressen im Heimnetz und die Kennung der Home Base.

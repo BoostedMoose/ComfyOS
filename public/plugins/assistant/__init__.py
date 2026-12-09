@@ -1,0 +1,403 @@
+"""KI-Assistent: a language model answers questions about the home and switches – only through ComfyOS.
+
+The plugin has no devices of its own. It reads the home with the permissions of its manifest
+(``devices``, ``rooms``, ``scenes``, ``home``, ``weather``) and hands the model a small set of tools
+(``house.tool_specs``). Every switching request is checked against the settings, translated back to
+the real ids and sent through ``context.command`` & co. – so the device lock and the event log apply
+as everywhere, and the log names the assistant as the one who switched.
+
+Privacy:
+  * Only the chosen provider is asked, and only when the user asks or a flow asks (no background traffic).
+  * The model never sees ids, addresses, the place or exact coordinates (weather: whole degrees),
+    presence devices or labelled capabilities; names can be replaced by stand-ins (``house.Snapshot``).
+  * Conversations are not stored – neither on disk nor in the log. Waiting confirmations live in memory
+    for a few minutes.
+  * The API key of a provider only ever goes to that provider's host (one secret per provider).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+from plugin_api import DeviceLocked, FlowAction, Plugin, PluginContext, PluginError
+
+from . import house, providers
+
+MAX_ROUNDS = 6                    # model rounds per request (each tool result is one more round)
+MAX_ACTIONS = 10                  # switching requests per request
+MAX_QUESTION = 2000               # characters of a question
+MAX_HISTORY = 12                  # earlier messages a request may carry
+RATE_WINDOW = 600.0               # s
+RATE_LIMIT = 30                   # requests per window (chat and flows together) – protects the user's budget
+PENDING_TTL = 300.0               # s a confirmation waits
+WEATHER_HOURS = 6
+
+SYSTEM_PROMPT = """You are the assistant of ComfyOS, a smart home hub. You help the people living here with their home.
+Always answer in German, address the user with "du", keep it short (one to three sentences unless asked for more).
+
+Rules:
+- You only know the home through the data below and your tools. Never invent devices, rooms or values.
+- Refer to devices, rooms and scenes by their name, never by their id.
+- Only switch when the user clearly asks for it, or when a flow instruction asks for it. Never switch on your own initiative.
+- Use set_room_lights for a whole room, set_device for single devices. Use get_weather for weather, sun times and darkness.
+- If a tool says something is not possible (locked, not allowed, unknown), tell the user plainly. Do not try another way.
+- {mode_rule}
+- Do not ask for or guess the address or location of the home; you only know the weather.
+
+Now: {now}.
+Home (ids are only valid in this conversation):
+{home}"""
+MODE_RULES = {"ask": "Switching requests are only proposed; the user confirms them afterwards in the app. Say briefly what "
+                     "will happen once confirmed, e.g. \"Ich schalte die Lampe ein, sobald du bestätigst.\"",
+              "direct": "Switching requests are carried out at once. Say briefly what you did.",
+              "read": "You cannot switch anything. If asked to, say that switching is turned off in the settings.",
+              "flow": "You were started by an automation (flow), nobody reads along live. Do what the instruction says, then "
+                      "answer with one short sentence for the event log."}
+WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+@dataclass
+class Pending:
+    """Switching requests that wait for the user's confirmation."""
+
+    actions: list[house.Action]
+    snap: house.Snapshot
+    created: float = field(default_factory=time.monotonic)
+
+
+@dataclass
+class Answer:
+    """Result of one request: the text, what was done, what waits for confirmation."""
+
+    text: str
+    done: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    pending_id: str | None = None
+    pending: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def public(self) -> dict[str, Any]:
+        """The answer for the panel."""
+        return {"answer": self.text, "done": self.done, "failed": self.failed, "notes": self.notes,
+                "pending": {"id": self.pending_id, "actions": self.pending} if self.pending_id else None}
+
+
+class AssistantPlugin(Plugin):
+    """The assistant: settings, limits and the loop between model and home."""
+
+    def __init__(self, context: PluginContext) -> None:
+        """No connection is opened here; the model is only asked on request."""
+        super().__init__(context)
+        self.pending: dict[str, Pending] = {}
+        self.recent: list[float] = []             # times of the recent requests (rate limit)
+        self.last_ok: bool | None = None          # outcome of the last request (None = none yet)
+        self.last_problem = ""
+        self.lock = asyncio.Lock()                # one request at a time – also keeps the rate count honest
+
+    # -- settings ---------------------------------------------------------------
+    @property
+    def provider(self) -> str:
+        """The chosen provider."""
+        value = self.context.settings.get("provider", "anthropic")
+        return value if value in providers.PROVIDER_NAMES else "anthropic"
+
+    def model(self) -> str:
+        """Model name: the setting, otherwise the provider's default. Raises PluginError for a local model without one."""
+        name = " ".join(str(self.context.settings.get("model", "") or "").split())[:80]
+        name = name or providers.DEFAULT_MODELS[self.provider]
+        if not name:
+            raise PluginError("Für das lokale Modell fehlt der Modellname (unter System → Plugins → KI-Assistent).")
+        return name
+
+    def key(self) -> str:
+        """API key of the chosen provider (empty for a local model without key)."""
+        return str(self.context.secrets.get(providers.SECRET_OF[self.provider], "") or "")
+
+    def check_local(self) -> None:
+        """The local model only ever lives in the home network – its key never leaves it. Raises PluginError."""
+        if self.provider != "local":
+            return
+        host = urlsplit(providers.local_base(self.context.settings.get("local_url", ""))).hostname or ""
+        if not self.context.is_local_host(host):
+            raise PluginError("Das lokale Modell muss im Heimnetz stehen – diese Adresse liegt außerhalb.")
+
+    def configured(self) -> bool:
+        """Is the chosen provider set up: a key for a cloud provider, address and model for the local one?"""
+        if self.provider == "local":
+            return bool(str(self.context.settings.get("local_url", "") or "").strip()
+                        and str(self.context.settings.get("model", "") or "").strip())
+        return bool(self.key())
+
+    def status(self) -> dict[str, Any]:
+        """Connection pill and privacy page: configured, whether the last request worked, which target is in use."""
+        provider, configured = self.provider, self.configured()
+        mode = {"ask": "erst fragen", "direct": "schaltet direkt", "read": "schaltet nie"}.get(self.context.settings.get("mode", "ask"), "erst fragen")
+        egress = {}
+        for key in ("anthropic", "openai", "mistral"):
+            egress[key] = (["on", "eingeschaltet – nur wenn du oder ein Flow fragt"] if key == provider and configured
+                           else ["off", "nicht gewählt" if key != provider else "kein Schlüssel eingetragen"])
+        message = (f"{providers.PROVIDER_NAMES[provider]} · {mode}" if configured
+                   else f"{providers.PROVIDER_NAMES[provider]}: noch nicht eingerichtet")
+        if self.last_ok is False and self.last_problem:
+            message = self.last_problem
+        return {"configured": configured, "connected": self.last_ok is not False, "live": False, "message": message,
+                "name": "KI-Assistent", "egress": egress}
+
+    def routes(self) -> Any:
+        """Endpoints of the tile and the panel."""
+        from .routes import build_router
+        return build_router(self)
+
+    # -- flows ------------------------------------------------------------------
+    def flow_actions(self) -> list[FlowAction]:
+        """One action: ask the assistant."""
+        if not self.configured():
+            return []
+        return [FlowAction(id="ask", label="KI fragen",
+                           hint="Der Text geht an den KI-Assistenten, die Antwort kann in eine Variable. Schalten nur, "
+                                "wenn es unter System → Plugins → KI-Assistent für Flows erlaubt ist.")]
+
+    async def run_flow_action(self, action_id: str, text: str) -> str:
+        """Ask the assistant for a flow: switching happens at once (if allowed for flows), the answer comes back."""
+        if action_id != "ask":
+            raise PluginError("Unbekannte Aktion.")
+        answer = await self.ask(text, [], in_flow=True)
+        summary = answer.text
+        if answer.failed:
+            summary += " (nicht möglich: " + "; ".join(answer.failed) + ")"
+        return summary.strip()
+
+    # -- one request --------------------------------------------------------------
+    def _count_request(self) -> None:
+        """Rate limit across chat and flows. Raises PluginError when it is reached."""
+        now = time.monotonic()
+        self.recent = [moment for moment in self.recent if now - moment < RATE_WINDOW]
+        if len(self.recent) >= RATE_LIMIT:
+            raise PluginError(f"Zu viele Anfragen – höchstens {RATE_LIMIT} in {int(RATE_WINDOW // 60)} Minuten.")
+        self.recent.append(now)
+
+    def _drop_old_pending(self) -> None:
+        """Forget confirmations nobody gave in time."""
+        now = time.monotonic()
+        for pending_id in [key for key, item in self.pending.items() if now - item.created > PENDING_TTL]:
+            del self.pending[pending_id]
+
+    async def snapshot(self, permissions: house.Permissions) -> house.Snapshot:
+        """Read the home for one request."""
+        views = await self.context.all_devices()
+        scenes = await self.context.scenes() if permissions.scenes else []
+        return house.build(views, scenes, permissions, house.obfuscate_for(self.context.settings, self.provider))
+
+    def system_prompt(self, snap: house.Snapshot, permissions: house.Permissions, in_flow: bool) -> str:
+        """Instructions, the time and the home – everything the model knows before its first tool call."""
+        now = datetime.now()
+        mode = "flow" if in_flow else self.context.settings.get("mode", "ask")
+        if not permissions.switching:
+            mode = "read" if not in_flow else "flow"
+        return SYSTEM_PROMPT.format(mode_rule=MODE_RULES.get(mode, MODE_RULES["ask"]),
+                                    now=f"{WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.%Y %H:%M')}",
+                                    home=json.dumps(snap.overview(permissions), ensure_ascii=False))
+
+    async def ask(self, question: str, history: list[tuple[str, str]], in_flow: bool = False) -> Answer:
+        """Run one request from question to answer. Raises PluginError with a text for the user."""
+        question = str(question or "").strip()[:MAX_QUESTION]
+        if not question:
+            raise PluginError("Bitte eine Frage eingeben.")
+        if not self.configured():
+            raise PluginError("Der KI-Assistent ist noch nicht eingerichtet (System → Plugins → KI-Assistent).")
+        model = self.model()
+        self.check_local()
+        async with self.lock:
+            self._count_request()
+            self._drop_old_pending()
+            permissions = house.Permissions.from_settings(self.context.settings, in_flow)
+            direct = in_flow or self.context.settings.get("mode", "ask") == "direct"
+            snap = await self.snapshot(permissions)
+            talk = [(role, snap.to_model(text)) for role, text in history[-MAX_HISTORY:]] + [("user", snap.to_model(question))]
+            timeout = providers.LOCAL_TIMEOUT if self.provider == "local" else providers.CLOUD_TIMEOUT
+            try:
+                async with self.context.http(self.provider, timeout=timeout) as client:
+                    chat = providers.open_chat(self.provider, client, model, self.key(), self.system_prompt(snap, permissions, in_flow),
+                                               talk, house.tool_specs(permissions, snap), self.context.settings.get("local_url", ""))
+                    answer = await self._loop(chat, snap, permissions, direct)
+            except PluginError as error:
+                self.last_ok, self.last_problem = False, str(error)[:160]
+                raise
+            self.last_ok, self.last_problem = True, ""
+            return answer
+
+    async def _loop(self, chat: providers.Chat, snap: house.Snapshot, permissions: house.Permissions, direct: bool) -> Answer:
+        """The rounds between model and tools."""
+        answer = Answer(text="")
+        planned: list[house.Action] = []
+        for _ in range(MAX_ROUNDS):
+            reply = await chat.ask()
+            if reply.stop == "refusal":
+                answer.text = "Das möchte das Modell nicht beantworten."
+                break
+            if reply.stop != "tools" or not reply.calls:
+                answer.text = reply.text.strip() or "(keine Antwort)"
+                if reply.stop == "length":
+                    answer.notes.append("Die Antwort wurde gekürzt.")
+                break
+            results = [await self._run_tool(call, snap, permissions, direct, planned, answer) for call in reply.calls]
+            chat.add_results(reply, results)
+        else:
+            answer.text = "Ich bin nicht zu einem Ergebnis gekommen – bitte die Frage einfacher stellen."
+        answer.text = snap.from_model(answer.text)
+        if planned:
+            pending_id = secrets.token_urlsafe(12)
+            self.pending[pending_id] = Pending(planned, snap)
+            answer.pending_id, answer.pending = pending_id, [action.text for action in planned]
+        return answer
+
+    async def _run_tool(self, call: providers.ToolCall, snap: house.Snapshot, permissions: house.Permissions, direct: bool,
+                        planned: list[house.Action], answer: Answer) -> providers.ToolResult:
+        """Run one tool call. Every problem becomes an error result the model can read – never an exception."""
+        def result(content: Any, is_error: bool = False) -> providers.ToolResult:
+            text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+            return providers.ToolResult(call.call_id, call.name, text[:20000], is_error)
+
+        try:
+            if call.arguments.get("_unreadable"):
+                raise ValueError("The arguments were not valid JSON.")
+            if call.name == "get_devices":
+                room = str(call.arguments.get("room") or "").strip()
+                room_alias = snap.room(room).alias if room else None
+                fresh = await self.snapshot(permissions)
+                lines = []
+                for alias, entry in snap.devices.items():
+                    if room_alias and entry.room_alias != room_alias:
+                        continue
+                    newer = next((item for item in fresh.devices.values() if item.real_id == entry.real_id), entry)
+                    entry.view = newer.view            # keep the alias, take the new state
+                    lines.append(snap.device_line(entry, permissions))
+                return result({"devices": lines})
+            if call.name == "get_weather":
+                return result(await self._weather())
+            if call.name == "get_home_state":
+                if not permissions.home:
+                    raise ValueError("Not allowed.")
+                return result({"state": await self.context.home_state()})
+            if call.name not in house.WRITE_TOOLS:
+                raise ValueError(f"Unknown tool {call.name[:40]!r}.")
+            if len(planned) + len(answer.done) + len(answer.failed) >= MAX_ACTIONS:
+                raise ValueError(f"At most {MAX_ACTIONS} changes per request.")
+            action = house.plan_action(call.name, call.arguments, snap, permissions)
+            if not direct:
+                planned.append(action)
+                return result({"status": "proposed", "note": "Waits for the user's confirmation."})
+            problem = await self.execute(action, snap)
+            if problem:
+                answer.failed.append(f"{action.text} – {problem}")
+                return result({"status": "failed", "reason": snap.to_model(problem)}, is_error=True)
+            answer.done.append(action.text)
+            return result({"status": "done"})
+        except ValueError as error:
+            return result({"error": str(error)}, is_error=True)
+        except PluginError as error:
+            return result({"error": snap.to_model(str(error))[:300]}, is_error=True)
+
+    async def _weather(self) -> dict[str, Any]:
+        """Weather for the model: without place or address, coordinates in whole degrees."""
+        try:
+            view = await self.context.weather()
+        except PluginError:
+            return {"available": False}
+        out: dict[str, Any] = {"available": view.available, "sunrise": view.sunrise, "sunset": view.sunset, "dark_now": view.dark}
+        if view.latitude is not None and view.longitude is not None:
+            out["approximate_coordinates"] = {"latitude": view.latitude, "longitude": view.longitude}
+        if view.available:
+            out.update(temperature_c=view.temperature, feels_like_c=view.apparent, humidity_percent=view.humidity,
+                       wind_kmh=view.wind_kmh, condition=view.condition, today_max_c=view.today_max, today_min_c=view.today_min,
+                       next_hours=[{"time": hour.time, "temperature_c": hour.temperature, "rain_chance_percent": hour.rain_chance,
+                                    "condition": hour.condition} for hour in view.hours[:WEATHER_HOURS]],
+                       warnings=list(view.warnings))
+        else:
+            out["reason"] = view.reason
+        return out
+
+    async def execute(self, action: house.Action, snap: house.Snapshot) -> str:
+        """Carry out one checked action through ComfyOS. Returns "" or a short German reason why it failed."""
+        try:
+            if action.tool == "set_device":
+                await self.context.command(action.target, action.values)
+            elif action.tool == "set_room_lights":
+                on, brightness = action.values["on"], action.values.get("brightness")
+                restricted = bool(house.Permissions.from_settings(self.context.settings, False).rooms)
+                if action.target:
+                    await self.context.room_lights(action.target, on, brightness)
+                elif restricted:            # "all" with approved rooms only: room by room
+                    for entry in snap.rooms.values():
+                        await self.context.room_lights(entry.real_id, on, brightness)
+                else:
+                    await self.context.room_lights(None, on, brightness)
+            elif action.tool == "set_scene":
+                await self.context.house_scene(action.target, action.values["active"])
+            elif action.tool == "set_home_state":
+                await self.context.home(action.values["state"])
+        except DeviceLocked:
+            return "gesperrt"
+        except PluginError as error:
+            return str(error)[:160] or "nicht möglich"
+        return ""
+
+    async def confirm(self, pending_id: str) -> Answer:
+        """Carry out confirmed actions. The permissions are checked again – a setting may have changed meanwhile."""
+        self._drop_old_pending()
+        item = self.pending.pop(str(pending_id), None)
+        if item is None:
+            raise PluginError("Diese Rückfrage ist abgelaufen – bitte noch einmal fragen.")
+        permissions = house.Permissions.from_settings(self.context.settings, False)
+        answer = Answer(text="")
+        for action in item.actions:
+            if not permissions.switching or (action.tool == "set_device" and not self._still_allowed(action, item.snap, permissions)) \
+                    or (action.tool == "set_room_lights" and "light" not in permissions.kinds) \
+                    or (action.tool == "set_scene" and not permissions.scenes) or (action.tool == "set_home_state" and not permissions.home):
+                answer.failed.append(f"{action.text} – nicht mehr erlaubt")
+                continue
+            problem = await self.execute(action, item.snap)
+            (answer.failed if problem else answer.done).append(f"{action.text} – {problem}" if problem else action.text)
+        answer.text = "Erledigt." if not answer.failed else "Nicht alles hat geklappt."
+        return answer
+
+    def _still_allowed(self, action: house.Action, snap: house.Snapshot, permissions: house.Permissions) -> bool:
+        """Is the device kind of a confirmed action still allowed?"""
+        entry = next((item for item in snap.devices.values() if item.real_id == action.target), None)
+        return entry is not None and entry.view.kind in permissions.kinds
+
+    def discard(self, pending_id: str) -> None:
+        """Drop a confirmation the user declined."""
+        self.pending.pop(str(pending_id), None)
+
+    async def test(self) -> str:
+        """Ask the model one tiny question without tools – shows whether key, model and address work."""
+        if not self.configured():
+            raise PluginError("Erst Anbieter und Schlüssel (bzw. Adresse und Modell) eintragen und speichern.")
+        model = self.model()
+        self.check_local()
+        async with self.lock:
+            self._count_request()
+            timeout = providers.LOCAL_TIMEOUT if self.provider == "local" else providers.CLOUD_TIMEOUT
+            try:
+                async with self.context.http(self.provider, timeout=timeout) as client:
+                    chat = providers.open_chat(self.provider, client, model, self.key(), "Answer with the single word: OK",
+                                               [("user", "Test")], [], self.context.settings.get("local_url", ""))
+                    reply = await chat.ask()
+            except PluginError as error:
+                self.last_ok, self.last_problem = False, str(error)[:160]
+                raise
+            self.last_ok, self.last_problem = True, ""
+        return f"{providers.PROVIDER_NAMES[self.provider]} antwortet ({model})." if reply.text.strip() else \
+            f"{providers.PROVIDER_NAMES[self.provider]} ist erreichbar, gab aber keinen Text zurück."
+
+
+def setup(context: PluginContext) -> Plugin:
+    """Entry point of the plugin."""
+    return AssistantPlugin(context)

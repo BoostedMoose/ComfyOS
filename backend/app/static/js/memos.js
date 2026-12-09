@@ -96,15 +96,19 @@
     return loading
   }
 
-  // Button in the top bar (app.js draws it): the count of what is new, as a number and in its label.
+  // Button in the top bar (app.js draws it): the count of what is new, as a number and in its label. While the pinboard
+  // is shown it is pressed and leads back to the page before (since 0.37, app.js).
   function topButton() {
     const btn = document.getElementById('memoBtn')
     if (!btn) return
-    const n = M.total(), count = btn.querySelector('.memo-count')
+    const n = M.total(), count = btn.querySelector('.memo-count'), open = !!M.pageOpen
+    const label = open ? 'Pinnwand schließen' : 'Pinnwand'
     count.textContent = n > 99 ? '99+' : String(n)
     count.hidden = !n
-    btn.setAttribute('aria-label', n ? `Pinnwand – ${n} neu` : 'Pinnwand')
-    btn.title = n ? `Pinnwand – ${n} neu` : 'Pinnwand'
+    btn.classList.toggle('on', open)
+    btn.setAttribute('aria-pressed', String(open))
+    btn.setAttribute('aria-label', n ? `${label} – ${n} neu` : label)
+    btn.title = n ? `${label} – ${n} neu` : label
   }
   M.topButton = topButton
 
@@ -170,6 +174,15 @@
     return [lines[0], lines.slice(1).join('\n').trim()]
   }
   const sorted = cards => cards.filter(c => c.pinned).concat(cards.filter(c => !c.pinned))
+  /* What is still to do on a board (since 0.37 – the tooltip of an Objekt in the floor plan, the key figure of the home
+     page): every entry not ticked off; on a Kanban board also none in its last column – with two or more columns that
+     one is "Erledigt" by convention, whatever it is called. Pinned ones first. */
+  M.openOf = b => {
+    const cols = b.layout === 'kanban' ? b.columns : [], last = cols.length > 1 ? cols[cols.length - 1].id : ''
+    return sorted(b.cards).filter(c => !c.done && !(last && c.col === last))
+  }
+  M.openTotal = () => M.boards().reduce((n, b) => n + M.openOf(b).length, 0)
+  M.labelOf = labelOf
 
   // A row of a list or shopping list: the round tick on the left, the entry as a button.
   function rowHTML(b, c, since) {
@@ -428,10 +441,55 @@
     s.el.querySelector('#mPin').addEventListener('keydown', e => { if (e.key === 'Enter') s.el.querySelector('[data-a="1"]').click() })
   }
 
+  /* ---------- A board in the floor plan (since 0.37): chosen in its dialog here as well, not only by dragging it onto an
+     Objekt in the floor plan editor – many never find that way. On an Objekt of any floor, or on a new one beside a
+     placed device (floorplan.js linkBoard). */
+  // What the dialog offers: the Objekte by floor, the placed devices, and where the board hangs now ("" = nowhere).
+  async function planChoices(b) {
+    const ov = HO.state.overview
+    const got = await Promise.all([HO.api('floorplan', { busy: false }), ov && ov.devices ? ov.devices : HO.api('devices', { busy: false })])
+    const plan = got[0], dev = {}
+    if (!HO.floorplan || !HO.floorplan.hasWalls(plan)) return { none: true }
+    ;(got[1] || []).forEach(d => { dev[d.id] = d })
+    const floors = HO.floorplan.floorsOf(plan), many = floors.length > 1, kind = {}
+    HO.floorplan.loadsOf(plan).forEach(l => { kind[l.id] = l.kind_label })
+    const byLabel = (x, y) => HO.byName(x.label, y.label), groups = []
+    let was = ''
+    floors.forEach(f => {
+      const opts = (f.loads || []).map(l => {
+        if (l.board === b.id) was = 'load:' + l.id
+        const other = l.board && l.board !== b.id ? M.board(l.board) : null, carrier = l.device_id && dev[l.device_id]
+        return { value: 'load:' + l.id, label: (l.name || kind[l.id] || 'Objekt') + (carrier ? ' · an ' + carrier.name : '') + (other ? ` – trägt „${other.name}“` : '') }
+      }).sort(byLabel)
+      if (opts.length) groups.push({ label: 'Objekte' + (many ? ' · ' + f.label : ''), opts })
+    })
+    const placed = HO.floorplan.placedOf(plan).filter(p => dev[p.id]).map(p => ({ value: 'dev:' + p.id,
+      label: dev[p.id].name + (dev[p.id].room ? ' · ' + dev[p.id].room : '') + (many ? ' · ' + p.floor_label : '') })).sort(byLabel)
+    if (placed.length) groups.push({ label: 'Neues Objekt neben einem Gerät', opts: placed })
+    return { groups, value: was, was }
+  }
+  // The field "Im Grundriss" of the board dialog: while it is read, without a floor plan, or the choice.
+  function placeHTML(place) {
+    const head = '<span>Im Grundriss</span>'
+    if (!place) return `${head}<span class="hint">Wird gelesen …</span>`
+    if (place.failed) return `${head}<span class="hint">Der Grundriss ließ sich gerade nicht lesen.</span>`
+    if (place.none) return `${head}<span class="hint">Noch kein Grundriss gezeichnet. Steht einer, hängst du das Board hier an ein Objekt – etwa den Kühlschrank.</span>`
+    return `${head}<select id="mbLoad" aria-label="Im Grundriss"><option value="">Nicht verknüpft</option>${place.groups.map(g =>
+      `<optgroup label="${esc(g.label)}">${g.opts.map(o => `<option value="${esc(o.value)}" ${o.value === place.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</optgroup>`).join('')}</select>
+      <span class="hint">Antippen des Objekts im Grundriss öffnet das Board, seine Zahl zeigt, was neu ist. Bei einem Gerät steht das Board als neues Objekt daneben – verschieben kannst du es im Grundriss-Editor.</span>`
+  }
+  // Store the choice: the floor plan read anew (the editor may have saved meanwhile), the board moved, saved.
+  async function placeBoard(b, value) {
+    const plan = await HO.api('floorplan')
+    const to = !value ? null : value.indexOf('load:') === 0 ? { load: value.slice(5) } : { device: value.slice(4) }
+    const saved = await HO.api('floorplan', { method: 'PUT', body: HO.floorplan.linkBoard(plan, b, to) })
+    if (HO.state.overview && saved && typeof saved === 'object') HO.state.overview.floorplan = saved   // the home page shows it at once
+  }
+
   /* ---------- Dialog of a board: new (with a layout to start from) or its settings */
   function editBoard(b, preset) {
     const isNew = !b, d = M.data
-    const st = { name: b ? b.name : (preset === 'shopping' ? 'Einkauf' : ''), folder: b ? b.folder : (HO.memos.folderShown || ''),
+    const st = { name: b ? b.name : (preset === 'shopping' ? 'Einkauf' : ''), folder: b ? b.folder : (HO.memos.folderShown || ''), place: null,
       layout: b ? b.layout : (preset || 'list'), notify: b ? b.notify !== false : true,
       cols: b && b.columns.length ? b.columns.map(c => ({ id: c.id, name: c.name })) : KANBAN_START.map(name => ({ id: '', name })) }
     const html = () => `<label class="field"><span>Name</span><input type="text" id="mbName" maxlength="40" value="${esc(st.name)}" placeholder="z. B. Familie" autocomplete="off"></label>
@@ -448,13 +506,15 @@
       <div class="row between g12 mt14"><div class="minw0"><b>Push-Nachrichten</b> ${HO.proTag('memo_push')}
         <div class="small muted">Neue Einträge auf die Geräte melden, die Push für die Pinnwand eingeschaltet haben.</div></div>
         <button type="button" class="room-switch${st.notify ? ' on' : ''}" data-notify role="switch" aria-checked="${st.notify}" aria-label="Push-Nachrichten für dieses Board"></button></div>
-      ${isNew ? '' : '<p class="small muted m0 mt14">An ein Objekt hängen, etwa den Kühlschrank: im Grundriss-Editor aus „Nicht verknüpft“ darauf ziehen.</p>'}
+      ${isNew ? '' : `<div class="field mt14" id="mbPlace">${placeHTML(st.place)}</div>`}
       <div class="err mt8" id="mbErr"></div>`
     // keep what was typed before the dialog draws itself anew
     const keep = s => {
       st.name = s.el.querySelector('#mbName').value
       st.folder = s.el.querySelector('#mbFolder').value
       s.el.querySelectorAll('[data-col]').forEach(x => { st.cols[+x.dataset.col].name = x.value })
+      const at = s.el.querySelector('#mbLoad')
+      if (at && st.place) st.place.value = at.value
     }
     const actions = []
     if (!isNew) actions.push({ label: 'Löschen', kind: 'ghost danger', onClick: async () => {
@@ -479,11 +539,19 @@
         const body = { name, layout: st.layout, folder: st.folder, notify: st.notify }
         if (st.layout === 'kanban') body.columns = cols
         await HO.api('memos/boards/' + encodeURIComponent(id), { method: 'PUT', body })
+        if (st.place && st.place.value !== st.place.was) await placeBoard(Object.assign({}, b, { name, layout: st.layout }), st.place.value)
       }
       await M.load()
       if (isNew) location.hash = 'memos?board=' + encodeURIComponent(id)
     } })
     const s = HO.sheet({ title: isNew ? 'Board anlegen' : 'Board bearbeiten', body: html(), actions })
+    // where the board hangs in the floor plan: read after the dialog opened, only that field draws anew
+    if (!isNew) {
+      planChoices(b).then(place => { st.place = place }, () => { st.place = { failed: true } }).then(() => {
+        const box = s.el.querySelector('#mbPlace')
+        if (box) HO.setHTML(box, placeHTML(st.place))
+      })
+    }
     s.el.addEventListener('click', e => {
       const lay = e.target.closest('[data-layout]'), del = e.target.closest('[data-coldel]')
       if (lay) { keep(s); st.layout = lay.dataset.layout; HO.setHTML(s.body(), html()) }
@@ -553,7 +621,7 @@
   }
   // A tile of the overview: symbol of the layout, count of what is new, state and the first open entries.
   function tileHTML(b) {
-    const n = M.unread(b.id), preview = sorted(b.cards).filter(c => !c.done).slice(0, 3).map(labelOf).join(', ')
+    const n = M.unread(b.id), preview = M.openOf(b).slice(0, 3).map(labelOf).join(', ')
     return `<button type="button" class="tile memo-tile" data-open="${esc(b.id)}" aria-label="${esc(b.name)}${n ? `, ${n} neu` : ''}">
       <span class="t-top"><span class="dev-ic">${HO.icon(layoutOf(b.layout)[2])}</span>${n ? `<span class="badge accent">${n} neu</span>` : ''}</span>
       <span class="t-name">${esc(b.name)}</span>
@@ -633,7 +701,8 @@
       }
       draw()
       pageOff = M.onChange(draw)
-      document.querySelectorAll('#memoBtn').forEach(x => x.classList.add('on'))
+      M.pageOpen = true
+      topButton()
       page.addEventListener('click', async e => {
         const t = e.target.closest('[data-m], [data-open], [data-folder]')
         if (!t) return
@@ -663,7 +732,8 @@
       if (pageOff) pageOff()
       if (view) view.destroy()
       pageOff = null; view = null
-      document.querySelectorAll('#memoBtn').forEach(x => x.classList.remove('on'))
+      M.pageOpen = false
+      topButton()
     }
   }
 

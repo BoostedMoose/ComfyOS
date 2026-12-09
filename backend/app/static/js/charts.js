@@ -86,7 +86,9 @@
       }
       // lines with gaps (> 3 measuring intervals without a value)
       const gap = 3 * 300
-      // Readings as a smoothed curve; gaps in the recording interrupt the line.
+      // Readings as a smoothed curve; gaps in the recording interrupt the line. Returns one path per piece of the curve
+      // with its first and last x – the area below is closed to the axis piece by piece (since 0.37: a single closing
+      // over all pieces drew a chord under every piece but the last as soon as "Kein Kontakt" split the curve).
       const smoothLine = (key) => {
         const segs = [], cur = []
         for (const p of pts) {
@@ -95,12 +97,13 @@
           cur.push(p)
         }
         if (cur.length) segs.push(cur)
-        let d = ''
+        const out = []
         for (const seg of segs) {
           if (!seg.length) continue
           const px = seg.map(p => X(p.t)), py = seg.map(p => Y(p[key]))
-          d += `M${px[0].toFixed(1)} ${py[0].toFixed(1)}`
-          if (seg.length === 2) { d += `L${px[1].toFixed(1)} ${py[1].toFixed(1)}`; continue }
+          let d = `M${px[0].toFixed(1)} ${py[0].toFixed(1)}`
+          out.push({ x0: px[0], x1: px[px.length - 1] })
+          if (seg.length === 2) { out[out.length - 1].d = d + `L${px[1].toFixed(1)} ${py[1].toFixed(1)}`; continue }
           for (let i = 0; i < seg.length - 1; i++) {
             const x0 = px[Math.max(0, i - 1)], y0 = py[Math.max(0, i - 1)]
             const x1 = px[i], y1 = py[i], x2 = px[i + 1], y2 = py[i + 1]
@@ -109,8 +112,9 @@
             const cp2x = x2 - (x3 - x1) / 6, cp2y = y2 - (y3 - y1) / 6
             d += `C${cp1x.toFixed(1)} ${cp1y.toFixed(1)} ${cp2x.toFixed(1)} ${cp2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
           }
+          out[out.length - 1].d = d
         }
-        return d
+        return out
       }
       // Values as a step line (the target holds until the next change); gaps interrupt the line.
       const steppedLine = (key) => {
@@ -146,10 +150,12 @@
         }
         return d
       }
-      const ist = smoothLine('ist'), soll = steppedLine('soll'), offPath = offLine()
+      const istSegs = smoothLine('ist'), soll = steppedLine('soll'), offPath = offLine()
       offline = !!offPath
-      const firstIst = pts.find(p => p.ist != null), lastIst = [...pts].reverse().find(p => p.ist != null)
-      const area = ist && firstIst && lastIst ? `${ist}L${X(lastIst.t).toFixed(1)} ${H - m.b}L${X(firstIst.t).toFixed(1)} ${H - m.b}Z` : ''
+      const ist = istSegs.map(sg => sg.d).join('')
+      // a single reading has no width – it gets no area
+      const area = istSegs.filter(sg => sg.x1 > sg.x0).map(sg =>
+        `${sg.d}L${sg.x1.toFixed(1)} ${H - m.b}L${sg.x0.toFixed(1)} ${H - m.b}Z`).join('')
       el.innerHTML = `<svg width="${W}" height="${total}" viewBox="0 0 ${W} ${total}">
         <defs><linearGradient id="istGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)" stop-opacity=".30"/><stop offset="1" style="stop-color:var(--accent)" stop-opacity="0"/></linearGradient>
           <linearGradient id="valveGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--valve)" stop-opacity=".75"/><stop offset="1" style="stop-color:var(--valve)" stop-opacity=".2"/></linearGradient>

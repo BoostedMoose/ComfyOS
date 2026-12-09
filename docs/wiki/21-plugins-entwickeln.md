@@ -54,6 +54,9 @@ def setup(context: PluginContext) -> Plugin:
 | Eigene Dateien | `context.data_dir` |
 | Änderungen melden | `context.device_changed(id, werte)`, `context.button_pressed(id, taste, druck)` |
 | Fremde Geräte schalten | `context.command(…)` – nur mit Erlaubnis im Manifest |
+| Wetter und Sonnenzeiten | `context.weather()` – mit `"access": ["weather"]`, ohne Adresse, Koordinaten nur auf ganze Grad |
+| Knopf in der oberen Leiste | `"panel": {"label", "icon"}` im Manifest, `panel(body, tools)` in `static/settings.js` |
+| Aktionen für Flows | `flow_actions()` und `run_flow_action(id, text)` – erscheinen im Baustein „Plugin-Aktion“ |
 
 ## Die wichtigsten Regeln
 

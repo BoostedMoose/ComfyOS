@@ -44,9 +44,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import demo, device_store, egress, events, helpers, live_audio, plugin_api
 from .device_merge import Source, plain
 from .paths import APP_ROOT, DATA_DIR
-from .plugin_api import (ACCESS_DEVICES, ACCESS_HOME, ACCESS_KINDS, ACCESS_ROOMS, ACCESS_SCENES, API_REVISION, API_VERSION,
-                         DEVICE_KINDS, Capability, Device, DeviceView, LightCapabilities, LightState, MediaState, Plugin,
-                         PluginError, SceneView, SsdpAnswer)
+from .plugin_api import (ACCESS_DEVICES, ACCESS_HOME, ACCESS_KINDS, ACCESS_ROOMS, ACCESS_SCENES, ACCESS_WEATHER, API_REVISION,
+                         API_VERSION, DEVICE_KINDS, Capability, Device, DeviceView, FlowAction, LightCapabilities, LightState,
+                         MediaState, Plugin, PluginError, SceneView, SsdpAnswer, WeatherHour, WeatherView)
 from .settings_store import delete_secret, get_secret, load_settings, save_settings, set_secret
 
 BUILTIN_DIR = APP_ROOT / "public" / "plugins"
@@ -65,7 +65,12 @@ MAX_SETTING_BYTES = 64_000    # per value; enough for lists such as own MQTT dev
 DEVICES_TIMEOUT = 20.0      # s – a hanging plugin does not hold up the device list
 # What a plugin may do with a permission from "access" – shown like this in the tile and in the approval dialog
 ACCESS_TEXT = {ACCESS_DEVICES: "alle Geräte sehen und schalten", ACCESS_ROOMS: "das Licht ganzer Räume schalten",
-               ACCESS_SCENES: "Hausszenen starten und beenden", ACCESS_HOME: "Zuhause/Abwesend lesen und umschalten"}
+               ACCESS_SCENES: "Hausszenen starten und beenden", ACCESS_HOME: "Zuhause/Abwesend lesen und umschalten",
+               ACCESS_WEATHER: "Wetter und Sonnenzeiten lesen (ohne Adresse)"}
+PANEL_ICONS = ("sparkle", "note", "bolt", "bell", "globe", "info", "list", "grid", "play", "device")   # top-bar button (manifest "panel")
+FLOW_ACTION_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+FLOW_ACTION_TIMEOUT = 90.0       # s – a flow waits at most this long for a plugin action
+MAX_FLOW_TEXT = 2000             # characters going into and coming out of a plugin action
 STATIC_TYPES = {".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
                 ".webp": "image/webp", ".json": "application/json"}
 
@@ -97,6 +102,7 @@ class Manifest:
     requires: list[str] = field(default_factory=list)
     helper: str = ""                         # description of the helper program; empty = the plugin starts none
     access: list[str] = field(default_factory=list)   # Erlaubnisse aus plugin_api.ACCESS_KINDS
+    panel: dict[str, str] = field(default_factory=dict)   # button in the top bar {"label", "icon"} (since revision 9); empty = none
 
 
 @dataclass
@@ -243,12 +249,21 @@ def read_manifest(path: Path) -> Manifest:
     static = raw.get("static", "") or ""
     if not isinstance(static, str) or not re.match(r"^([a-z0-9_]{1,30}/)?$", static):
         raise ManifestError("„static“ muss ein Unterordner wie \"static/\" sein.")
+    panel_raw = raw.get("panel")
+    panel: dict[str, str] = {}
+    if panel_raw is not None:
+        if not isinstance(panel_raw, dict) or not static:
+            raise ManifestError("„panel“ muss ein Objekt mit „label“ und „icon“ sein und braucht „static“.")
+        icon = panel_raw.get("icon", "sparkle")
+        if icon not in PANEL_ICONS:
+            raise ManifestError("„panel“ → icon kennt nur: " + ", ".join(PANEL_ICONS) + ".")
+        panel = {"label": _str(panel_raw.get("label"), 40, "panel.label"), "icon": icon}
     return Manifest(id=pid, name=_str(raw.get("name"), 60, "name"), version=version, api=api, entry=entry,
                     api_revision=revision,
                     description=_str(raw.get("description"), 300, "description", required=False), id_prefixes=prefixes,
                     egress=egress_entries, settings=settings, secrets=strings("secrets", 41, KEY_RE),
                     static=static, requires=strings("requires", 60, re.compile(r"^[A-Za-z0-9_.-]+$")),
-                    helper=helper_desc, access=access)
+                    helper=helper_desc, access=access, panel=panel)
 
 
 # ---------------------------------------------------------------- Settings per plugin (settings.json → plugins)
@@ -595,6 +610,11 @@ class _Context:
         """Set at home/away (permission "home")."""
         await _as_plugin_error(self._hook(ACCESS_HOME, "home")(self.plugin_id, str(state)[:20]))
 
+    async def weather(self) -> WeatherView:
+        """Weather at home and today's sun times (permission "weather", since revision 9) – the core hands over only
+        what `core._plugin_weather` puts together: no address, no place name, coordinates in whole degrees."""
+        return weather_view(await _as_plugin_error(self._hook(ACCESS_WEATHER, "weather")()))
+
     def live_audio_url(self, host: str) -> str:
         """Address under which a device in the home network fetches the sound a browser sends right now."""
         host = str(host).strip("[]")
@@ -693,6 +713,29 @@ def device_view(row: Mapping[str, Any]) -> DeviceView:
                       online=bool(row.get("online")), locked=bool(row.get("locked")), controllable=bool(row.get("controllable")),
                       state=dict(row.get("state") or {}), capabilities=caps, light=light_state(row.get("light")),
                       media=media_state(row.get("media")))
+
+
+def _num(value: Any) -> float | None:
+    """A number from the weather view of the core, or None."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def weather_view(data: Mapping[str, Any]) -> WeatherView:
+    """View of a plugin on the weather – from the selection of the core (`core._plugin_weather`). Coordinates
+    are rounded here once more, so no more than whole degrees can ever reach a plugin."""
+    lat, lon = _num(data.get("latitude")), _num(data.get("longitude"))
+    return WeatherView(
+        available=bool(data.get("available")), reason=str(data.get("reason") or "")[:200],
+        temperature=_num(data.get("temperature")), apparent=_num(data.get("apparent")), humidity=_num(data.get("humidity")),
+        wind_kmh=_num(data.get("wind_kmh")), condition=str(data.get("condition") or "")[:60], is_day=bool(data.get("is_day", True)),
+        today_max=_num(data.get("today_max")), today_min=_num(data.get("today_min")),
+        sunrise=data.get("sunrise") if isinstance(data.get("sunrise"), str) else None,
+        sunset=data.get("sunset") if isinstance(data.get("sunset"), str) else None, dark=bool(data.get("dark")),
+        latitude=None if lat is None else int(round(lat)), longitude=None if lon is None else int(round(lon)),
+        hours=[WeatherHour(time=str(h.get("time") or "")[:5], temperature=_num(h.get("temperature")),
+                           rain_chance=_num(h.get("rain_chance")), condition=str(h.get("condition") or "")[:60])
+               for h in data.get("hours") or [] if isinstance(h, Mapping)][:24],
+        warnings=[str(w)[:140] for w in data.get("warnings") or []][:12])
 
 
 def watching() -> bool:
@@ -1022,7 +1065,65 @@ def public(rec: Record) -> dict[str, Any]:
             "access": [{"key": a, "text": ACCESS_TEXT[a]} for a in (m.access if m else [])],
             "script": bool(m and m.static and rec.active and static_file(rec.id, "settings.js")),
             "rooms": bool(rec.active and getattr(rec.plugin, "manages_rooms", False)),
+            "panel": dict(m.panel) if m and m.panel else None,
+            "flow_actions": [{"id": a.id, "label": a.label, "hint": a.hint} for a in _flow_actions_of(rec)],
             "status": {k: status.get(k) for k in ("configured", "connected", "live", "message", "name") if k in status}}
+
+
+def _flow_actions_of(rec: Record) -> list[FlowAction]:
+    """The flow actions an enabled plugin offers (since revision 9) – checked; a plugin that fails here offers none."""
+    if not rec.active:
+        return []
+    try:
+        offered = list(rec.plugin.flow_actions() or [])[:20]
+    except Exception as exc:
+        log.warning("Plugin %s: flow_actions() (%s)", rec.id, type(exc).__name__)
+        return []
+    return [FlowAction(id=a.id, label=str(a.label)[:60], hint=str(a.hint or "")[:200]) for a in offered
+            if isinstance(a, FlowAction) and isinstance(a.id, str) and FLOW_ACTION_ID_RE.match(a.id) and str(a.label).strip()]
+
+
+def flow_actions() -> list[dict[str, str]]:
+    """All flow actions of the enabled plugins, for the flow editor: `"<plugin>/<action>"` with labels."""
+    return [{"id": f"{rec.id}/{a.id}", "plugin": rec.name, "label": a.label, "hint": a.hint}
+            for rec in _registry().values() for a in _flow_actions_of(rec)]
+
+
+async def run_flow_action(ref: str, text: str) -> str:
+    """Run a flow action (`"<plugin>/<action>"`) for the flow node "Plugin-Aktion". Raises PluginError with a text for
+    the event log: plugin off, action gone, timeout or the plugin's own error (foreign errors only by their kind)."""
+    plugin_id, _, action_id = str(ref).partition("/")
+    rec = _registry().get(plugin_id)
+    if rec is None or not rec.active:
+        raise PluginError("Das Plugin ist nicht eingeschaltet.")
+    if action_id not in {a.id for a in _flow_actions_of(rec)}:
+        raise PluginError(f"{rec.name} bietet diese Aktion nicht mehr an.")
+    try:
+        answer = await asyncio.wait_for(rec.plugin.run_flow_action(action_id, str(text)[:MAX_FLOW_TEXT]), FLOW_ACTION_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise PluginError(f"{rec.name} hat nicht rechtzeitig geantwortet.")
+    except Exception as exc:
+        if not isinstance(exc, PluginError):
+            log.warning("Plugin %s: run_flow_action() (%s)", rec.id, type(exc).__name__)
+        raise PluginError(f"{rec.name}: {error_text(exc)}")
+    return str(answer or "")[:MAX_FLOW_TEXT]
+
+
+def panels() -> list[dict[str, Any]]:
+    """Buttons of the top bar (manifest "panel", since revision 9): enabled, configured plugins whose interface brings a
+    panel. The demo has none (`_registry`)."""
+    out = []
+    for rec in _registry().values():
+        m = rec.manifest
+        if not rec.active or m is None or not m.panel or not static_file(rec.id, "settings.js"):
+            continue
+        try:
+            configured = (rec.plugin.status() or {}).get("configured") is not False
+        except Exception:  # a broken status() hides the button; the tile reports the error
+            configured = False
+        if configured:
+            out.append({"id": rec.id, "label": m.panel["label"], "icon": m.panel["icon"], "version": m.version})
+    return out
 
 
 def save_values(rec: Record, values: dict[str, Any]) -> None:

@@ -1,0 +1,38 @@
+# KI-Assistent (AI assistant)
+
+Talk to your home: a language model answers questions about devices, rooms, scenes and the weather and
+switches on request. Supported: Claude (Anthropic), ChatGPT (OpenAI), Mistral and a local model in the home
+network (anything with an OpenAI-compatible chat endpoint: Ollama, LM Studio, llama.cpp).
+
+## How it works
+
+- The plugin has no devices. It reads the home through its permissions (`devices`, `rooms`, `scenes`, `home`,
+  `weather`, API revision 9) and offers the model a few tools (`house.py`). Every change goes through
+  `context.command`, `room_lights`, `house_scene` or `home` – the device lock and the event log apply.
+- What the model may switch is decided by the settings, never by the model: lamps, sockets, speakers and
+  scenes by default; covers, set points (5–30 °C) and at home/away only when switched on. Write tools the
+  user did not allow are not even offered.
+- Modes: "Erst fragen" (proposals wait for "Ausführen" in the panel), "Direkt schalten", "Nur antworten".
+  Flows (node "Plugin-Aktion" → "KI fragen") only switch with "Darf in Flows schalten".
+- Limits: 6 model rounds and 10 changes per request, 30 requests in 10 minutes, 2000 characters per question.
+
+## Privacy
+
+- Only the chosen provider is contacted, only when someone asks (panel, "Verbindung testen", a flow).
+- The model never gets ids, addresses, the place name or exact coordinates (weather: whole degrees), presence
+  devices, labelled capabilities or anything a plugin keeps about a device. With "Namen verschleiern" (default
+  for cloud providers) names are replaced by stand-ins ("Lampe 3", "Raum 2"); answers are translated back.
+- One API key per provider, each only sent to its own host. The local model must be in the home network.
+- Conversations are not stored; the panel keeps them in the open page only.
+
+## Files
+
+| File | Content |
+|---|---|
+| `__init__.py` | plugin, request loop, confirmations, rate limit, status, flow action |
+| `house.py` | snapshot with aliases and stand-ins, permissions, tools, checking of write calls |
+| `providers.py` | Messages API (Claude) and the OpenAI chat format (ChatGPT, Mistral, local) |
+| `routes.py` | `ask`, `confirm`, `discard`, `test`, `rooms` under `/api/plugins/assistant/` |
+| `static/settings.js` | tile (test, approved rooms) and the panel in the top bar |
+
+Tests: `python public/plugins/assistant/tests/test_assistant.py`.

@@ -329,7 +329,7 @@ existing class, never a copy under a new name.
 | Section head | `.section-head` | starts a page or a block without a tile: `h2`, one line of explanation, buttons right |
 | Tile | `.tile` (`.tiles`, `.tiles.sm`) | one object that can be tapped: device, scene, speaker. Radius 16; icon box, name, state, at most one row of controls |
 | Panel | `.panel` | a grouped area inside a card or sheet: `--card-2`, radius 14, padding 14, border `--line` |
-| Key figure | `.stat` | label 12 px `--muted`, value 20 px/700, optional note; `.warn`/`.bad` colour the value. Radius 14, padding 12 × 14 |
+| Key figure | `.stat` | label 12 px `--muted`, value 20 px/700, optional note; `.warn`/`.bad` colour the value. Radius 14, padding 12 × 14. A tappable one is a `button.stat` (hover: border `--line-2`; `disabled` while there is nothing to open). In `.stats` two (phone) or four per row; `.stats.n5` (a fifth figure, the pinboard since 0.37) lets the fifth span the row below and stands five side by side from 1100 px |
 | List | `.list` > `.li`, `.dev-row` | rows with a hairline between, 12 px padding; icon box, main (name + state), control right |
 | Key/value | `.kv` | facts: term left in `--muted`, value right |
 | Collapsible | `details.mgroup`, `.mrow` | chevron right, turns when open |

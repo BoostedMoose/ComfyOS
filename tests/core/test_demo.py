@@ -141,11 +141,14 @@ with TestClient(main.app) as client:
                                ("POST", "/api/auth/password", {"old": "x", "new": "y" * 12}),
                                ("PUT", "/api/security/hosts", {"hosts": []}), ("POST", "/api/license", {"key": "x"}),
                                ("GET", "/api/logs/export", None), ("POST", "/api/power/reset", None),
-                               ("PUT", "/api/plugins/fritzbox/settings", {"values": {}})):
+                               ("PUT", "/api/plugins/fritzbox/settings", {"values": {}}),
+                               ("POST", "/api/plugins/assistant/ask", {"text": "Licht an"})):
         refused = client.request(method, path, json=body, headers=VISITOR)
         assert refused.status_code == 403 and refused.json()["detail"] == demo.REFUSED, (method, path, refused.status_code)
     assert demo.allowed("POST", "/api/scenes/abendrot/apply") and not demo.allowed("POST", "/api/scenes/bridge/import")
     assert demo.allowed("GET", "/api/plugins/demo/devices") and not demo.allowed("DELETE", "/api/backups/x.zip")
+    # the AI assistant (0.37) is a real plugin: in the demo there is no button in the top bar and no flow action
+    assert get("/api/status", VISITOR)["panels"] == [] and plugins.flow_actions() == []
     print("4 refused in the demo: plugins and their routes, backups, updates, restart, password, hosts, licence, logs, "
           "flow test runs and variables")
 

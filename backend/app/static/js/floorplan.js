@@ -527,6 +527,40 @@
     // the device dialog says which loads hang on a device).
     loadsOf: plan => [].concat.apply([], floorsOf(plan).map(f => (f.loads || []).map(l =>
       Object.assign({}, l, { kind_label: (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label, floor_label: f.label })))),
+    // The devices placed on any floor of a stored plan – alone, in a group or at a door, window or radiator – each once,
+    // with the point where it shows and its floor (since 0.37: the pinboard puts a board beside one).
+    placedOf(plan) {
+      const out = [], seen = {}
+      const put = (id, p, f) => { if (id && !seen[id]) { seen[id] = true; out.push({ id, x: +p[0] || 0, y: +p[1] || 0, floor_id: f.id, floor_label: f.label }) } }
+      floorsOf(plan).forEach(f => {
+        Object.keys(f.devices || {}).forEach(id => { const q = f.devices[id]; put(id, [q.x, q.y], f) })
+        ;(f.groups || []).forEach(g => (g.members || []).forEach(id => put(id, [g.x, g.y], f)))
+        ;(f.openings || []).forEach(o => { if (o.a && o.b) [o.device_id].concat(o.extra_ids || []).forEach(id => put(id, midOf(o.a, o.b), f)) })
+      })
+      return out
+    },
+    /* Hang a board of the pinboard on an Objekt of a stored plan (since 0.37 – chosen on the pinboard, not only in the
+       editor): to = {load: id} an Objekt on any floor, {device: id} a new Objekt beside a placed device (like one the
+       editor makes for a board dropped on empty space), null = on none. Every other Objekt lets go of the board. Returns
+       the plan to store (a copy); an Error with a text for the user when the target is gone or its floor is full. */
+    linkBoard(plan, board, to) {
+      const out = clone(plan || {})
+      const raw = [out].concat(Array.isArray(out.floors) ? out.floors.filter(f => f && typeof f === 'object') : [])
+      raw.forEach(f => (f.loads || []).forEach(l => { if (l.board === board.id) delete l.board }))
+      if (!to) return out
+      if (to.load) {
+        for (const f of raw) { const l = (f.loads || []).find(x => x.id === to.load); if (l) { l.board = board.id; return out } }
+        throw new Error('Dieses Objekt gibt es im Grundriss nicht mehr.')
+      }
+      const spot = HO.floorplan.placedOf(out).find(d => d.id === to.device)
+      const f = spot && (spot.floor_id === (out.floor_id || GROUND_ID) ? out : raw.find(x => x !== out && x.id === spot.floor_id))
+      if (!f) throw new Error('Dieses Gerät steht nicht mehr im Grundriss.')
+      f.loads = f.loads || []
+      if (f.loads.length >= MAX_LOADS) throw new Error(`Höchstens ${MAX_LOADS} Objekte je Stockwerk.`)
+      f.loads.push({ id: uid('l'), x: r3(clamp(spot.x + 0.9, 0, +out.width || 24)), y: r3(clamp(spot.y, 0, +out.height || 14)),
+        kind: 'appliance', name: board.name.slice(0, 40), icon: board.layout === 'shopping' ? 'cart' : 'note', board: board.id })
+      return out
+    },
     // Mount the floor plan into an element. opts: plan, devices, rooms, heat/heatRange, weather, camera (full screen with
     // a free camera; with it `embed` and `still` for the floor plan widget, `fitContent` = the overall view shows what is
     // drawn instead of the whole area, `pad` = pixels {top, right, bottom, left} that controls cover at the edges – an
@@ -2444,7 +2478,7 @@
               <span class="row g6 grow">${HO.icon(board ? HO.memos.icon(board) : 'note', 'sm')}<b class="mrow-sub">${board ? HO.esc(board.name) : 'Board nicht mehr vorhanden'}</b></span>
               <button type="button" class="btn sm ghost" data-act="unlinkBoard">Trennen</button></div>
             <span class="hint">Antippen in der Ansicht öffnet das Board; die Zahl am Symbol zeigt, was dort neu ist.</span>`
-            : '<span class="hint">Keins. Ein Board – etwa die Einkaufsliste – ziehst du aus „Nicht verknüpft“ unter dem Plan auf das Objekt; neue legst du auf der Pinnwand an.</span>'}</div>
+            : '<span class="hint">Keins. Ein Board – etwa die Einkaufsliste – ziehst du aus „Nicht verknüpft“ unter dem Plan auf das Objekt, oder du wählst das Objekt auf der Pinnwand unter „Board bearbeiten“; neue legst du auf der Pinnwand an.</span>'}</div>
           ${kind.light ? `<label class="field"><span>Lichtfarbe</span><select data-f="ltone">${Object.keys(LOAD_TONES).map(k =>
             `<option value="${k}" ${!colored && loadTone(l) === k ? 'selected' : ''}>${LOAD_TONES[k][0]} (${LOAD_TONES[k][1]} K)</option>`).join('')}
             <option value="color" ${colored ? 'selected' : ''}>Eigene Farbe</option></select></label>
@@ -3355,9 +3389,14 @@
           if (!l) { tip.classList.add('hidden'); return }
           place([l.x, l.y])
           const news = board ? HO.memos.unread(board.id) : 0
+          // what is still to do on its board, entry by entry (since 0.37) – at most TIP_OPEN, then how many more
+          const open = board ? HO.memos.openOf(board) : [], TIP_OPEN = 5
+          const clip = s => s.length > 60 ? s.slice(0, 59) + '…' : s
           tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Objekt · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
             ${carrier ? `<div class="mt4">an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}</div>` : ''}
-            ${board ? `<div class="mt4">Board: ${HO.esc(board.name)}${news ? ` · ${news} neu` : ''}</div>` : ''}
+            ${board ? `<div class="mt4">Board: ${HO.esc(board.name)}${news ? ` · ${news} neu` : ''}</div>
+              ${open.length ? `<div class="mt4 muted">${open.length} offen</div>${open.slice(0, TIP_OPEN).map(c => `<div>· ${HO.esc(clip(HO.memos.labelOf(c)))}</div>`).join('')}
+                ${open.length > TIP_OPEN ? `<div class="muted">und ${open.length - TIP_OPEN} weitere</div>` : ''}` : '<div class="muted">nichts offen</div>'}` : ''}
             ${carrier || board ? '' : '<div class="mt4">nur Symbol</div>'}`
           tip.classList.remove('hidden')
           return

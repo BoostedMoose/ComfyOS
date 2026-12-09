@@ -342,7 +342,7 @@ def run(p, engine, name, mobile=False, **ctx_args):
         want_nodes, want_edges, value = 3, 1, "Hallo"
 
     # palette: one node per idea, Pro nodes with a subtle tag (Solange instead of Wiederholen/Solange)
-    check(page.locator(".fl-pal-item").count() == 33, f"Palette hat {page.locator('.fl-pal-item').count()} statt 33 Bausteine")
+    check(page.locator(".fl-pal-item").count() == 34, f"Palette hat {page.locator('.fl-pal-item').count()} statt 34 Bausteine")
     check(page.locator('.fl-pal-item[data-type="loop"] .fl-pro-tag').count() == 1, "Solange is missing in the palette or not marked as Pro")
     check(page.locator('.fl-pal-item[data-type="device_state"] .fl-pro-tag').count() == 0, "Gerätestatus is marked as Pro")
 

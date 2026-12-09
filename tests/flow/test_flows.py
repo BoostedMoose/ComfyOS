@@ -222,12 +222,12 @@ async def engine_tests():
     used = set(re.findall(r"\bN\('([a-z_]+)'", js))
     assert used and used <= set(fc.SPECS), used - set(fc.SPECS)
     assert "flow_nodes.json" in js, "the editor does not load the shared specification"
-    widgets = set(re.findall(r"^\s{4}([a-z]+)\(f, v", js, re.M))
+    widgets = set(re.findall(r"^\s{4}([a-z_]+)\(f, v", js, re.M))
     assert set(fc.CATALOG["widgets"]) <= widgets, set(fc.CATALOG["widgets"]) - widgets
     basic = [t for t, s in fc.SPECS.items() if not s.get("pro")]
-    assert len(basic) == 15 and len(fc.PRO_TYPES) == 18 and fc.FORMAT == 3, (len(basic), len(fc.PRO_TYPES))
+    assert len(basic) == 16 and len(fc.PRO_TYPES) == 18 and fc.FORMAT == 3, (len(basic), len(fc.PRO_TYPES))
     assert not (ROOT / "backend/app/flow_migrate.py").exists(), "the legacy flow_migrate.py is still there"
-    print(f"1 parity: {len(fc.SPECS)} nodes (15 Basic since the button trigger in 0.23, 18 Pro) with engine logic, all widgets in the editor, templates valid")
+    print(f"1 parity: {len(fc.SPECS)} nodes (16 Basic since the plugin action in 0.37, 18 Pro) with engine logic, all widgets in the editor, templates valid")
 
     # 2) Store: create, save (the webhook address stays), on/off, rename, duplicate, delete; outdated flows
     fresh()
@@ -917,7 +917,7 @@ with TestClient(main.app) as client:
     ok(client.post("/api/flows/import?apply=true", json={"flows": doc["flows"][:1]}))
     assert ok(client.get(f"/api/flows/{w['id']}"))["nodes"][0]["config"]["token"] == tok, "the import changed the webhook address"
     info = ok(client.get("/api/flows/import"))
-    assert len(info["nodes"]) == 33 and info["properties"] and next(x for x in info["devices"] if x["id"] == M)["props"] == ["motion", "temperature", "battery"], info["devices"][:1]
+    assert len(info["nodes"]) == 34 and info["properties"] and next(x for x in info["devices"] if x["id"] == M)["props"] == ["motion", "temperature", "battery"], info["devices"][:1]
     print("20 saving, single trigger ('ends' too), test run, variables, duplicating, export without addresses, the import checks nodes")
 
     # 21) Outdated flows: visible with a hint, do not run, can only be deleted

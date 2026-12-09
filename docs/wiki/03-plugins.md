@@ -10,7 +10,7 @@ Alle Plugins findest du unter *System → Plugins*. Jede Kachel zeigt Zustand, S
 - Nach einer abgelehnten Anmeldung wartet ComfyOS, statt es weiter zu versuchen. So sperrt sich kein Konto.
 - Gibt es dasselbe Gerät in zwei Plugins (etwa eine Hue-Lampe in der Home Base und an der Bridge), zeigt ComfyOS es nur einmal.
 
-**Übersicht:** [Philips Hue](#philips-hue) · [FRITZ!Box](#fritzbox) · [Home Base](#home-base-magenta-smarthome) · [MQTT](#mqtt-zigbee2mqtt-tasmota-esphome) · [Matter](#matter-alexa-apple-home-google-home) · [Sonos](#sonos) · [Netzwerk](#netzwerk-anwesenheit) · [Eigene Plugins](#eigene-plugins)
+**Übersicht:** [Philips Hue](#philips-hue) · [FRITZ!Box](#fritzbox) · [Home Base](#home-base-magenta-smarthome) · [MQTT](#mqtt-zigbee2mqtt-tasmota-esphome) · [Matter](#matter-alexa-apple-home-google-home) · [Sonos](#sonos) · [Netzwerk](#netzwerk-anwesenheit) · [KI-Assistent](#ki-assistent) · [Eigene Plugins](#eigene-plugins)
 
 ---
 
@@ -85,6 +85,21 @@ Zeigt, ob ein Gerät im Heimnetz erreichbar ist. Typisch: „Handy im WLAN“ he
 3. **Jetzt prüfen** zeigt, ob das Gerät antwortet.
 
 **Gut zu wissen:** Handys schlafen. Als abwesend gilt ein Gerät deshalb erst nach einer einstellbaren Zeit ohne Antwort (Vorgabe 10 Minuten). Mit FRITZ!Box ist deren Anwesenheit zuverlässiger.
+
+## KI-Assistent
+
+Beantwortet Fragen zu deinem Zuhause und schaltet auf Wunsch – per Text im Knopf oben rechts oder aus einem Flow.
+
+1. In der Kachel **KI-Assistent** den Anbieter wählen: Claude, ChatGPT, Mistral oder ein lokales Modell im Heimnetz (Ollama, LM Studio …).
+2. Den API-Schlüssel des Anbieters eintragen, beim lokalen Modell Adresse und Modellname. **Verbindung testen** zeigt, ob es klappt.
+3. Festlegen, was er darf: erst fragen, direkt oder nie schalten; welche Gerätearten; auf Wunsch nur bestimmte Räume.
+
+**Gut zu wissen:**
+
+- Der Assistent sieht nie deine Adresse, deinen genauen Standort (nur ungefähre Koordinaten auf etwa 100 km für Wetter und Sonnenzeiten), wer zu Hause ist oder Kennungen deiner Geräte. Bei Cloud-Anbietern gehen Ersatznamen wie „Lampe 3“ hinaus.
+- Geschaltet wird über ComfyOS: gesperrte Geräte bleiben gesperrt, jede Schaltung steht im Ereignisprotokoll.
+- Jeder Schlüssel geht nur an seinen Anbieter. Unterhaltungen werden nicht gespeichert. Die Kosten beim Anbieter trägst du.
+- In Flows (Baustein „Plugin-Aktion“) schaltet er nur, wenn „Darf in Flows schalten“ an ist.
 
 ## Eigene Plugins
 

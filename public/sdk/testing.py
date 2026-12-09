@@ -33,7 +33,8 @@ process: ``feed()`` plays what the helper would print, ``sent`` records what the
     context.helper.feed({"type": "ready"})
 
 Plugins with a permission (``"access"`` in the manifest) see the devices in ``context.device_views``;
-``context.commands`` records what they switch, and ``context.change(...)`` plays a change.
+``context.commands`` records what they switch, and ``context.change(...)`` plays a change. With
+``"weather"`` they get ``context.weather_view`` from ``context.weather()``.
 
 Plugins that use UDP in the home network (``"udp": true`` in the manifest) get a ``FakeDatagram``
 from ``context.open_datagram``: ``sent`` records what the plugin sends, ``feed()`` plays a datagram
@@ -57,7 +58,7 @@ import httpx
 
 from plugin_api import (ACCESS_KINDS, API_REVISION, API_VERSION, PRESS_KINDS, PRESS_SHORT, ConnectionRefused, DeviceLocked,
                         DeviceUnreachable, DeviceView, HeatingChanges, HomeMode, PluginError, RemoteRoutine, SceneView,
-                        SsdpAnswer)
+                        SsdpAnswer, WeatherView)
 
 StreamHandler = Callable[[str, int], Awaitable[tuple[Any, Any]]]
 
@@ -338,6 +339,7 @@ class FakeContext:
         self.device_views: list[DeviceView] = []                # what all_devices() returns
         self.scene_views: list[SceneView] = []                  # what scenes() returns
         self.home_mode = "PRESENT"                              # what home_state() returns
+        self.weather_view = WeatherView(available=False, reason="Kein Wetter im Test", sunrise="07:30", sunset="17:00")
         self.commands: list[tuple[str, dict[str, Any]]] = []    # every command() call that went through
         self.command_error: Exception | None = None             # raise this from the next command() calls
         self.room_light_calls: list[tuple[str | None, bool, float | None]] = []
@@ -526,3 +528,8 @@ class FakeContext:
         self._need("home")
         self.home_calls.append(state)
         self.home_mode = state
+
+    async def weather(self) -> WeatherView:
+        """Return ``weather_view`` (permission ``"weather"``)."""
+        self._need("weather")
+        return self.weather_view

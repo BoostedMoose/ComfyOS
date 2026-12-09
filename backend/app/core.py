@@ -14,12 +14,13 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from datetime import datetime
 
 from fastapi import HTTPException, Request, Response
 
 from . import (alerts, auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
                heating_scheduler, heating_sync, history, home_store, license, plugins, power_store, push, room_assign,
-               routines_store, scenes_store, tasks)
+               routines_store, scenes_store, tasks, weather)
 from .plugin_api import Plugin, PluginError
 from .paths import app_version, ensure_dirs
 
@@ -340,6 +341,41 @@ async def _plugin_home(plugin_id: str, state: str) -> dict:
     return await apply_home(state, f"plugin:{plugin_id}")
 
 
+async def _plugin_weather() -> dict:
+    """Weather for a plugin with the permission "weather" (since revision 9): current values, the next hours, titles
+    of warnings in force and today's sun times. Never the address or the place name; coordinates only in whole
+    degrees. The weather is only asked when it is switched on in the floor plan (the same query as the home page)."""
+    plan = floorplan_store.get()
+    geo = weather._read_cache() if not demo.active() else {}
+    lat, lon = (geo["lat"], geo["lon"]) if isinstance(geo.get("lat"), (int, float)) and isinstance(geo.get("lon"), (int, float)) else (None, None)
+    now = datetime.now()
+    sun = flow_engine.sun_times(lat if lat is not None else flow_engine.FALLBACK_GEO[0],
+                                lon if lon is not None else flow_engine.FALLBACK_GEO[1], now.date())
+    minute = now.hour * 60 + now.minute
+    hm = lambda m: f"{m // 60:02d}:{m % 60:02d}"   # noqa: E731
+    out: dict = {"available": False, "reason": "", "latitude": lat, "longitude": lon,
+                 "sunrise": hm(sun[0]) if sun else None, "sunset": hm(sun[1]) if sun else None,
+                 "dark": bool(sun) and not (sun[0] <= minute < sun[1])}
+    if not plan.get("weather", True):
+        out["reason"] = "Das Wetter ist im Grundriss ausgeschaltet."
+        return out
+    if not plan.get("address") and not demo.active():
+        out["reason"] = "Im Grundriss ist keine Adresse eingetragen."
+        return out
+    data = await weather.current(plan.get("address"))
+    if not data.get("available"):
+        out["reason"] = str(data.get("reason") or "Wetter nicht verfügbar.")
+        return out
+    warnings = await weather.alerts(plan.get("address")) if plan.get("warnings", True) else []
+    out.update(available=True, temperature=data.get("temperature"), apparent=data.get("apparent"),
+               humidity=data.get("humidity"), wind_kmh=data.get("wind"), condition=data.get("label") or "",
+               is_day=bool(data.get("is_day", True)), today_max=data.get("max"), today_min=data.get("min"),
+               hours=[{"time": h.get("time"), "temperature": h.get("temperature"), "rain_chance": h.get("pop"),
+                       "condition": h.get("label")} for h in (data.get("today") or [])[:12]],
+               warnings=[w.get("headline") or w.get("event") for w in warnings if w.get("active")])
+    return out
+
+
 def source_tag(source: str, d: dict | None = None) -> str:
     """Suffix for the event log that says who switched: " (Flow)" or " (durch <plugin>)". If a plugin switches
     one of its own devices, it is already named as the switching path – then no suffix."""
@@ -416,7 +452,7 @@ def system_status() -> dict:
     else:
         message = "Verbunden: " + ", ".join(i["name"] for i in items)
     return {"configured": bool(items), "connected": bool(items) and not down, "message": message,
-            "items": connection_items(items)}
+            "items": connection_items(items), "panels": plugins.panels()}
 
 
 def effective(devices: list[dict]) -> list[dict]:
@@ -591,7 +627,8 @@ async def startup():
         apply_home=lambda s: apply_home(s, "flow"), apply_routine=lambda k: apply_routine(k, "flow"),
         apply_scene=lambda sid, rooms, devs, group=None: apply_scene(sid, rooms, devs, group, source="flow"),
         stop_scene=lambda keys, restore=True: stop_scene(keys, restore, source="flow"),
-        set_lock=flow_set_lock, switch_locked=lambda d, s: apply_device(d, s, LOCK_SOURCE), push=flow_push)
+        set_lock=flow_set_lock, switch_locked=lambda d, s: apply_device(d, s, LOCK_SOURCE), push=flow_push,
+        plugin_action=plugins.run_flow_action)
     tasks.spawn("flow", flow_engine.engine.loop)
     code = auth.setup_code()
     print(f"\n  ComfyOS {app_version()} läuft.")
@@ -850,7 +887,7 @@ plugins.on_device_gone = _plugin_device_gone
 plugins.on_button_pressed = _plugin_button_pressed
 plugins.access_hooks.update(devices=_plugin_all_devices, command=_plugin_command, room_lights=_plugin_room_lights,
                             scenes=_plugin_scenes, house_scene=_plugin_house_scene, home_state=_plugin_home_state,
-                            home=_plugin_home)
+                            home=_plugin_home, weather=_plugin_weather)
 
 
 def restart_soon(delay: float = 1.0) -> None:

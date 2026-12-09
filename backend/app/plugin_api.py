@@ -1,4 +1,4 @@
-"""ComfyOS plugin API, version 1 (revision 7).
+"""ComfyOS plugin API, version 1 (revision 9).
 
 This module is the only part of ComfyOS a plugin may import. It contains types and
 base classes, no behaviour of the core. A copy is published as ``public/sdk/plugin_api.py``.
@@ -28,8 +28,8 @@ Rules every plugin follows (see ``public/CONTRIBUTING.md``):
   clients yourself.
 * Start another program only through :meth:`PluginContext.start_helper`, and only when
   the manifest declares it (``"helper": {"desc": "…"}``). Never use ``subprocess`` yourself.
-* Devices of other plugins, rooms, scenes and the home state are reachable only with a
-  permission in the manifest (``"access": ["devices", "rooms", "scenes", "home"]``).
+* Devices of other plugins, rooms, scenes, the home state and the weather are reachable only
+  with a permission in the manifest (``"access": ["devices", "rooms", "scenes", "home", "weather"]``).
 * Keep credentials in :attr:`PluginContext.secrets`, never in settings, logs or errors.
 * Switch devices only inside :meth:`Plugin.command`. The core checks the device lock
   before it calls that method.
@@ -66,6 +66,12 @@ Revision history
     8   ``Device.part_of``: a further part of another device of the same plugin (the surround
         speaker of a sound bar, the second box of a stereo pair) names that device; it plays with
         it on the floor plan (ComfyOS 0.27.4)
+    9   weather by permission: manifest ``"access": ["weather"]``, ``PluginContext.weather``,
+        :class:`WeatherView`, :class:`WeatherHour` (sun times and coordinates rounded to whole
+        degrees, never the address); a button in the top bar: manifest ``"panel"`` and
+        ``panel(body, tools)`` in ``static/settings.js``; flow actions: :class:`FlowAction`,
+        ``Plugin.flow_actions`` and ``Plugin.run_flow_action`` for the flow node "Plugin-Aktion"
+        (ComfyOS 0.37)
 """
 from __future__ import annotations
 
@@ -77,7 +83,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Mapping, Protocol, Sequence
 
 API_VERSION = 1
-API_REVISION = 8
+API_REVISION = 9
 
 # ---------------------------------------------------------------------------
 # Vocabulary
@@ -165,7 +171,8 @@ ACCESS_DEVICES = "devices"         # see and switch every device of ComfyOS (all
 ACCESS_ROOMS = "rooms"             # switch the lights of a whole room or of the home (room_lights)
 ACCESS_SCENES = "scenes"           # list, start and stop house scenes (scenes, house_scene)
 ACCESS_HOME = "home"               # read and set "at home" / "away" (home_state, home)
-ACCESS_KINDS = (ACCESS_DEVICES, ACCESS_ROOMS, ACCESS_SCENES, ACCESS_HOME)
+ACCESS_WEATHER = "weather"         # read the weather and the sun times, without the address (weather; since revision 9)
+ACCESS_KINDS = (ACCESS_DEVICES, ACCESS_ROOMS, ACCESS_SCENES, ACCESS_HOME, ACCESS_WEATHER)
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +373,65 @@ class ScenePalette:
     groups: list[str] = field(default_factory=list)   # rooms or zones the scene belongs to on the hub (information only)
     dynamic: bool = False                        # the colours keep rotating
     image_id: str | None = None                  # preview image, fetched with Plugin.scene_image
+
+
+# ---------------------------------------------------------------------------
+# Weather (permission "weather", since revision 9)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class WeatherHour:
+    """One hour of the forecast."""
+
+    time: str                                    # local time of day, "14:00"
+    temperature: float | None = None             # °C
+    rain_chance: float | None = None             # % probability of precipitation
+    condition: str = ""                          # "Regen", "Teilweise bewölkt" …
+
+
+@dataclass
+class WeatherView:
+    """The weather at home as a plugin with the permission ``"weather"`` sees it.
+
+    It never holds the address, the name of the place or exact coordinates: ``latitude`` and
+    ``longitude`` are rounded to whole degrees (about 100 km). ``sunrise``/``sunset`` are
+    computed by ComfyOS; they exist even when the weather itself is switched off.
+    """
+
+    available: bool                              # current weather is known (address entered, weather on, service reached)
+    reason: str = ""                             # why not, when ``available`` is False
+    temperature: float | None = None             # °C outside
+    apparent: float | None = None                # °C as it feels
+    humidity: float | None = None                # % relative humidity outside
+    wind_kmh: float | None = None
+    condition: str = ""                          # "Klar", "Regen" …
+    is_day: bool = True
+    today_max: float | None = None
+    today_min: float | None = None
+    sunrise: str | None = None                   # local time "07:42"; None in polar day or night
+    sunset: str | None = None
+    dark: bool = False                           # the sun is down right now
+    latitude: int | None = None                  # whole degrees; None without an address
+    longitude: int | None = None
+    hours: list[WeatherHour] = field(default_factory=list)      # the next hours
+    warnings: list[str] = field(default_factory=list)          # titles of official weather warnings in force
+
+
+# ---------------------------------------------------------------------------
+# Flow actions (since revision 9)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class FlowAction:
+    """Something the plugin does when a flow asks it to (flow node "Plugin-Aktion").
+
+    The flow hands over a text (with its placeholders filled in); :meth:`Plugin.run_flow_action`
+    returns a text the flow can keep in a variable.
+    """
+
+    id: str                                      # stable id inside the plugin, ``[a-z][a-z0-9_]*``
+    label: str                                   # shown in the flow editor, in the language of the interface
+    hint: str = ""                               # one sentence for the editor: what the text is for
 
 
 # ---------------------------------------------------------------------------
@@ -696,6 +762,13 @@ class PluginContext(Protocol):
     async def home(self, state: str) -> None:
         """Set ``"PRESENT"`` or ``"AWAY"``; the heating routine mapped to it becomes active (permission ``"home"``)."""
 
+    async def weather(self) -> WeatherView:
+        """Return the weather at home and today's sun times (permission ``"weather"``, since revision 9).
+
+        Never the address or exact coordinates. When the weather is switched off or no address is
+        entered, ``available`` is False and only the sun times are filled in.
+        """
+
     def live_audio_url(self, host: str) -> str:
         """Return the address under which the device at ``host`` fetches the sound a browser sends right now.
 
@@ -812,6 +885,21 @@ class Plugin:
         The browser never loads pictures from elsewhere; ComfyOS fetches them through this method.
         """
         return None
+
+    # -- flow actions (since revision 9) --------------------------------------
+
+    def flow_actions(self) -> list[FlowAction]:
+        """Return what flows may ask the plugin to do (flow node "Plugin-Aktion"); empty = nothing."""
+        return []
+
+    async def run_flow_action(self, action_id: str, text: str) -> str:
+        """Run one of :meth:`flow_actions` for a flow and return a short text for it (at most 2000 characters).
+
+        ``text`` is what the user wrote into the node, placeholders already filled in. Raise
+        :class:`PluginError` with a message for the user when it cannot be done; ComfyOS ends the
+        flow run with that message. ComfyOS waits at most 90 seconds.
+        """
+        raise PluginError("Dieses Plugin bietet keine Flow-Aktionen.")
 
     # -- rooms (only for hubs with ``manages_rooms = True``) -----------------
 

@@ -2,6 +2,31 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.37.0 – 2026-12-09
+
+### Neu
+
+- **KI-Assistent.** Sprich mit deinem Zuhause: „Ist irgendwo noch Licht an?“, „Mach das Wohnzimmer gemütlich“, „Wird es heute noch regnen?“. Der Assistent antwortet und schaltet auf Wunsch. Du wählst unter *System → Plugins → KI-Assistent* zwischen Claude, ChatGPT, Mistral und einem lokalen Modell in deinem Heimnetz (Ollama, LM Studio …) und trägst den Schlüssel des Anbieters ein. Danach erscheint oben rechts ein eigener Knopf. Mit dem Schalter der Kachel schaltest du den Assistenten jederzeit aus. Wie alle Plugins ist er in Basic enthalten; die Kosten beim Anbieter trägst du selbst.
+- **Du bestimmst, was er darf.** Standardmäßig fragt der Assistent erst nach („Soll ich das ausführen?“), bevor er schaltet; alternativ schaltet er direkt oder nie. Lampen, Steckdosen, Lautsprecher und Szenen sind erlaubt, Rollläden, Solltemperaturen und Zuhause/Abwesend schaltest du bei Bedarf frei. Auf Wunsch sieht er nur ausgewählte Räume. Gesperrte Geräte bleiben gesperrt, jede Schaltung steht im Ereignisprotokoll.
+- **Deine Daten bleiben bei dir.** Der Assistent sieht nur Geräte, Räume, Szenen und das Wetter mit Sonnenauf- und -untergang – nie deine Adresse, deinen genauen Standort (nur ungefähre Koordinaten auf etwa 100 km), wer zu Hause ist oder Kennungen deiner Geräte. Bei Cloud-Anbietern gehen statt deiner Namen Ersatznamen wie „Lampe 3“ oder „Raum 2“ hinaus; die Antwort zeigt wieder deine Namen. Gefragt wird nur, wenn du fragst. Unterhaltungen werden nicht gespeichert.
+- **KI in Flows.** Der neue Baustein „Plugin-Aktion“ (Basic) gibt einen Text an den Assistenten – etwa „Wenn es draußen dunkel und kalt ist, mach im Wohnzimmer warmes Licht“ – und legt die Antwort auf Wunsch in einer Variable ab. Schalten darf der Assistent in Flows nur, wenn du es eigens erlaubst.
+
+### Verbessert
+
+- **Offenes auf einen Blick.** Fährst du mit der Maus über ein Objekt im Grundriss, das ein Board trägt – etwa den Kühlschrank mit der Einkaufsliste –, zählt die kleine Infoblase jetzt auf, was dort noch offen ist. Bei Kanban gilt alles außer der letzten Spalte („Erledigt“) als offen.
+- **Pinnwand auf der Startseite.** Neben „Geräte online“, „Ø Raumtemperatur“ und Co. steht jetzt die Kachel „Pinnwand“: wie viel offen ist und was neu ist. Antippen öffnet die Pinnwand. In der Ansicht „Grundriss“ steht sie in der Schaltzentrale und erscheint unten in der Leiste, sobald etwas Neues da ist.
+- **Zurück mit dem Notiz-Symbol.** Ist die Pinnwand offen, bringt dich ein weiterer Tipp auf das Notiz-Symbol oben rechts zurück dorthin, wo du vorher warst.
+- **Board im Grundriss direkt von der Pinnwand.** Unter *Board bearbeiten* wählst du jetzt bei „Im Grundriss“, an welchem Objekt das Board hängt – oder stellst es als neues Objekt neben ein Gerät. Der Weg über den Grundriss-Editor bleibt.
+
+### Behoben
+
+- **Fläche unter dem Heizverlauf.** Seit der grauen Linie für „Kein Kontakt“ wurde die farbige Fläche unter der Temperaturkurve an solchen Stellen schräg abgeschnitten. Sie reicht jetzt wieder überall bis zur Achse.
+
+### Hinweise
+
+- Der KI-Assistent ist nach dem Update eingeschaltet, sendet aber nichts, solange kein Schlüssel (oder beim lokalen Modell keine Adresse) eingetragen ist. Unter *System → Datenschutz* siehst du, welcher Anbieter aktiv ist.
+- Eigene Plugins können ab jetzt Wetter und Sonnenzeiten lesen, einen Knopf in der oberen Leiste mitbringen und Flows Aktionen anbieten (Plugin-API Revision 9).
+
 ## 0.36.0 – 2026-12-08
 
 ### Neu
