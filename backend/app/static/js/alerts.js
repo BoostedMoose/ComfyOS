@@ -53,7 +53,7 @@
   A.dismiss = async key => {
     try {
       await HO.api('alerts/dismiss', { method: 'POST', body: { key } })
-      A.active().forEach(a => { if (a.key === key) a.dismissed = true })
+      A.active().concat((A.data && A.data.active) || []).forEach(a => { if (a.key === key) a.dismissed = true })
     } catch (e) { HO.toast(e.message, 'bad') }
   }
 
@@ -153,16 +153,21 @@
   const ruleRow = r => `<div class="li"><div class="grow"><b>${esc(r.name)}</b><div class="tiny muted">${esc(summary(r))}${r.push ? ' · Push' : ''}</div></div>
       <button type="button" class="btn sm" data-al-edit="${esc(r.id)}" aria-label="${esc(r.name)} bearbeiten">Bearbeiten</button>
       <button type="button" class="room-switch${r.on ? ' on' : ''}" data-al-on="${esc(r.id)}" role="switch" aria-checked="${r.on}" aria-label="${esc(r.name)} ein/aus"></button></div>`
-  // The notices raised right now, with "Ausblenden" for those still shown.
+  // The notices raised right now as a collapsible group, closed until opened (since 0.37 – before an open list above the
+  // watchers); its head carries the dot of the worst notice still shown and the count. "Ausblenden" for those still shown.
+  // From the data of the tile – the system page may be open without the overview of the home page.
   function activeHTML() {
-    const list = A.active()
+    const list = A.data.active || A.active()
     if (!list.length) return ''
     const since = ts => fmtHold(Math.max(1, Math.round((Date.now() / 1000 - ts) / 60)))
-    return `<div class="eyebrow mt14">Gerade gemeldet</div><div class="list">${list.map(a => `<div class="li">
+    const shown = list.filter(a => !a.dismissed), bad = shown.some(a => a.level === 'bad')
+    const state = bad ? 'Alarm' : shown.length ? 'Hinweis' : 'Alle ausgeblendet'
+    return `<details class="mgroup" data-g="now"${open.now ? ' open' : ''}><summary><span class="row g8"><span class="statusdot ${bad ? 'bad' : shown.length ? 'warn' : ''}" role="img" aria-label="${state}" title="${state}"></span>Gerade gemeldet</span>
+      <span class="badge">${list.length}</span></summary><div class="mlist"><div class="list">${list.map(a => `<div class="li">
         <span class="statusdot ${a.level === 'bad' ? 'bad' : 'warn'}" role="img" aria-label="${a.level === 'bad' ? 'Alarm' : 'Hinweis'}"></span>
         <div class="grow"><b>${esc(a.title)}</b><div class="small muted">${esc(a.place)}${a.detail ? ': ' + esc(a.detail) : ''}</div>
         <div class="tiny muted">seit ${esc(since(a.since))}${a.dismissed ? ' · ausgeblendet' : ''}</div></div>
-        ${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}</div>`).join('')}</div>`
+        ${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}</div>`).join('')}</div></div></details>`
   }
   // The whole tile from A.data.
   function cardBody() {
@@ -174,8 +179,7 @@
     return `<p class="small muted">Die Wächter melden, wenn etwas länger außerhalb des Sollbereichs bleibt – am Gerät, im Grundriss und unter „Handlungsbedarf“, mit Push auch auf dem Handy.</p>
       ${d.outdated ? `<div class="notice warn mt12">${HO.icon('warn', 'sm')}<div>Die Wächter stammen aus einer anderen Version von ComfyOS und gelten nicht. Es gelten die Standardwerte; die nächste Änderung ersetzt sie.</div></div>` : ''}
       <div data-al-push></div>
-      ${activeHTML()}
-      <div class="mgroups">${GROUPS.map(g => group(g[0], g[1], g[2].map(id => byId[id]).filter(Boolean))).join('')}
+      <div class="mgroups">${activeHTML()}${GROUPS.map(g => group(g[0], g[1], g[2].map(id => byId[id]).filter(Boolean))).join('')}
         ${group('own', 'Eigene Wächter', own, `${own.length ? '' : '<p class="small muted m0 mt8 mb8">Eigene Grenzen für einen Messwert oder einen Zustand – zum Beispiel die Temperatur im Gefrierschrank, eine Steckdose, die zu lange Strom zieht, oder eine Kühlschranktür, die offen bleibt.</p>'}
           <div class="form-actions mt8"><button type="button" class="btn sm" data-al-new ${own.length >= d.limits.own ? 'disabled' : ''}>${HO.icon('plus', 'sm')} Wächter anlegen</button></div>`)}</div>`
   }

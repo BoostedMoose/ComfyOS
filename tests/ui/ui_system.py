@@ -92,7 +92,8 @@ def run(p, engine, name, **ctx_args):
     ctx.grant_permissions(["clipboard-read", "clipboard-write"]) if engine == "chromium" else None
     page = ctx.new_page()
     errs = []
-    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errs.append(str(e)))
     shot = lambda n, **kw: page.screenshot(path=str(SHOTS / f"{name}-{n}.png"), **kw)  # noqa: E731
 
     # ---------- System: Hue koppeln/importieren, Home-Base-Liste
@@ -156,6 +157,39 @@ def run(p, engine, name, **ctx_args):
     if narrow:
         problems.append(f"{name}: external connections: dot, short title or full width missing: {narrow}")
     page.locator("#egressCard").screenshot(path=str(SHOTS / f"{name}-0c-egress.png"))
+    # Tile "Wächter" (since 0.37): the notices raised right now are a closed group "Gerade gemeldet" in front of the
+    # watchers – its head with the dot of the worst notice still shown and the count; opened, each one with "Ausblenden"
+    try:
+        page.wait_for_selector("#alertsCard [data-al-body] .mgroups", timeout=8000)
+        # two notices for one loading of the tile (one alarm shown, one hint hidden), then the real answer again
+        def with_notices(route):
+            """The real answer of /api/alerts with the two notices."""
+            resp = route.fetch()
+            body = resp.json()
+            body["active"] = [
+                {"key": "k1", "type": "frost", "level": "bad", "title": "Frostgefahr", "place": "Keller", "detail": "4 °C",
+                 "since": time.time() - 900},
+                {"key": "k2", "type": "humid_high", "level": "warn", "title": "Luft sehr feucht", "place": "Bad", "detail": "78 %",
+                 "since": time.time() - 3600, "dismissed": True}]
+            route.fulfill(response=resp, json=body)
+        page.route("**/api/alerts", with_notices)
+        try:
+            page.evaluate("() => HO.alerts.mount(document)")
+        finally:
+            page.unroute("**/api/alerts", with_notices)
+        page.wait_for_selector('#alertsCard details.mgroup[data-g="now"]', state="attached", timeout=5000)
+        now = page.evaluate("""() => { const g = document.querySelector('#alertsCard details.mgroup[data-g="now"]')
+            return { open: g.open, first: g === document.querySelector('#alertsCard details.mgroup'),
+              bad: !!g.querySelector('summary .statusdot.bad[aria-label]'), count: +g.querySelector('summary .badge').textContent,
+              rows: g.querySelectorAll('.li').length, hide: g.querySelectorAll('[data-al-dismiss]').length,
+              loose: !!document.querySelector('#alertsCard [data-al-body] > .list') } }""")
+        if now != {"open": False, "first": True, "bad": True, "count": 2, "rows": 2, "hide": 1, "loose": False}:
+            problems.append(f"{name}: Wächter: the notices are not a closed group \"Gerade gemeldet\" with dot and count: {now}")
+        page.click('#alertsCard details.mgroup[data-g="now"] > summary')
+        page.locator("#alertsCard").screenshot(path=str(SHOTS / f"{name}-0d-waechter.png"))
+        page.evaluate("() => HO.alerts.mount(document)")
+    except Exception as e:
+        problems.append(f"{name}: Wächter: tile or notices missing ({type(e).__name__})")
     # System page in columns (since 0.19.2): two on the desktop (default), one on the phone; columns flush at the top, about equally long,
     # no tile with a gap at the top (0.19.1: `.card + .card` gave plugin tiles 16 px)
     # The tiles load their content later and redistribute in the first seconds (HO.tileGrid): measuring only

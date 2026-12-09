@@ -30,15 +30,18 @@ operator: everything in Basic; shown in the app and as push; limits per device t
   - the event log (kind `alert`, symbol bell, filter "Wächter").
 - **Tile "Wächter"** under System (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
   (`details.mgroup` – Heizung, Raumklima, Geräte und Sicherheit, Eigene Wächter) with a badge on/total; per row the condition
-  in words, "Bearbeiten" and a `.room-switch`; the list "Gerade gemeldet" with "Ausblenden"; "Eigenen Wächter anlegen"; the push
+  in words, "Bearbeiten" and a `.room-switch`; the notices raised right now with "Ausblenden"; "Eigenen Wächter anlegen"; the push
   switch of this browser (`PUT /api/alerts/device`; without push on this browser a hint to "Benachrichtigungen" instead).
+  Since 0.37 the notices are the first group, `details.mgroup[data-g="now"]` "Gerade gemeldet" (before an open list above the
+  groups): closed until opened (the state survives a redraw like the other groups), the head with the dot of the worst notice
+  still shown (`bad`/`warn`, grey when all are hidden; the word in `aria-label`) and the count of all notices.
 - **Dialog of a watcher** (`ruleSheet`): name (own ones), "Messwert"/"Zustand" as `.seg`, value, limits or difference, how long,
   "Gerätetypen"/"Einzelne Geräte" as `.seg` with chips or a checkbox list, push, the devices with their own values ("Entfernen").
   "Zurücksetzen" for a built-in watcher, "Löschen" for an own one (with `HO.confirm`), "Speichern"/"Anlegen".
 - **Device dialog:** a group "Wächter" lists the watchers that look at the device, "Anpassen" opens `excSheet` – "Wie alle",
   "Eigene Werte" or "Aus" for this device.
 - **Push tile "Dieses Gerät":** the eyebrow says "Dieses Gerät" (before "Flow"); the text names flows, the pinboard and the watchers.
-- **Tests:** `ui_system` (tile), `ui_home` (flags); `core/test_alerts`.
+- **Tests:** `ui_system` (tile; since 0.37 the closed group "Gerade gemeldet" with dot and count), `ui_home` (flags); `core/test_alerts`.
 
 ### Heating history: "Kein Kontakt" instead of a gap
 

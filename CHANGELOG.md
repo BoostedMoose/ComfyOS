@@ -17,6 +17,7 @@ Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutze
 - **Pinnwand auf der Startseite.** Neben „Geräte online“, „Ø Raumtemperatur“ und Co. steht jetzt die Kachel „Pinnwand“: wie viel offen ist und was neu ist. Antippen öffnet die Pinnwand. In der Ansicht „Grundriss“ steht sie in der Schaltzentrale und erscheint unten in der Leiste, sobald etwas Neues da ist.
 - **Zurück mit dem Notiz-Symbol.** Ist die Pinnwand offen, bringt dich ein weiterer Tipp auf das Notiz-Symbol oben rechts zurück dorthin, wo du vorher warst.
 - **Board im Grundriss direkt von der Pinnwand.** Unter *Board bearbeiten* wählst du jetzt bei „Im Grundriss“, an welchem Objekt das Board hängt – oder stellst es als neues Objekt neben ein Gerät. Der Weg über den Grundriss-Editor bleibt.
+- **Aufgeräumte Wächter.** Was die Wächter gerade melden, steht unter *System → Wächter* jetzt in einer eingeklappten Liste „Gerade gemeldet“ – wie die Wächter selbst. Ihr Kopf zeigt die Zahl der Hinweise und mit einem roten oder gelben Punkt, ob ein Alarm dabei ist. Aufklappen zeigt alle Hinweise mit „Ausblenden“.
 
 ### Behoben
 
