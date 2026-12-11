@@ -216,7 +216,8 @@
     shell()
     await HO.refreshDemo()
     await HO.refreshLicense()
-    try { var cfg = await HO.api('settings'); if (cfg.accent_color) HO.applyAccent(cfg.accent_color) } catch (e) {}
+    // also without an own colour: a colour this device kept from before (another installation, the demo) goes again
+    try { var cfg = await HO.api('settings'); HO.applyAccent(cfg.accent_color || '') } catch (e) { /* settings not readable: the colour kept on this device stays */ }
     HO.memos.start()
     HO.alerts.start()
     HO.go(location.hash.slice(1) || 'home', true)

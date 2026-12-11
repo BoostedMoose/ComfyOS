@@ -287,7 +287,8 @@ print("4 a round: stored, logged, one push (not to browsers that switched it off
       "also not after a restart; ended ones logged as fixed; without push no message")
 
 # ------------------------------------------------------------------ 5) routes
-ROUTES = [("GET", "/api/alerts"), ("PUT", "/api/alerts/rules"), ("POST", "/api/alerts/dismiss"), ("PUT", "/api/alerts/device")]
+ROUTES = [("GET", "/api/alerts"), ("PUT", "/api/alerts/rules"), ("POST", "/api/alerts/dismiss"), ("POST", "/api/alerts/clear"),
+          ("PUT", "/api/alerts/device")]
 core.publish = real_publish
 with TestClient(main.app) as client:
     for method, url in ROUTES:
@@ -317,8 +318,23 @@ with TestClient(main.app) as client:
     assert code(client.put("/api/alerts/device", json={"endpoint": EPS["tablet"], "push": True})) == {"linked": True, "push": True}
     assert push.id_for(EPS["tablet"]) not in als.muted()
     code(client.put("/api/alerts/device", json={"endpoint": "kurz"}), 422)
-print("5 routes: only signed in; watchers, notices, hiding and push per browser; limits answered with 422; the home page "
-      "carries the notices")
+    # since 0.38.0 "Löschen": one or all notices go – logged – and their watchers start from nothing
+    code(client.post("/api/alerts/clear", json={}), 400)
+    code(client.post("/api/alerts/clear", json={"key": "gibt|es-nicht"}), 404)
+    left = len(als.get()["active"]) - 1
+    assert code(client.post("/api/alerts/clear", json={"key": key}))["removed"] == 1 and key not in als.get()["active"]
+    assert any(e["message"].startswith("Gelöscht – ") for e in events.recent(20)), "deleting is not logged"
+    assert code(client.post("/api/alerts/clear", json={"all": True}))["removed"] == left and not als.get()["active"]
+    assert code(client.post("/api/alerts/clear", json={"all": True}))["removed"] == 0
+# a deleted notice comes again: its timers are gone, a condition that still holds raises it anew after its waiting time
+alerts._pending[False]["r|d"], alerts._clearing[False]["r|d"] = (1.0, 1), 1.0
+alerts.forget([{"key": "r|d", "title": "Frostgefahr", "place": "Keller"}])
+assert "r|d" not in alerts._pending[False] and "r|d" not in alerts._clearing[False]
+held = {"r|d": {"cond": True, "sig": 1, "hold": 5, "level": "warn"}}
+assert alerts._step(False, held, {}, 1000.0) == ([], []) and alerts._step(False, held, {}, 1000.0 + 5 * 60) == (["r|d"], [])
+alerts._pending[False].clear()
+print("5 routes: only signed in; watchers, notices, hiding, deleting (one or all; they come again while the condition holds) "
+      "and push per browser; limits answered with 422; the home page carries the notices")
 
 # ------------------------------------------------------------------ 6) backup, demo, supervision
 assert "alerts.json" in backup_store._DATA_FILES

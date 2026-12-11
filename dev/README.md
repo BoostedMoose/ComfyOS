@@ -247,7 +247,9 @@ The watchers "Wächter" (`alerts_store.py`, `alerts.py`, `api/alerts.py`):
    the condition (an alarm at once); nothing ends while the device list is incomplete
 4. A round (`tick`): stored, logged, one push (not to browsers that switched the watchers off), the pages hear it without the plugins;
    nothing twice, also not after a restart; one notice with its time, several as one message; ended ones as "Behoben"; no push without `push`
-5. Routes: all four only signed in; watchers, hiding (404 for an unknown notice), push per browser, limits 422; the home page carries the notices
+5. Routes: all five only signed in; watchers, hiding (404 for an unknown notice), deleting one or all (since 0.38.0: logged, 400/404,
+   the timers start from nothing – a condition that still holds raises the notice again after `hold`), push per browser, limits 422;
+   the home page carries the notices
 6. Backup file; the demo writes its own `alerts.json` and sends no push; the loop runs under supervision and in the live loop of the demo
 
 The sample file `tests/data/stores/alerts.json` belongs to `test_stores`; the attack on the routes is `security/test_inputs` C10e.

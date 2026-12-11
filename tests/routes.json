@@ -74,6 +74,7 @@
  "GET /api/update/github",
  "GET /api/weather",
  "GET /api/widgets",
+ "POST /api/alerts/clear",
  "POST /api/alerts/dismiss",
  "POST /api/audio/live/chunk",
  "POST /api/audio/live/play",

@@ -2,6 +2,23 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.38.0 – 2026-12-11
+
+### Neu
+
+- **Wächter-Hinweise löschen.** Neben „Ausblenden“ hat jeder Hinweis jetzt einen Papierkorb, bei mehreren Hinweisen gibt es „Alle löschen“ – in der Kachel „Wächter“ der Startseite und unter *System → Wächter*. Ein gelöschter Hinweis ist auf allen Geräten weg. Hält der Zustand noch an, meldet sich der Wächter nach seiner Wartezeit wieder, auch per Push. „Ausblenden“ versteckt einen Hinweis dagegen, bis alles wieder passt.
+
+### Verbessert
+
+- **Symbol in deiner Akzentfarbe.** Das kleine Symbol im Browser-Tab und das Symbol, das du mit „Zum Home-Bildschirm“ auf iPhone oder iPad legst, tragen jetzt deine Akzentfarbe statt immer Türkis.
+- **Farbe gleich beim Start.** Jedes Gerät merkt sich die Akzentfarbe. ComfyOS erscheint damit sofort in deiner Farbe, schon auf der Anmeldeseite.
+- **Wächter aufgeräumt.** Unter *System → Wächter* sind jetzt alle Listen eingeklappt, bis du sie öffnest.
+
+### Hinweise
+
+- Ein Symbol, das schon auf dem Home-Bildschirm liegt, behält seine alte Farbe – das legt iOS beim Hinzufügen fest. Für die neue Farbe das Symbol entfernen und in Safari über *Teilen → Zum Home-Bildschirm* neu hinzufügen.
+- Das Symbol einer auf Android oder am Computer installierten App bleibt vorerst Türkis.
+
 ## 0.37.1 – 2026-12-11
 
 ### Verbessert

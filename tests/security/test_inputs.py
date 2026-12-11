@@ -173,6 +173,7 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
         r = raw("PUT", "/api/alerts/rules", headers=hdr_json, body=json.dumps(body).encode())
         check(r["status"] in (200, 400, 422) and "Traceback" not in r["text"], f"C10e Wächter {str(body)[:40]!r} -> {r['status']}")
     for m, p, body in (("POST", "/api/alerts/dismiss", {"key": evil_id}), ("POST", "/api/alerts/dismiss", {"key": "x" * 3000}),
+                       ("POST", "/api/alerts/clear", {"key": evil_id}), ("POST", "/api/alerts/clear", {"key": "x" * 3000, "all": "ja"}),
                        ("PUT", "/api/alerts/device", {"endpoint": "file:///etc/passwd", "push": False}),
                        ("PUT", "/api/alerts/device", {"endpoint": "http://127.0.0.1/" + "x" * 2000, "push": True})):
         r = raw(m, p, headers=hdr_json, body=json.dumps(body).encode())

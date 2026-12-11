@@ -45,7 +45,7 @@ _events: deque[dict[str, Any]] = deque(maxlen=MAX_EVENTS)
 # Writing requests a session in the demo may send – everything that only changes data/demo/. Checked after DENIED.
 ALLOWED_WRITES = tuple(re.compile(p) for p in (
     r"^/api/demo/(stop|reset)$",
-    r"^/api/alerts/(rules|dismiss)$",
+    r"^/api/alerts/(rules|dismiss|clear)$",
     r"^/api/auth/logout$",
     r"^/api/devices/remove$",
     r"^/api/devices/.+/(command|lock|unlock|name|room)$",

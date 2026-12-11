@@ -55,7 +55,8 @@
     return { count: shown.length, tone: bad ? 'bad' : shown.length ? 'warn' : '',
       note: !shown.length ? 'Alles im Rahmen' : shown.length === 1 ? shown[0].title : shown.length + ' Hinweise' }
   }
-  // Dialog of the key figure: the notices raised right now, each with "Ausblenden", and the way to the watchers.
+  // Dialog of the key figure: the notices raised right now, each with "Ausblenden" and "Löschen", "Alle löschen" and the
+  // way to the watchers.
   A.sheet = () => {
     // The content: the notices, or that nothing is reported.
     const body = () => {
@@ -66,11 +67,28 @@
     const s = HO.sheet({ title: 'Wächter', body: `<div data-al-sheet>${body()}</div>`,
       actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'system' } }, { label: 'Fertig', kind: 'primary' }] })
     s.el.addEventListener('click', async e => {
-      const t = e.target.closest('[data-al-dismiss]')
-      if (!t) return
-      await A.dismiss(t.dataset.alDismiss)
+      if (!await noticeAction(e)) return
       HO.setHTML(s.el.querySelector('[data-al-sheet]'), body())
     })
+  }
+  // "Ausblenden", "Löschen" or "Alle löschen" on a list of notices (tile and dialog); true if one was tapped.
+  async function noticeAction(e) {
+    const t = e.target.closest('[data-al-dismiss], [data-al-clear], [data-al-clear-all]')
+    if (!t) return false
+    e.stopPropagation()
+    if (t.dataset.alDismiss) await A.dismiss(t.dataset.alDismiss)
+    else await A.clear(t.dataset.alClear || null)
+    return true
+  }
+  // Delete one notice (`key`) or all (null), since 0.38.0: gone on every device – while its condition still holds, its
+  // watcher raises it again after its waiting time (unlike "Ausblenden", which hides it until the condition is gone).
+  A.clear = async key => {
+    try {
+      await HO.api('alerts/clear', { method: 'POST', body: key ? { key } : { all: true } })
+      const keep = a => key ? a.key !== key : false, ov = HO.state.overview
+      if (ov && ov.alerts) ov.alerts = ov.alerts.filter(keep)
+      if (A.data && A.data.active) A.data.active = A.data.active.filter(keep)
+    } catch (e) { HO.toast(e.message, 'bad') }
   }
   // Hide a notice on every device until its condition is gone.
   A.dismiss = async key => {
@@ -194,7 +212,10 @@
         <span class="statusdot ${a.level === 'bad' ? 'bad' : 'warn'}" role="img" aria-label="${a.level === 'bad' ? 'Alarm' : 'Hinweis'}"></span>
         <div class="grow"><b>${esc(a.title)}</b><div class="small muted">${esc(a.place)}${a.detail ? ': ' + esc(a.detail) : ''}</div>
         <div class="tiny muted">seit ${esc(since(a.since))}${a.dismissed ? ' · ausgeblendet' : ''}</div></div>
-        ${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}</div>`).join('')}</div>`
+        <div class="row g8">${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}
+        <button type="button" class="btn-icon sm" data-al-clear="${esc(a.key)}" aria-label="${esc(a.title)} löschen" title="Löschen – kommt wieder, solange es anhält">${HO.icon('trash', 'sm')}</button></div></div>`).join('')}</div>
+      ${list.length > 1 ? `<div class="form-actions mt8"><button type="button" class="btn sm ghost" data-al-clear-all>${HO.icon('trash', 'sm')} Alle löschen</button></div>` : ''}
+      <p class="tiny muted m0 mt8">Ausblenden versteckt einen Hinweis, bis alles wieder passt. Gelöschte Hinweise kommen wieder, solange der Zustand anhält.</p>`
   }
   // The whole tile from A.data.
   function cardBody() {
@@ -210,7 +231,7 @@
         ${group('own', 'Eigene Wächter', own, `${own.length ? '' : '<p class="small muted m0 mt8 mb8">Eigene Grenzen für einen Messwert oder einen Zustand – zum Beispiel die Temperatur im Gefrierschrank, eine Steckdose, die zu lange Strom zieht, oder eine Kühlschranktür, die offen bleibt.</p>'}
           <div class="form-actions mt8"><button type="button" class="btn sm" data-al-new ${own.length >= d.limits.own ? 'disabled' : ''}>${HO.icon('plus', 'sm')} Wächter anlegen</button></div>`)}</div>`
   }
-  const open = { heat: true, own: true }
+  const open = {}     // every group closed until opened (since 0.38.0; before "Heizung" and "Eigene Wächter" were open)
   // Draw the tile again (after a change or a live message) – the open groups stay open.
   function redraw() {
     if (!box || !box.isConnected || !A.data) return
@@ -253,12 +274,12 @@
     if (card.__alBound) return      // mounted again on the same tile (push switched): its handler is there already
     card.__alBound = true
     card.addEventListener('click', async e => {
-      const t = e.target.closest('[data-al-edit], [data-al-on], [data-al-new], [data-al-dismiss], [data-al-mypush]')
+      if (await noticeAction(e)) return redraw()
+      const t = e.target.closest('[data-al-edit], [data-al-on], [data-al-new], [data-al-mypush]')
       if (!t) return
       e.stopPropagation()
       if (t.dataset.alEdit) return ruleSheet(A.data.rules.find(r => r.id === t.dataset.alEdit))
       if (t.hasAttribute('data-al-new')) return ruleSheet(null)
-      if (t.dataset.alDismiss) { await A.dismiss(t.dataset.alDismiss); return redraw() }
       if (t.dataset.alMypush) {
         try { await HO.api('alerts/device', { method: 'PUT', body: { endpoint: A.endpoint, push: t.dataset.alMypush === '1' } }) } catch (err) { HO.toast(err.message, 'bad') }
         return pushLine()

@@ -1,5 +1,5 @@
-"""Watchers ("Wächter", since 0.36): the watchers themselves, the notices they raised, hiding a notice and push per
-browser. Every change of the notices goes to the open pages as `{"type": "alerts", "active": […]}` – never to plugins.
+"""Watchers ("Wächter", since 0.36): the watchers themselves, the notices they raised, hiding and (since 0.38.0)
+deleting notices and push per browser. Every change of the notices goes to the open pages as `{"type": "alerts", "active": […]}` – never to plugins.
 """
 from __future__ import annotations
 
@@ -49,6 +49,12 @@ class DismissIn(BaseModel):
     key: str = Field(min_length=3, max_length=200)
 
 
+class ClearIn(BaseModel):
+    """The notice to delete – or all of them."""
+    key: str | None = Field(None, min_length=3, max_length=200)
+    all: bool = False
+
+
 class DeviceIn(BaseModel):
     """Push of the watchers on this browser: its push address and the wish (None = only ask)."""
     endpoint: str = Field(min_length=12, max_length=1000)
@@ -85,6 +91,20 @@ async def alerts_dismiss(body: DismissIn):
         raise HTTPException(404, "Diesen Hinweis gibt es nicht mehr.")
     alerts.publish()
     return {"ok": True}
+
+
+@router.post("/api/alerts/clear")
+async def alerts_clear(body: ClearIn):
+    """Delete one notice (`key`) or all (`all`, since 0.38.0): gone on every device; while its condition still holds its
+    watcher raises it again after its waiting time. 404 if there is no such notice."""
+    if not body.all and not body.key:
+        raise HTTPException(400, "Kein Hinweis gewählt.")
+    gone = als.remove(None if body.all else body.key)
+    if not body.all and not gone:
+        raise HTTPException(404, "Diesen Hinweis gibt es nicht mehr.")
+    alerts.forget(gone)
+    alerts.publish()
+    return {"ok": True, "removed": len(gone)}
 
 
 @router.put("/api/alerts/device")

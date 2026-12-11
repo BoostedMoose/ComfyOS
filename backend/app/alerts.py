@@ -322,6 +322,16 @@ async def tick() -> dict[str, int]:
         _running.discard(home)
 
 
+def forget(removed: list[dict[str, Any]]) -> None:
+    """After "Löschen" (since 0.38.0): the timers of these notices start from nothing – one whose condition still holds
+    comes again after the waiting time of its watcher, with a push, as if it were new. Each one is logged."""
+    home = demo.active()
+    for a in removed:
+        _pending[home].pop(a["key"], None)
+        _clearing[home].pop(a["key"], None)
+        events.log("alert", f"Gelöscht – {a['title']}: {a['place']}")
+
+
 def kick() -> None:
     """Compare at once after the watchers changed – in the background, the request does not wait."""
     tasks.fire(tick(), TASK)

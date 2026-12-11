@@ -320,6 +320,17 @@ def dismiss(key: str) -> bool:
     return change(run)
 
 
+def remove(key: str | None = None) -> list[dict[str, Any]]:
+    """Delete notices – one (`key`) or all (None) – so that their watchers raise them anew while the condition holds
+    (since 0.38.0, "Löschen"; "Ausblenden" keeps a notice hidden until its condition is gone). Returns the deleted
+    notices with their key."""
+    def run(data: dict[str, Any]) -> list[dict[str, Any]]:
+        """Take the notices out of the list."""
+        keys = list(data["active"]) if key is None else [key] if key in data["active"] else []
+        return [dict(data["active"].pop(k), key=k) for k in keys]
+    return change(run)
+
+
 def set_mute(sub_id: str, push_on: bool) -> bool:
     """Push of the watchers on or off for one push subscription. Returns whether it is on now."""
     if not _SUB.match(sub_id or ""):

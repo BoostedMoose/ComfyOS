@@ -1084,8 +1084,12 @@ window.HO = window.HO || {};
   /* ---------- Akzentfarbe (Pro) */
   HO.applyAccent = function (hex) {
     var r = document.documentElement.style
-    if (!hex) { r.removeProperty('--accent'); r.removeProperty('--accent-2'); r.removeProperty('--accent-text'); r.removeProperty('--accent-soft'); r.removeProperty('--accent-line'); r.removeProperty('--on-accent'); r.removeProperty('--accent-fill'); return }
-    var m = hex.match(/^#?([0-9a-f]{6})$/i); if (!m) return
+    var m = hex && hex.match(/^#?([0-9a-f]{6})$/i)
+    if (hex && !m) return
+    // since 0.38.0 kept on this device (localStorage ho.accent): the next start – the login included – has the colour and
+    // its icons at once, before the settings are read
+    try { if (hex) localStorage.setItem('ho.accent', hex); else localStorage.removeItem('ho.accent') } catch (e) { /* private mode: only this visit */ }
+    if (!hex) { r.removeProperty('--accent'); r.removeProperty('--accent-2'); r.removeProperty('--accent-text'); r.removeProperty('--accent-soft'); r.removeProperty('--accent-line'); r.removeProperty('--on-accent'); r.removeProperty('--accent-fill'); brandIcons(); return }
     var c = parseInt(m[1], 16), R = (c >> 16) & 255, G = (c >> 8) & 255, B = c & 255
     // Colour from red/green/blue (0–255) to hue (degrees), saturation and lightness (per cent).
     function hsl(R, G, B) {
@@ -1124,7 +1128,46 @@ window.HO = window.HO || {};
       if (fl < 5 || fl > 95) break
     }
     r.setProperty('--accent-fill', 'hsl(' + h + ',' + s + '%,' + fl + '%)')
+    brandIcons(hex, 'hsl(' + h + ',' + s + '%,' + Math.max(l - 8, 5) + '%)')
   }
+  var ICON_STOPS = ['#12a894', '#0a7b6c'], iconRun = 0     // the gradient of the icon files; the latest run wins
+  /* Favicon and the icon of the iOS home screen in the accent colour (since 0.38.0) – the stored icon files with the two
+     colours of their gradient replaced (the same pair as HO.logo: --accent → --accent-2), handed to the browser by its own
+     <link> elements; without a colour the files themselves. iOS takes the icon when "Zum Home-Bildschirm" is chosen. */
+  function brandIcons(from, to) {
+    var run = ++iconRun
+    var links = [['link[rel="icon"][type="image/svg+xml"]', '/static/img/favicon.svg', 'svg'],
+      ['link[rel="icon"][type="image/png"]', '/static/img/favicon.svg', 32],
+      ['link[rel="apple-touch-icon"]', '/static/img/icon-maskable.svg', 180]]
+    links.forEach(function (x) {
+      var el = document.querySelector(x[0])
+      if (!el) return
+      if (!el.getAttribute('data-file')) el.setAttribute('data-file', el.getAttribute('href'))
+      if (!from) { el.setAttribute('href', el.getAttribute('data-file')); return }
+      fetch(x[1]).then(function (res) { return res.text() }).then(function (svg) {
+        svg = svg.split(ICON_STOPS[0]).join(from).split(ICON_STOPS[1]).join(to)
+        var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+        if (x[2] === 'svg') return url
+        // PNG where SVG is not taken (Safari tabs, the home screen): drawn by the browser itself
+        return new Promise(function (ok, fail) {
+          var im = new Image()
+          im.onload = function () {
+            try {
+              var c = document.createElement('canvas')
+              c.width = c.height = x[2]
+              c.getContext('2d').drawImage(im, 0, 0, x[2], x[2])
+              ok(c.toDataURL('image/png'))
+            } catch (e) { fail(e) }
+          }
+          im.onerror = fail
+          im.src = url
+        })
+      }).then(function (url) { if (run === iconRun) el.setAttribute('href', url) })
+        .catch(function () { /* the icon file stays – it shows ComfyOS, only not in the colour */ })
+    })
+  }
+  // the colour of this device at once (the settings confirm or correct it after the login)
+  try { if (localStorage.getItem('ho.accent')) HO.applyAccent(localStorage.getItem('ho.accent')) } catch (e) { /* no storage: the default colour */ }
 
   /* ---------- Logo (inline SVG, folgt --accent / --accent-2) */
   HO.logo = (cls) => `<svg class="logo ${cls || ''}" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#lg)"/><path d="M256 112 L398 230 L398 380 L114 380 L114 230 Z" fill="#fff" stroke="#fff" stroke-width="34" stroke-linejoin="round"/><path d="M215 337 A58 58 0 1 1 297 337" fill="none" stroke="url(#lg)" stroke-width="22" stroke-linecap="round"/><circle cx="293.3" cy="251.6" r="8" fill="#fff"/></svg>`

@@ -41,6 +41,10 @@ operator: everything in Basic; shown in the app and as push; limits per device t
   Since 0.37 the notices are the first group, `details.mgroup[data-g="now"]` "Gerade gemeldet" (before an open list above the
   groups): closed until opened (the state survives a redraw like the other groups), the head with the dot of the worst notice
   still shown (`bad`/`warn`, grey when all are hidden; the word in `aria-label`) and the count of all notices.
+  Since 0.38.0 every group of the tile starts closed (`open = {}`; the state survives a redraw), and the notices (`noticeList`,
+  tile and dialog of the key figure) have per row "Ausblenden" and a `.btn-icon.sm` trash "Löschen" (`data-al-clear`), from two
+  notices on "Alle löschen" (`data-al-clear-all`) and one line on the difference; `noticeAction` handles them in both places,
+  `A.clear(key | null)` → `POST /api/alerts/clear`. No question first: a deleted notice comes again while its condition holds.
 - **Dialog of a watcher** (`ruleSheet`): name (own ones), "Messwert"/"Zustand" as `.seg`, value, limits or difference, how long,
   "Gerätetypen"/"Einzelne Geräte" as `.seg` with chips or a checkbox list, push, the devices with their own values ("Entfernen").
   "Zurücksetzen" for a built-in watcher, "Löschen" for an own one (with `HO.confirm`), "Speichern"/"Anlegen".
@@ -146,6 +150,14 @@ change to what the user sees. What that changed in the code of this area:
 - **`HO.toast(msg, kind, ms)`:** kinds `ok`, `info` (under way), `warn`, `bad`; without `ms` the duration follows the
   length of the text; `role="status"`/`"alert"`; a tap closes it.
 - **`HO.applyAccent`** also computes `--accent-fill` (the ground of filled controls with text, 4.5 : 1 to `--on-accent`).
+  Since 0.38.0 it also colours the icons of the page (`brandIcons` in `core.js`): the stored files `img/favicon.svg` and
+  `img/icon-maskable.svg` with their two gradient stops (`#12a894`, `#0a7b6c`) replaced by `--accent` and `--accent-2` – the
+  pair of `HO.logo` – as data URLs in the existing `<link>` elements: the SVG favicon, the 32 px PNG favicon and the
+  180 px `apple-touch-icon` (PNG drawn on a canvas; CSP `img-src data:`). Without a colour the links point at the files
+  again (`data-file`). The colour is kept on the device (localStorage `ho.accent`) and applied when `core.js` loads – the
+  login has it too; after the login the settings confirm or clear it (`app.js` boot always calls `applyAccent`).
+  Limits: iOS copies the icon when "Zum Home-Bildschirm" is chosen – an icon already there keeps its colour until it is
+  added again; the icons of the web manifest (Android, installed app) stay the files.
 - **Toggles** carry the class `on` (`.btn.on`, `.btn-icon.on`) and `aria-pressed` – `primary` is the main action.
 
 ## Since 0.33.4 – a page change draws at once from the last state

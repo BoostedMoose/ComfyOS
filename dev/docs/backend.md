@@ -31,12 +31,15 @@ when something was added.
   `{"type": "alerts", "active": […]}` with `to_plugins=False`, and as one push (`push.send_all(…, skip=alerts_store.muted())`) for
   the watchers with `push`; more than one in a round are bundled. The notices are kept in the file, so a restart sends nothing
   twice. `GET /api/overview` carries them as `alerts`.
-- **Routes (4):** `GET /api/alerts` (watchers with their defaults, notices, `props`, `states`, `kinds`, `params`, `limits`,
+- **Routes (5):** `GET /api/alerts` (watchers with their defaults, notices, `props`, `states`, `kinds`, `params`, `limits`,
   `outdated`), `PUT /api/alerts/rules` (all watchers at once), `POST /api/alerts/dismiss` (hide until the condition is gone, 404
-  for an unknown notice), `PUT /api/alerts/device` (push of the watchers for this browser, found by its endpoint via `push.id_for`).
+  for an unknown notice), `POST /api/alerts/clear` (since 0.38.0 "Löschen": `{"key": …}` or `{"all": true}` – `alerts_store.remove`
+  takes the notices out, `alerts.forget` drops their timers and logs "Gelöscht – …"; while the condition still holds the watcher
+  raises the notice again after its `hold`, with a push, like a new one; 404 for an unknown key, 400 without key and `all`),
+  `PUT /api/alerts/device` (push of the watchers for this browser, found by its endpoint via `push.id_for`).
 - **Basic:** everything is free – no gate.
 - **Backup and demo:** `alerts.json` is a backup file. The demo has its own timers (`_pending[True]`), runs `tick` in
-  `core.demo_live_loop`, writes `data/demo/alerts.json` and never sends a push; `rules` and `dismiss` are allowed writes, `device` is not.
+  `core.demo_live_loop`, writes `data/demo/alerts.json` and never sends a push; `rules`, `dismiss` and `clear` are allowed writes, `device` is not.
 - Guards: `tests/core/test_alerts.py`, `test_stores` (sample file), `test_tasks` (loop list), `security/test_inputs` (C10e).
 
 ## Since 0.35

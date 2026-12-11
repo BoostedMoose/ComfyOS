@@ -15,7 +15,10 @@ Ein Hinweis kommt erst, wenn der Zustand eine Weile ohne Unterbrechung anhält �
 - **im Ereignisprotokoll** (Filter „Wächter“) – auch, wenn er behoben ist,
 - **als Push-Nachricht**, wenn der Wächter Push sendet und dieses Gerät Push eingeschaltet hat.
 
-Ein Hinweis verschwindet von selbst, wenn der Zustand etwa zehn Minuten lang wieder passt. **Ausblenden** versteckt ihn bis dahin auf allen Geräten.
+Ein Hinweis verschwindet von selbst, wenn der Zustand etwa zehn Minuten lang wieder passt. Bis dahin kannst du ihn auf allen Geräten
+
+- **ausblenden** – er bleibt versteckt, bis wieder alles passt,
+- **löschen** (Papierkorb) oder mit **Alle löschen** alle auf einmal entfernen – hält der Zustand noch an, meldet der Wächter ihn nach seiner Wartezeit neu, mit Push.
 
 ## Eingebaute Wächter
 
