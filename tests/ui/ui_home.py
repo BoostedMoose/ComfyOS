@@ -207,6 +207,18 @@ def run(p, engine, name, reduced=False, **ctx_args):
     if (not lay["order"] or not lay["oneCard"] or lay["heroStats"] or not lay["split"] or lay["pills"] != 1 or not lay["wxRow"] or not lay["conn"]
             or lay["oldStatus"] or lay["note"] not in ("Alles OK", "Handlungsbedarf")):
         problems.append(f"{name}: Aufbau der Startseite falsch: {lay}")
+    # since 0.37.1: the key figure "Wächter" stands right beside "Geräte online"; a tap opens the notices in a dialog
+    try:
+        beside = page.evaluate("""() => { const a = document.querySelector('#infoBox .stat-alert[data-act="alerts"]')
+          return !!a && a.previousElementSibling === document.querySelector('#infoBox .stat-status') && /Wächter/.test(a.textContent) }""")
+        if not beside:
+            problems.append(f"{name}: the key figure \"Wächter\" is missing or not beside \"Geräte online\"")
+        page.click("#infoBox .stat-alert")
+        page.wait_for_selector(".sheet [data-al-sheet]", timeout=5000)
+        page.click(".sheet .sheet-foot .btn.primary")
+        page.wait_for_selector(".sheet", state="detached")
+    except Exception as e:
+        problems.append(f"{name}: the key figure \"Wächter\" does not open its notices ({type(e).__name__})")
     # title: "ComfyOS" on the phone (header with greeting below), greeting and date at the top on the desktop, header hidden
     head = page.evaluate("""() => { const t = document.querySelector('#pageTitle'), shown = s => { const e = t.querySelector(s); return e && getComputedStyle(e).display !== 'none' ? e.textContent.trim() : '' }
       return { wide: window.innerWidth >= 900, title: shown('.pt-long') || shown('.pt-short'), hero: !!document.querySelector('#heroBox').offsetParent } }""")

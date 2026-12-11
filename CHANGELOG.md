@@ -2,6 +2,24 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.37.1 – 2026-12-11
+
+### Verbessert
+
+- **Wächter auf der Startseite.** Direkt neben „Geräte online“ steht jetzt die Kachel „Wächter“. Sie zeigt, wie viele Hinweise gerade anstehen – gelb bei einem Hinweis, rot sobald ein Alarm dabei ist, etwa Frostgefahr oder ein Rauchmelder. Antippen zeigt alle Hinweise; dort kannst du sie auch ausblenden oder mit „Wächter einstellen“ zu den Wächtern wechseln.
+- **„Geräte online“ wieder eindeutig.** Die Kachel meldet unter „Handlungsbedarf“ nur noch, was die Geräte selbst betrifft – offline, schwache Batterie, Fehler. Die Hinweise der Wächter stehen daneben in ihrer eigenen Kachel.
+- **Auch in der Ansicht „Grundriss“.** In der Schaltzentrale steht die Kachel „Wächter“ neben den übrigen Kennzahlen und erscheint unten in der Leiste, solange ein Hinweis ansteht.
+- **Neue Akzentfarbe Rosé.** Unter *System → Akzentfarbe* (Pro) steht jetzt das Rosé des ComfyOS-Logos zur Wahl.
+- **Sechs Kennzahlen, sauber verteilt.** Mit Wächtern und Pinnwand stehen die Kennzahlen am Handy zu zweit, auf dem Tablet zu dritt nebeneinander und auf großen Bildschirmen in einer Reihe.
+
+### Behoben
+
+- **Kacheln „Pinnwand“ und „Wächter“.** Ihr Inhalt saß mittig, wenn die Reihe höher war – jetzt beginnt er oben wie bei den anderen Kennzahlen.
+
+### Hinweise
+
+- In der Widget-Ansicht stehen die Hinweise der Wächter weiterhin unter „Handlungsbedarf“.
+
 ## 0.37.0 – 2026-12-09
 
 ### Neu

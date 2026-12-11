@@ -10,7 +10,8 @@ Ein Hinweis kommt erst, wenn der Zustand eine Weile ohne Unterbrechung anhält �
 
 - **am Gerät:** im Gerätefenster oben, mit **Ausblenden**,
 - **im Grundriss:** das Gerät ist markiert wie bei einer Störung,
-- **auf der Startseite** unter „Handlungsbedarf“,
+- **auf der Startseite** in der Kachel „Wächter“ direkt neben „Geräte online“ (Antippen zeigt alle Hinweise); in der Widget-Ansicht unter „Handlungsbedarf“,
+- **unter *System → Wächter*** in der eingeklappten Liste „Gerade gemeldet“,
 - **im Ereignisprotokoll** (Filter „Wächter“) – auch, wenn er behoben ist,
 - **als Push-Nachricht**, wenn der Wächter Push sendet und dieses Gerät Push eingeschaltet hat.
 

@@ -294,7 +294,7 @@
       <section class="card" id="accentCard"><div class="card-head"><div><div class="eyebrow">Darstellung · Pro</div><h3>Akzentfarbe</h3></div>${HO.icon('palette')}</div>
         <p class="small muted">Die Akzentfarbe bestimmt Buttons, Links und Hervorhebungen in ComfyOS.</p>
         <div id="accentPicks" class="chips m0 mt12 mb12">
-          ${['#109482','#2196f3','#9c27b0','#e91e63','#ff9800','#4caf50','#f44336','#607d8b',''].map(c => {
+          ${['#109482','#e1878a','#2196f3','#9c27b0','#e91e63','#ff9800','#4caf50','#f44336','#607d8b',''].map(c => {
             const active = (s.accent_color || '') === c
             return c
               ? '<button class="btn sm' + (active ? ' primary' : '') + '" data-accent="' + c + '" style="min-width:40px;background:' + c + ';border-color:' + c + ';color:#fff">' + (active ? HO.icon('check', 'sm') : '&nbsp;') + '</button>'

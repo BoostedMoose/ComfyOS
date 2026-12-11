@@ -8,7 +8,7 @@ Von oben nach unten:
 
 1. **Grundriss** mit Adresse, Wetter und Wetterwarnung, darunter Stromverbrauch und der Schalter **Zuhause/Abwesend**.
 2. **Licht & Szenen:** eine Szene fürs ganze Haus, „Alle Lichter an/aus“.
-3. **Kennzahlen:** Geräte online mit Gesamtstatus, Durchschnittstemperatur, offene Fenster, schwache Batterien.
+3. **Kennzahlen:** Geräte online mit Gesamtstatus, Hinweise der Wächter, Durchschnittstemperatur, offene Fenster, schwache Batterien und die Pinnwand.
 4. **Wiedergabe:** eine Kachel je Lautsprecher.
 5. **Raumkarten:** je Raum Temperatur, Lichtschalter, Helligkeit, Szenen, jede Lampe als Zeile und die übrigen Geräte als kleine Kacheln. Im Hintergrund leuchtet das aktuelle Licht des Raums.
 

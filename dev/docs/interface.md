@@ -27,6 +27,12 @@ operator: everything in Basic; shown in the app and as push; limits per device t
     notices that repeat a flag of their own (no contact, battery, fault, alarm, window open while away) are left out there;
   - the floor plan marks the device like a fault (`deviceMarks`, `markSpots`; docked ones `ind-warn`);
   - "Handlungsbedarf" on the home page (`issuesOf` adds `HO.alerts.summary()`; more than two become "N Hinweise der Wächter");
+    since 0.37.1 the classic home page leaves them out there (`issuesOf(ov, true)`) – they have the key figure "Wächter"
+    (`alertStatHTML`, `button.stat.stat-alert`, `data-act="alerts"`) right beside "Geräte online": the notices still shown,
+    `.warn`, `.bad` with an alarm among them, the note "Alles im Rahmen", the title of the one notice or "N Hinweise".
+    The view "Grundriss" has the same figure (`panelFacts` id `alerts`, in the capsule only while there is a notice);
+    the widget view keeps them in "Handlungsbedarf". A tap opens `HO.alerts.sheet()`: the notices (`noticeList`, the rows of the
+    tile) with "Ausblenden", "Wächter einstellen" (to the system page) and "Fertig";
   - the event log (kind `alert`, symbol bell, filter "Wächter").
 - **Tile "Wächter"** under System (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
   (`details.mgroup` – Heizung, Raumklima, Geräte und Sicherheit, Eigene Wächter) with a badge on/total; per row the condition

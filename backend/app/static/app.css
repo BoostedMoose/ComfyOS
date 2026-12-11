@@ -476,16 +476,21 @@ input[type=time], input[type=date] { color-scheme: dark; }
 .house-light .lights-bar { margin-top: 14px; }
 .hero-info > :first-child { margin-top: 0; }
 /* The tile "Geräte online" carries the overall state; with action needed it can be tapped (to the devices with problems) */
-button.stat { display: block; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+/* a column from the top like the other figures – a button would centre its content in a taller row */
+button.stat { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }   /* not a control right now, but no less readable */
 .stat .stat-note { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--text-2); }
 .stat .stat-note .ic { flex: none; color: var(--accent-text); }
 .stat.warn .stat-note, .stat.warn .stat-note .ic { color: var(--warn); }
+.stat.bad .stat-note, .stat.bad .stat-note .ic { color: var(--bad); }
 .stat .stat-issues { display: block; margin-top: 2px; }
 /* Five key figures (the pinboard, since 0.37): the fifth spans the row below – five side by side only where there is room */
 .stats.n5 > :last-child { grid-column: 1 / -1; }
 @media (hover: hover) { button.stat:not([disabled]):hover { border-color: var(--line-2); } }
 @media (min-width: 1100px) { .stats.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } .stats.n5 > :last-child { grid-column: auto; } }
+/* Six key figures (the watchers beside "Geräte online", since 0.37.1): two rows of three, six side by side only where there is room */
+@media (min-width: 700px) { .stats.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1300px) { .stats.n6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 
 /* Devices: room cards (head always equally high, background = scene image or current light) */
 /* Columns and arrangement (since 0.19.3) as on the System page: #devBox is an HO.tileGrid (.mz) */

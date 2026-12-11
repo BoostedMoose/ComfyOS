@@ -80,24 +80,35 @@
   }
   // Key figures of the home: devices online (with action needed), average temperature, open windows, weak
   // batteries – and since 0.37 the pinboard (what is open, what is new; tapping opens it).
+  // Since 0.37.1 the watchers have their own figure next to "Geräte online" – their notices are no longer repeated there.
   function statsHTML(ov) {
-    const d = ov.devices, iss = issuesOf(ov), memo = memoStatHTML()
+    const d = ov.devices, iss = issuesOf(ov, true), memo = memoStatHTML(), alert = alertStatHTML()
+    const n = 4 + (memo ? 1 : 0) + (alert ? 1 : 0)
     const online = d.filter(x => x.online).length
     const open = d.filter(x => x.kind === 'contact' && x.open && x.online).length
     const low = d.filter(HO.lowBattery).length
     const temps = (ov.rooms || []).map(r => r.temperature).filter(v => v != null)
     const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null
     return `<section class="card hero-info">
-      <div class="stats${memo ? ' n5' : ''}">
+      <div class="stats${n > 4 ? ' n' + n : ''}">
         <button type="button" class="stat stat-status ${iss.length ? 'warn' : ''}" data-act="issues" ${iss.length ? 'title="Geräte mit Problemen anzeigen"' : 'disabled'}>
           <span>Geräte online</span><b>${online}/${d.length}</b>
           <span class="stat-note">${HO.icon(iss.length ? 'warn' : 'check', 'sm')}${iss.length ? 'Handlungsbedarf' : 'Alles OK'}</span>
           ${iss.length ? `<span class="stat-issues">${iss.map(HO.esc).join(' · ')}</span>` : ''}</button>
+        ${alert}
         <div class="stat"><span>Ø Raumtemperatur</span><b>${HO.temp(avg)}</b></div>
         <div class="stat ${open ? 'warn' : ''}"><span>Fenster offen</span><b>${open}</b></div>
         <div class="stat ${low ? 'warn' : ''}"><span>Batterie schwach</span><b>${low}</b></div>
         ${memo}
       </div></section>`
+  }
+  // Key figure "Wächter" (since 0.37.1): the notices still shown, red with an alarm among them; a tap opens them.
+  function alertStatHTML() {
+    if (!HO.alerts) return ''
+    const st = HO.alerts.stat()
+    return `<button type="button" class="stat stat-alert ${st.tone}" data-act="alerts" title="Hinweise der Wächter anzeigen">
+      <span>Wächter</span><b>${st.count}</b>
+      <span class="stat-note">${HO.icon(st.count ? 'warn' : 'bell', 'sm')}${HO.esc(st.note)}</span></button>`
   }
   // Key figure "Pinnwand" (since 0.37): entries still open on all boards, below it what is new – a tap opens the
   // pinboard. Nothing until the pinboard is read (memos.js); the home page draws anew when it changes (HO.memos.onChange
@@ -127,8 +138,9 @@
           <span class="sc-dot" style="background:${HO.paletteGradient(s.palette)}"></span>${HO.esc(s.name)}${s.dynamic ? HO.icon('sparkle', 'sm') : ''}</button>`).join('')}</div></div>`
   }
 
-  // Overall state: reasons for "Handlungsbedarf" in the tile "Geräte online" (infoHTML)
-  function issuesOf(ov) {
+  // Overall state: reasons for "Handlungsbedarf" in the tile "Geräte online" (infoHTML); `own`: the watchers have a
+  // key figure of their own beside it, so their notices are left out
+  function issuesOf(ov, own) {
     const d = ov.devices || [], out = []
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`
     const off = d.filter(x => !x.online).length, low = d.filter(HO.lowBattery).length
@@ -144,7 +156,7 @@
     if (alarm) out.unshift('Rauchmelder meldet Alarm')
     const err = d.filter(x => x.online && x.errors && x.errors.length).length
     if (err) out.push(n(err, 'Gerät meldet einen Fehler', 'Geräte melden Fehler'))
-    return out.concat(HO.alerts ? HO.alerts.summary() : [])     // notices of the watchers (since 0.36)
+    return out.concat(HO.alerts && !own ? HO.alerts.summary() : [])     // notices of the watchers (since 0.36)
   }
   /* ---------- Weather for the address (the backend asks Open-Meteo only with postcode/town, caches 15 min) */
   const wxNow = () => { const c = HO.state.weather; return c && c.data && c.data.available ? c.data : null }
@@ -1662,6 +1674,12 @@
       out.push({ id: 'memos', icon: 'note', value: String(open), unit: news ? news + ' neu' : 'offen', label: 'Pinnwand', tone: news ? 'lit' : '',
         level: all ? open / all : 0, bar: news > 0, title: 'Pinnwand öffnen' })
     }
+    // the watchers (since 0.37.1): notices still shown, beside the devices; in the capsule only while there is one
+    if (HO.alerts) {
+      const st = HO.alerts.stat()
+      out.push({ id: 'alerts', icon: st.count ? 'warn' : 'bell', value: String(st.count), unit: st.count ? (st.count === 1 ? 'Hinweis' : 'Hinweise') : 'im Rahmen',
+        label: 'Wächter', tone: st.count ? 'warn' : '', level: st.count ? 1 : 0, bar: st.count > 0, title: 'Hinweise der Wächter anzeigen' })
+    }
     const bad = d.filter(x => HO.devIssues(x).length), online = d.filter(x => x.online).length
     out.push({ id: 'issues', icon: bad.length ? 'warn' : 'check', value: bad.length ? String(bad.length) : 'OK', unit: online + '/' + d.length + ' online',
       label: bad.length ? 'Probleme' : 'Geräte', tone: bad.length ? 'warn' : 'lit', level: d.length ? online / d.length : 0, bar: bad.length > 0, title: bad.length ? 'Geräte mit Problemen anzeigen' : 'Alle Geräte arbeiten' })
@@ -1825,6 +1843,7 @@
   function factSheet(id) {
     const named = (a, b) => HO.byName(a.name, b.name)
     if (id === 'memos') { location.hash = 'memos'; return }   // the pinboard is a page of its own
+    if (id === 'alerts') return HO.alerts.sheet()
     if (id === 'power') return powerSheet()
     if (id === 'scenes') return houseSheet()
     if (id === 'climate') return climateSheet()
@@ -2000,6 +2019,7 @@
           return
         }
         if (t.dataset.act === 'memos') { location.hash = 'memos'; return }
+        if (t.dataset.act === 'alerts') return HO.alerts.sheet()
         if (t.dataset.act === 'issues') {
           filter = 'issues'; render(page)
           const box = page.querySelector('#devBox'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' })

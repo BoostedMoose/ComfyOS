@@ -49,6 +49,29 @@
     if (list.length > 2) return [list.length + ' Hinweise der Wächter']
     return list.map(a => a.title + ': ' + a.place)
   }
+  // The key figure "Wächter" of the home page (since 0.37.1): notices still shown, whether an alarm is among them, the note.
+  A.stat = () => {
+    const shown = A.active().filter(a => !a.dismissed), bad = shown.some(a => a.level === 'bad')
+    return { count: shown.length, tone: bad ? 'bad' : shown.length ? 'warn' : '',
+      note: !shown.length ? 'Alles im Rahmen' : shown.length === 1 ? shown[0].title : shown.length + ' Hinweise' }
+  }
+  // Dialog of the key figure: the notices raised right now, each with "Ausblenden", and the way to the watchers.
+  A.sheet = () => {
+    // The content: the notices, or that nothing is reported.
+    const body = () => {
+      const list = A.active()
+      return list.length ? noticeList(list)
+        : `<div class="empty">${HO.icon('check')}<div>Alles im Rahmen.</div><div class="tiny">Die Wächter melden sich, wenn etwas länger außerhalb des Sollbereichs bleibt.</div></div>`
+    }
+    const s = HO.sheet({ title: 'Wächter', body: `<div data-al-sheet>${body()}</div>`,
+      actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'system' } }, { label: 'Fertig', kind: 'primary' }] })
+    s.el.addEventListener('click', async e => {
+      const t = e.target.closest('[data-al-dismiss]')
+      if (!t) return
+      await A.dismiss(t.dataset.alDismiss)
+      HO.setHTML(s.el.querySelector('[data-al-sheet]'), body())
+    })
+  }
   // Hide a notice on every device until its condition is gone.
   A.dismiss = async key => {
     try {
@@ -159,15 +182,19 @@
   function activeHTML() {
     const list = A.data.active || A.active()
     if (!list.length) return ''
-    const since = ts => fmtHold(Math.max(1, Math.round((Date.now() / 1000 - ts) / 60)))
     const shown = list.filter(a => !a.dismissed), bad = shown.some(a => a.level === 'bad')
     const state = bad ? 'Alarm' : shown.length ? 'Hinweis' : 'Alle ausgeblendet'
     return `<details class="mgroup" data-g="now"${open.now ? ' open' : ''}><summary><span class="row g8"><span class="statusdot ${bad ? 'bad' : shown.length ? 'warn' : ''}" role="img" aria-label="${state}" title="${state}"></span>Gerade gemeldet</span>
-      <span class="badge">${list.length}</span></summary><div class="mlist"><div class="list">${list.map(a => `<div class="li">
+      <span class="badge">${list.length}</span></summary><div class="mlist">${noticeList(list)}</div></details>`
+  }
+  // The notices as rows: dot, what, where, since when – "Ausblenden" for those still shown (tile and dialog of the key figure).
+  function noticeList(list) {
+    const since = ts => fmtHold(Math.max(1, Math.round((Date.now() / 1000 - ts) / 60)))
+    return `<div class="list">${list.map(a => `<div class="li">
         <span class="statusdot ${a.level === 'bad' ? 'bad' : 'warn'}" role="img" aria-label="${a.level === 'bad' ? 'Alarm' : 'Hinweis'}"></span>
         <div class="grow"><b>${esc(a.title)}</b><div class="small muted">${esc(a.place)}${a.detail ? ': ' + esc(a.detail) : ''}</div>
         <div class="tiny muted">seit ${esc(since(a.since))}${a.dismissed ? ' · ausgeblendet' : ''}</div></div>
-        ${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}</div>`).join('')}</div></div></details>`
+        ${a.dismissed ? '' : `<button type="button" class="btn sm ghost" data-al-dismiss="${esc(a.key)}">Ausblenden</button>`}</div>`).join('')}</div>`
   }
   // The whole tile from A.data.
   function cardBody() {
@@ -176,7 +203,7 @@
     const own = d.rules.filter(r => !r.builtin)
     const group = (key, title, rows, extra) => `<details class="mgroup" data-g="${key}"${open[key] ? ' open' : ''}><summary><span>${title}</span>
         <span class="badge">${rows.filter(r => r.on).length}/${rows.length}</span></summary><div class="mlist"><div class="list">${rows.map(ruleRow).join('')}</div>${extra || ''}</div></details>`
-    return `<p class="small muted">Die Wächter melden, wenn etwas länger außerhalb des Sollbereichs bleibt – am Gerät, im Grundriss und unter „Handlungsbedarf“, mit Push auch auf dem Handy.</p>
+    return `<p class="small muted">Die Wächter melden, wenn etwas länger außerhalb des Sollbereichs bleibt – am Gerät, im Grundriss und auf der Startseite, mit Push auch auf dem Handy.</p>
       ${d.outdated ? `<div class="notice warn mt12">${HO.icon('warn', 'sm')}<div>Die Wächter stammen aus einer anderen Version von ComfyOS und gelten nicht. Es gelten die Standardwerte; die nächste Änderung ersetzt sie.</div></div>` : ''}
       <div data-al-push></div>
       <div class="mgroups">${activeHTML()}${GROUPS.map(g => group(g[0], g[1], g[2].map(id => byId[id]).filter(Boolean))).join('')}
