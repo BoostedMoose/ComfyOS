@@ -310,7 +310,7 @@ async def session_tests() -> None:
     assert len(results) == 6 and 1 <= fetches <= 2, f"{fetches} fetches for six parallel requests"
     assert hub.hue_bridges == [{"uid": f"hue:bridge:{BRIDGE_MAC}", "mac": BRIDGE_MAC, "host": "192.0.2.10"}]
 
-    # an answer requested before a command is not cached
+    # an answer requested before a change on the Home Base (rooms, pairing) is not cached
     gate, slow = asyncio.Event(), hub._rpc_get
 
     async def wait_for_gate(path: str) -> object:
@@ -322,7 +322,7 @@ async def session_tests() -> None:
     hub.invalidate_devices()
     fetch = asyncio.ensure_future(hub.list_devices(max_age=0))
     await asyncio.sleep(0.01)
-    hub.invalidate_devices()                          # = a command was written
+    hub.invalidate_devices()                          # = something changed on the Home Base
     gate.set()
     await fetch
     assert hub._dev_cache is None
@@ -335,7 +335,7 @@ async def session_tests() -> None:
     assert after == {"on": False} and home_base.calls[-1] == ("POST", "/rest/items/P1_sw", "OFF")
     assert await hub.set_device_state("hmip:etrv:ii", {"target": 22.3}) == {"target": 22.5}
     assert home_base.calls[-1] == ("POST", "/rest/items/V_sp", "22.5")
-    assert await hub.set_device_state("hmip:etrv:ii", {"delta": -1}) == {"target": 20.0}
+    assert await hub.set_device_state("hmip:etrv:ii", {"delta": -1}) == {"target": 21.5}    # from the value just set
     assert await hub.set_device_state("schellenberg:shutter:dd", {"position": 40}) == {"position": 40}
     await hub.set_device_state("schellenberg:shutter:dd", {"cover": "stop"})
     assert home_base.calls[-1][2] == "STOP"
@@ -348,6 +348,24 @@ async def session_tests() -> None:
             raise AssertionError((device_id, state))
         except hb_connector.QiviconError:
             assert not [call for call in home_base.calls[writes:] if call[0] == "POST"], "a refused command was written"
+
+    # a command neither reads the Home Base again nor drops the list; a list it overtook shows the new value
+    await hub.list_devices(max_age=0)
+    home_base.calls.clear()
+    await hub.set_device_state("dect:sercomm_indoorSmartPlug_v1:aa", {"on": True})
+    await hub.set_device_state("dect:sercomm_indoorSmartPlug_v1:aa", {"on": False})
+    assert [call[0] for call in home_base.calls] == ["POST", "POST"], home_base.calls
+    plug = next(entry for entry in await hub.list_devices() if entry.id == "dect:sercomm_indoorSmartPlug_v1:aa")
+    assert plug.state["on"] is False and not [call for call in home_base.calls if call[0] == "GET"], "list was dropped"
+    gate.clear()
+    hub._rpc_get = wait_for_gate
+    fetch = asyncio.ensure_future(hub.list_devices(max_age=0))
+    await asyncio.sleep(0.01)
+    await hub.set_device_state("dect:sercomm_indoorSmartPlug_v1:aa", {"on": True})
+    gate.set()
+    plug = next(entry for entry in await fetch if entry.id == "dect:sercomm_indoorSmartPlug_v1:aa")
+    assert plug.state["on"] is True, "a list fetched before the command shows the old state"
+    hub._rpc_get = slow
 
     # rooms: create, rename, move, delete only when empty
     new_room = await hub.create_room("  Arbeitszimmer  ")

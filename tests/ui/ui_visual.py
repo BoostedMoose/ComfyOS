@@ -34,6 +34,8 @@ if not SAVE and not any(REF.glob("*.png")):
     print("SKIPPED: no reference images in tests/shots/ref – create them from the reference state with --save-ref")
     print("UI OK – image comparison skipped")
     sys.exit(0)
+for old in [*DIFF.glob("*.png"), *(REF if SAVE else NOW).glob("*.png")]:
+    old.unlink()        # this run writes them anew: no diff of an earlier run and no image of a view that is gone stays behind
 
 from support import world_demo as demo  # noqa: E402
 from support.world_demo import WEISS, MockHB, auth, floorplan_store, httpx, install_homebase, main, weather  # noqa: E402

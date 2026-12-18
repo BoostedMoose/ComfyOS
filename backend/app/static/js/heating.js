@@ -125,17 +125,24 @@
   // Draw the page "Heizplan": head with routines, history and the room cards – or the hint if there is no routine
   // yet.
   function renderAll(page) {
+    let html
     if (!S.routines.routines.length) {
-      page.innerHTML = headHTML() + historyHTML() + `<div class="card section empty">${HO.icon('flame', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Heizroutinen</h3>
+      html = headHTML() + historyHTML() + `<div class="card section empty">${HO.icon('flame', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Heizroutinen</h3>
         <p class="muted">${S.routines.sync.configured ? 'Der Abgleich mit der Magenta-App läuft – oder lege selbst eine an.' : 'Lege eine Routine an oder aktiviere unter System den Magenta-Sync, um die Routinen aus der App zu übernehmen.'}</p>
         <div class="row jc-center fwrap"><button class="btn primary" data-act="new">${HO.icon('plus', 'sm')} Routine anlegen</button>
         <button class="btn" data-act="import">${HO.icon('upload', 'sm')} Aus JSON importieren</button></div></div>`
     } else {
       const rooms = visibleRooms()
-      page.innerHTML = headHTML() + historyHTML() + `<div class="section-head section"><h3>Wochenplan</h3>
+      html = headHTML() + historyHTML() + `<div class="section-head section"><h3>Wochenplan</h3>
           <div class="legend"><span>5°</span><div class="bar" style="background:${HO.tempGradient()}"></div><span>25°</span></div></div>
         <div class="hz-grid">${rooms.map(roomCardHTML).join('') || `<div class="card empty">Keine Räume mit Heizkörpern gefunden.</div>`}</div>`
     }
+    /* Written only when something changed (since 0.39). Opening the page drew it up to three times in a row – from
+       the last state, with the fresh answer and once more after the sync –, each time with a new chart: on the phone
+       the page visibly built itself again and lost its place. The chart follows its own data. */
+    const hist = JSON.stringify(S.hist || null)
+    if (!HO.setHTML(page, html) && page.__hist === hist && S.chart) return
+    page.__hist = hist
     mountChart(page)
   }
 

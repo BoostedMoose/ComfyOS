@@ -4,7 +4,7 @@ demo home is opened and left again with "Demo beenden" (test world world_hue; de
 
     python tests/ui/ui_system.py [path-to-comfyos]
 
-Screenshots end up in tests/shots/.
+Screenshots end up in tests/shots/ (system-*.png).
 """
 import json
 import os
@@ -59,10 +59,7 @@ mock.room_names_provider = core.room_names
 g["install_homebase"](mock)
 token = auth.create_session("ui")
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
-for f in SHOTS.glob("*.png"):
-    f.unlink()
+SHOTS = ui.shots_dir("system-")
 problems = []
 dev_px = {}
 # synthetic touch pointers (Playwright knows no multi-touch): pointerdown on the element under the finger, the rest to the surface
@@ -96,7 +93,7 @@ def run(p, engine, name, **ctx_args):
     page.on("console", lambda m: errs.append(m.text + (f" – {(m.location or {}).get('url', '')}" if m.text.startswith("Failed to load") else ""))
             if m.type == "error" else None)
     page.on("pageerror", lambda e: errs.append(str(e)))
-    shot = lambda n, **kw: page.screenshot(path=str(SHOTS / f"{name}-{n}.png"), **kw)  # noqa: E731
+    shot = lambda n, **kw: page.screenshot(path=str(SHOTS / f"system-{name}-{n}.png"), **kw)  # noqa: E731
 
     # ---------- System: Hue koppeln/importieren, Home-Base-Liste
     page.goto(BASE + "/")
@@ -158,7 +155,7 @@ def run(p, engine, name, **ctx_args):
     }).map(li => (li.querySelector('b') || li).textContent.slice(0, 60))""")
     if narrow:
         problems.append(f"{name}: external connections: dot, short title or full width missing: {narrow}")
-    page.locator("#egressCard").screenshot(path=str(SHOTS / f"{name}-0c-egress.png"))
+    page.locator("#egressCard").screenshot(path=str(SHOTS / f"system-{name}-0c-egress.png"))
     # Tile "Wächter" (since 0.37): the notices raised right now are a closed group "Gerade gemeldet" in front of the
     # watchers – its head with the dot of the worst notice still shown and the count; opened, each one with "Ausblenden"
     try:
@@ -188,7 +185,7 @@ def run(p, engine, name, **ctx_args):
         if now != {"open": False, "first": True, "bad": True, "count": 2, "rows": 2, "hide": 1, "loose": False}:
             problems.append(f"{name}: Wächter: the notices are not a closed group \"Gerade gemeldet\" with dot and count: {now}")
         page.click('#alertsCard details.mgroup[data-g="now"] > summary')
-        page.locator("#alertsCard").screenshot(path=str(SHOTS / f"{name}-0d-waechter.png"))
+        page.locator("#alertsCard").screenshot(path=str(SHOTS / f"system-{name}-0d-waechter.png"))
         page.evaluate("() => HO.alerts.mount(document)")
     except Exception as e:
         problems.append(f"{name}: Wächter: tile or notices missing ({type(e).__name__})")
@@ -323,8 +320,8 @@ def run(p, engine, name, **ctx_args):
     if head["pw"] != [True, "", "", "neu"]:
         problems.append(f"{name}: stored passwords are not treated as dots: {head['pw']}")
     page.locator("#plugin-hue").scroll_into_view_if_needed()
-    page.locator("#plugin-hue").screenshot(path=str(SHOTS / f"{name}-1-huecard.png"))
-    page.locator("#plugin-qivicon").screenshot(path=str(SHOTS / f"{name}-2-hblist.png"))
+    page.locator("#plugin-hue").screenshot(path=str(SHOTS / f"system-{name}-1-huecard.png"))
+    page.locator("#plugin-qivicon").screenshot(path=str(SHOTS / f"system-{name}-2-hblist.png"))
 
     # ---------- Home page: immediate switching, double tap, live update from outside
     LIGHTS[9]["on"] = False             # Ausgangszustand serverseitig: Lampe 9 aus

@@ -340,3 +340,23 @@ frames/s on an empty canvas of 7 megapixels: it is the number per frame and the 
 changes; puddle waves still clip once per wave (about 30 per frame in rain – measured: no loss at 7 megapixels).
 
 Guard: `ui/ui_home` also reports a stroke of more than 160 pieces on the large images.
+
+## 0.39 – the way of a command and of a page change (counted, not timed)
+
+Reports of the operator: switching is slow at times, pages build several times on the phone. These are numbers of
+requests read from the code and checked by the mock tests – **no times were measured**: the cost sits in the round
+trips to a real Home Base and in the mobile network, which the sample home does not have. A timing on the real home
+(tap to answer of `POST …/command` in the browser's network panel) is still open.
+
+| Path | Before | After |
+|---|---|---|
+| one command, page open (`POST /api/devices/{id}/command`) | device query at every running plugin, then the command | the command alone (`core.device_for_command`) |
+| the same at the Home Base | 3 reads (`things`, `items`, `devices`) + 1 write, the list dropped afterwards – so every command paid again, and so did the next live round | 1 write |
+| a plugin that does not answer | every command to any device waited for it (up to 20 s) | only its own devices wait |
+| `/api/overview` with a hub | devices, then the room list | both at the same time |
+| start of the app after sign-in | 4 requests one after the other before the first page | 3 at the same time |
+| first visit of the home page | page and floor plan built twice | once |
+| visit of the heating page | written up to 3 times, a new chart each time | once, again only if something changed |
+| overview requests under way at once (page change + timer + sync + "reload") | any number, the last answer won | one, plus one after it |
+
+Guards: `core/test_devices` 7, `qivicon/tests/test_qivicon_plugin` (session).

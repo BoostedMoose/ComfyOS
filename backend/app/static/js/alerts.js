@@ -65,7 +65,7 @@
         : `<div class="empty">${HO.icon('check')}<div>Alles im Rahmen.</div><div class="tiny">Die Wächter melden sich, wenn etwas länger außerhalb des Sollbereichs bleibt.</div></div>`
     }
     const s = HO.sheet({ title: 'Wächter', body: `<div data-al-sheet>${body()}</div>`,
-      actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'system' } }, { label: 'Fertig', kind: 'primary' }] })
+      actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'settings' } }, { label: 'Fertig', kind: 'primary' }] })
     s.el.addEventListener('click', async e => {
       if (!await noticeAction(e)) return
       HO.setHTML(s.el.querySelector('[data-al-sheet]'), body())

@@ -4,6 +4,37 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.39 – stability round (switching, state, page changes, navigation bar)
+
+Reports of the operator: devices switch slowly or not at all and sometimes show a wrong state; pages load several times
+on the phone; the navigation bar sometimes moves with the page. What was found, and the rules that follow:
+
+- **`HO.api` has a time limit** (`AbortController`, `opts.timeout` in ms): reading gives up after 45 s; a request that
+  changes something only where the caller names a limit – switching does (20 s per device, 60 s for "all lamps"), a backup
+  or a set-up takes as long as it needs. Without it a request that never came back left the tapped control turning for
+  good. A request without an answer rejects with a German text and `error.network === true` (`status` 0). **Rule:** every
+  new command to a device passes `timeout`. `opts.headers` is sent now – it was ignored before, so the password of a
+  migration package never reached the server.
+- **`HO.live` looks after itself:** a closed stream opens again (2 s, doubling up to 30 s); the server sends
+  `{"type": "ping"}` every 20 s of silence (a message instead of an SSE comment, swallowed by `HO.live`), and 50 s without
+  any message – checked every 15 s, on `visibilitychange` and on `online` – means a new stream; after every gap the
+  subscribers get a `reload` and read once. A page that could not keep up (queue full on the server) gets a `reload` too.
+  **Rule:** a subscriber treats `reload` as "read everything again" and ignores types it does not know.
+- **Home page: one `/api/overview` at a time** (`refresh` → `load` in `overview.js`). Callers that arrive meanwhile get
+  the running request plus one more after it. Live messages that arrive during a request are kept (`missed`) and laid over
+  the answer with `applyLive` – the answer was read before them. Before, an answer overtaken by a later one or by a live
+  message put an old state back.
+- **Drawn once:** the first visit of the home page built the page (and the floor plan) twice; the heating page wrote
+  itself up to three times per visit (`renderAll` now goes through `HO.setHTML` and keeps its chart while the history is
+  unchanged); the scenes library is written only when it changed; the widget view keeps the pages of the last visit and
+  replaces them only if the fresh answer differs. The start asks for demo, licence and settings at the same time.
+- **Navigation bar (`placeNav`):** the measurement of 0.32.2 ran in every frame of a scroll. While the page bounces at its
+  end or the browser's bar slides, iOS reports an offset of the visible area for a moment – the bar was shifted by it and
+  travelled with the page. It now measures `NAV_SETTLE` (160 ms) after the last movement and never while the page is
+  outside its scroll range. Not reproduced on a device here: the cause is derived from the code, the report decides.
+- **Smaller fixes:** "Wächter einstellen" in the watcher dialog opened the home page (`#system` does not exist, now
+  `#settings`); the password dialogs of the migration package showed "[object Object]" (wrong arguments of `HO.prompt`).
+
 ## Since 0.37 – plugin panels and the heating chart area
 
 - **Panel buttons in the top bar:** `#pluginPanels` between the connection pill and the pinboard button, filled by

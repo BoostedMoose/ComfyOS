@@ -65,10 +65,7 @@ api = httpx.Client(base_url=BASE, cookies={auth.COOKIE: token}, timeout=15)
 r = api.post("/api/plugins/hue/pair", json={"host": "192.0.2.10"}).json()
 assert r.get("connected"), r
 
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
-for f in SHOTS.glob("lights-*.png"):
-    f.unlink()
+SHOTS = ui.shots_dir("lights-")
 problems = []
 
 

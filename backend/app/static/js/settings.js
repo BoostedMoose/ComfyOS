@@ -706,7 +706,7 @@
           } else if (t.id === 'accentCustom') {
             const r = await HO.api('settings/accent', { method: 'PUT', body: { color: t.value } }); HO.applyAccent(r.accent_color || ''); rerender()
           } else if (t.id === 'migrateImport' && t.files[0]) {
-            const pw = await HO.prompt('Passwort des Umzugspakets', { label: 'Passwort', value: '' })
+            const pw = await HO.prompt('Passwort des Umzugspakets', '', { label: 'Passwort', ok: 'Weiter' })
             if (!pw) { t.value = ''; return }
             if (!await HO.confirm('Umzugspaket einspielen? Einstellungen und Daten werden überschrieben. ComfyOS startet danach neu.', { ok: 'Einspielen', danger: true })) { t.value = ''; return }
             HO.toast('Wird eingespielt …', 'info', 3000)
@@ -820,7 +820,7 @@
           else if (act === 'backupDel') { if (await HO.confirm(`Backup „${t.dataset.file}“ löschen?`, { ok: 'Löschen', danger: true })) { await HO.api(`backups/${encodeURIComponent(t.dataset.file)}`, { method: 'DELETE' }); HO.toast('Gelöscht'); loadBackups(page) } }
           else if (act === 'exportLogs') { location.href = '/api/logs/export' }
           else if (act === 'migrateExport') {
-            const pw = await HO.prompt('Passwort für das Umzugspaket', { label: 'Passwort (zum Entschlüsseln auf der Zielinstallation)', value: '' })
+            const pw = await HO.prompt('Passwort für das Umzugspaket', '', { label: 'Passwort (zum Entschlüsseln auf der Zielinstallation)', ok: 'Exportieren' })
             if (!pw) return
             const r = await fetch('/api/backups/migrate/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) })
             if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'Export fehlgeschlagen') }

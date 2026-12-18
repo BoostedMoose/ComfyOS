@@ -40,15 +40,25 @@ window.HO = window.HO || {};
 
   /* ---------- API */
   HO.api = async function (path, opts = {}) {
-    const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' }
+    const init = { method: opts.method || 'GET', headers: Object.assign({}, opts.headers), credentials: 'same-origin' }
     if (opts.body !== undefined) {
       if (opts.raw) { init.body = opts.body; init.headers['Content-Type'] = opts.raw }
       else { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json' }
     }
     // a request that changes something shows on the control that was just tapped until it is through (HO.busy)
     const done = init.method !== 'GET' && opts.busy !== false ? HO.busy.begin() : null
-    let r
-    try { r = await fetch('/api/' + path, init) } finally { if (done) done() }
+    /* Time limit (since 0.39): a request that never comes back – the phone changed networks, the server hangs on a
+       device – used to leave the tapped control turning for good. Reading gives up after 45 s; a request that
+       changes something only where the caller names a limit (`timeout` in ms: switching does, a backup or a
+       set-up may take as long as it needs). */
+    const limit = opts.timeout !== undefined ? opts.timeout : init.method === 'GET' ? 45000 : 0
+    const ctl = limit && window.AbortController ? new AbortController() : null
+    let r, timer = 0, late = false
+    if (ctl) { init.signal = ctl.signal; timer = setTimeout(() => { late = true; ctl.abort() }, limit) }
+    try { r = await fetch('/api/' + path, init) } catch (e) {
+      // no answer at all: say so in words (the browser's own text is English and differs per browser)
+      throw Object.assign(new Error(late ? 'ComfyOS antwortet nicht – bitte noch einmal versuchen.' : 'Keine Verbindung zu ComfyOS.'), { status: 0, network: true })
+    } finally { clearTimeout(timer); if (done) done() }
     const fail = (msg, detail) => Object.assign(new Error(msg), { status: r.status, detail })
     if (r.status === 401 && !path.startsWith('auth/')) {
       if (HO.onUnauthorized) HO.onUnauthorized()
@@ -873,18 +883,61 @@ window.HO = window.HO || {};
      page changes (formerly every page opened its own – on the iPhone, which only allows a few connections per
      server, pages hung after quick switching). Without listeners it closes after a short time. */
   HO.live = (function () {
+    /* Since 0.39 the stream looks after itself. Before, a stream the browser gave up on (server restarted, sign-in
+       ran out, phone asleep) stayed closed until the page was reloaded, one that went silent without closing was
+       never noticed, and whatever changed during a gap was lost – the page then showed an old state. Now: a closed
+       stream opens again (2 s, then slower, up to 30 s), the server's sign of life every 20 s ("ping") proves it is
+       alive – none for SILENT ms means a new stream –, and after every gap the subscribers get a "reload" and read
+       their data once. */
+    const SILENT = 50000
     const subs = []
-    let es = null, closeTimer = null
+    let es = null, closeTimer = null, retryTimer = null, watch = null, lastAt = 0, gap = false, tries = 0
+    // Hand a message to all subscribers; one that fails does not stop the others.
+    function send(m) {
+      subs.slice().forEach(fn => { try { fn(m) } catch (e) { } })
+    }
+    // Close the stream without opening a new one.
+    function shut() {
+      clearTimeout(retryTimer); retryTimer = null
+      if (es) { es.onopen = es.onmessage = es.onerror = null; es.close(); es = null }
+    }
     // Open the one live stream and distribute every message to all subscribers.
     function open() {
       if (es || !window.EventSource) return
-      es = new EventSource('/api/stream')
-      es.onmessage = ev => {
+      clearTimeout(retryTimer); retryTimer = null
+      const mine = es = new EventSource('/api/stream')
+      lastAt = Date.now()
+      mine.onopen = () => {
+        lastAt = Date.now(); tries = 0
+        if (gap) { gap = false; send({ type: 'reload' }) }     // something may have been missed: read once
+      }
+      mine.onmessage = ev => {
+        lastAt = Date.now()
         let m
         try { m = JSON.parse(ev.data) } catch (e) { return }
+        if (m.type === 'ping') return
         HO.notePress(m)
-        subs.slice().forEach(fn => { try { fn(m) } catch (e) { } })
+        send(m)
       }
+      mine.onerror = () => {
+        gap = true
+        if (mine !== es || mine.readyState !== 2) return       // the browser is reconnecting by itself
+        shut()
+        if (subs.length) retryTimer = setTimeout(open, Math.min(30000, 2000 * Math.pow(2, tries++)))
+      }
+      if (!watch) {
+        watch = setInterval(check, 15000)
+        document.addEventListener('visibilitychange', check)
+        window.addEventListener('online', check)
+      }
+    }
+    // A stream that has been silent for too long is dead (the phone slept, the network changed): start a new one.
+    function check() {
+      if (document.hidden || !subs.length) return
+      if (!es) { if (!retryTimer) open(); return }
+      if (Date.now() - lastAt < SILENT) return
+      gap = true
+      shut(); open()
     }
     // End a subscription; without subscribers the stream closes after 15 seconds (a page change keeps it).
     function off(fn) {
@@ -892,7 +945,7 @@ window.HO = window.HO || {};
       if (i >= 0) subs.splice(i, 1)
       if (subs.length) return
       clearTimeout(closeTimer)
-      closeTimer = setTimeout(() => { if (!subs.length && es) { es.close(); es = null } }, 15000)
+      closeTimer = setTimeout(() => { if (!subs.length) { shut(); gap = false } }, 15000)
     }
     return {
       on(fn) { clearTimeout(closeTimer); subs.push(fn); open(); return () => off(fn) },

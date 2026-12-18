@@ -103,10 +103,7 @@ install_homebase(MockHB("https://qivicon", "", "x"))
 auth.set_password("comfyos-" + "test")
 token = auth.create_session("ui")
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
-for f in SHOTS.glob("plug-*.png"):
-    f.unlink()
+SHOTS = ui.shots_dir("plug-")
 problems = []
 
 

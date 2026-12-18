@@ -150,7 +150,7 @@
       const st = pending; pending = null
       if (!st) return
       lastSent = Date.now()
-      try { await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state: st } }) } catch (e) { HO.toast(e.message, 'bad') }
+      try { await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state: st }, timeout: 20000 }) } catch (e) { HO.toast(e.message, 'bad') }
     }
     // at most ~4 commands per second while dragging (Hue: max. 10/s for the whole bridge)
     // Only a command counts as a change for the caller (opts.onChange) – drawing the control does not (fixed in 0.30.2:
@@ -276,7 +276,7 @@
     s.el.addEventListener('click', async e => {
       if (!e.target.closest('[data-lt-sheet-toggle]')) return
       s.close()
-      try { await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state: { on: !d.on } } }); d.on = !d.on; if (opts.onChange) opts.onChange(d) }
+      try { await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state: { on: !d.on } }, timeout: 20000 }); d.on = !d.on; if (opts.onChange) opts.onChange(d) }
       catch (err) { HO.toast(err.message, 'bad') }
     })
     return s
@@ -849,7 +849,7 @@
         <section class="card sc-studio" id="scStudio" hidden></section><div id="scLib"></div>`
       studioBind(page.querySelector('#scStudio'))
     }
-    page.querySelector('#scLib').innerHTML = libHTML()
+    HO.setHTML(page.querySelector('#scLib'), libHTML())     // only when something changed: the page reads its state on every visit
   }
   // Redraw in the next frame – several messages in quick succession give one drawing.
   function renderSoon() {

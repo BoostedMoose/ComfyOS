@@ -1,6 +1,8 @@
 """Devices: list, switching, names, removing, home page."""
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -32,7 +34,7 @@ async def devices():
 @router.post("/api/devices/{device_id:path}/command")
 async def command(device_id: str, cmd: DeviceCommand):
     """Send a command to a device. Lock, licence and limits are checked by core.apply_device."""
-    d = next((x for x in await core.all_devices() if x.get("id") == device_id), None)
+    d = await core.device_for_command(device_id)
     if d is None:
         raise HTTPException(404, "Gerät nicht gefunden")
     return await core.apply_device(d, cmd.state)
@@ -134,26 +136,28 @@ async def overview():
     """Everything for the home page in one call (saves requests on the phone)."""
     devs: list[dict] = []
     err = None
-    try:
-        devs = await core.all_devices()
-    except HTTPException as exc:
-        err = exc.detail
+    hub = core.room_hub()
+    # the room list of the hub is read while the devices are (since 0.39) – one after the other, every call of the
+    # home page waited for one more round trip to the hub
+    got, hub_rooms = await asyncio.gather(core.all_devices(), _hub_rooms(hub), return_exceptions=True)
+    if isinstance(got, HTTPException):
+        err = got.detail
+    elif isinstance(got, BaseException):
+        raise got
+    else:
+        devs = got
     st = core.system_status()      # after the device query: the plugins then know their current state
     home = home_store.get()
     rs = routines_store.state()
     names = {r["key"]: r["name"] for r in rs["routines"]}
     room_list = core.rooms_overview(devs)
-    hub = core.room_hub()
-    if hub is not None:
-        try:
-            present = {r.get("room_id") for r in room_list}
-            for rr in await hub[1].rooms():     # empty rooms of the hub too
-                if rr.id not in present:
-                    room_list.append({"room_id": rr.id, "name": rr.name or rr.id,
-                                      "temps": [], "targets": [], "devices": 0, "offline": 0,
-                                      "open": 0, "thermostats": 0, "temperature": None, "target": None})
-        except Exception:
-            pass   # hub unreachable: then only the rooms that contain devices
+    if isinstance(hub_rooms, list):     # hub unreachable (an exception): then only the rooms that contain devices
+        present = {r.get("room_id") for r in room_list}
+        for rr in hub_rooms:     # empty rooms of the hub too
+            if rr.id not in present:
+                room_list.append({"room_id": rr.id, "name": rr.name or rr.id,
+                                  "temps": [], "targets": [], "devices": 0, "offline": 0,
+                                  "open": 0, "thermostats": 0, "temperature": None, "target": None})
     hr = routines_store.heat_range()
     core.seed_scene_rooms([r["room_id"] for r in room_list if r.get("room_id")])   # assign the templates to the rooms once
     return {"status": st, "devices": devs, "devices_error": err, "rooms": room_list, "effects": effects_store.get()["rooms"],
@@ -164,6 +168,12 @@ async def overview():
             "layout_home": (settings_store.load_settings().get("layout") or {}).get("home", {}),
             "heat_range": list(hr) if hr else None, "geo": _geo(), "alerts": alerts_store.active_view(),
             "power": {k: v for k, v in core.power_summary(devs).items() if k in ("since", "kwh_since_reset", "kwh_today")}}
+
+
+async def _hub_rooms(hub) -> list:
+    """Rooms of the hub that manages them (empty without one). Raises what the hub raises – the caller leaves the
+    empty rooms out then."""
+    return list(await hub[1].rooms()) if hub is not None else []
 
 
 def _geo() -> list[float]:

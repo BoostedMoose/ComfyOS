@@ -137,7 +137,7 @@
     if (Object.keys(values).length) held[d.id] = { until: Date.now() + HOLD_MS, values }
     if (done) done()
     try {
-      await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state } })
+      await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state }, timeout: 20000 })
     } catch (e) {
       delete held[d.id]
       HO.toast(e.message, 'bad')

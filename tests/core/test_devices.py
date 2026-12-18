@@ -206,6 +206,36 @@ def main_test():
     assert "position" in kinds.get("cover", set()) and "alarm" in kinds.get("smoke", set()) and "on" in kinds.get("switch", set()), kinds
     print(f"6 capabilities: {len(devs)} device rows name what they report and accept; switchable = one capability is writable")
 
+    # 7) A command takes its device from the last merge (since 0.39) instead of asking every plugin once more – but
+    #    only while that state is young and no device list has changed since; an unknown device always asks fresh
+    asked, real = [], core.all_devices
+
+    async def counted():
+        """core.all_devices, counting its calls."""
+        asked.append(1)
+        return await real()
+
+    core.all_devices = counted
+    try:
+        ok(client.get("/api/devices"))
+        asked.clear()
+        ok(cmd("dect:sercomm_indoorSmartPlug_v1:aa", {"on": True}))
+        ok(cmd("hmip:actor:cc", {"on": False}))
+        assert writes[-2:] == [("P1_sw", "ON"), ("A1_sw", "OFF")] and not asked, (writes[-2:], asked)
+        assert cmd("gibt:es:nicht", {"on": True}).status_code == 404 and len(asked) == 1, asked
+        assert cmd("dect:button:ee", {"on": True}).status_code == 400 and len(asked) == 2, "a detector must be asked fresh"
+        core.publish({"type": "reload"})
+        ok(cmd("hmip:actor:cc", {"on": True}))
+        assert len(asked) == 3, "after a changed device list the command must ask fresh"
+        ok(cmd("hmip:actor:cc", {"on": False}))
+        assert len(asked) == 3, asked
+        core._merged_at -= core.COMMAND_ROW_AGE + 1
+        ok(cmd("hmip:actor:cc", {"on": True}))
+        assert len(asked) == 4, "an old state must not be used for a command"
+    finally:
+        core.all_devices = real
+    print("7 commands use the last merged state while it is young; unknown device, changed list and old state ask fresh")
+
     print("ALL DEVICE TESTS OK")
 
 

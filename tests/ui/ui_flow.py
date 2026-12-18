@@ -82,10 +82,7 @@ server, PORT = ui.serve(main.app)        # eigener freier Port je Lauf
 install_homebase(MockHB("https://qivicon", "", "x"))
 token = auth.create_session("ui")
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
-for f in SHOTS.glob("flow-*.png"):
-    f.unlink()
+SHOTS = ui.shots_dir("flow-")
 problems = []
 
 

@@ -22,6 +22,7 @@
   /* Floor of the floor plan this device shows (since 0.25, localStorage ho.fpFloor): home page and full screen open on
      the floor shown last – a tablet on the upper floor stays there. An id that no longer exists shows the ground floor. */
   let planFloor = (() => { try { return localStorage.getItem('ho.fpFloor') || '' } catch (e) { return '' } })()
+  let widgetLast = null, widgetShown = ''          // the pages mounted last (kept across visits) and their text when they were mounted
   let board = null, widgetDoc = null               // the mounted widget view and (as a promise) its stored pages (GET /api/widgets)
 
   const greeting = () => { const h = new Date().getHours(); return h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend' }
@@ -659,10 +660,20 @@
     const my = gen, host = page.querySelector('#wgHost')
     // one request per visit, shared by everyone who asks meanwhile (the page may be drawn twice while it opens)
     if (!widgetDoc) widgetDoc = HO.widgets.load().catch(e => { HO.toast('Widget-Ansicht nicht geladen: ' + e.message, 'bad'); return { pages: [] } })
+    // Mount the board with these pages and remember what was mounted.
+    const mount = doc => {
+      if (board) board.destroy()
+      widgetShown = JSON.stringify(doc)
+      widgetLast = doc
+      board = HO.widgets.mount(host, { bar: page.querySelector('#wgBar'), home: HO.home, overview: HO.state.overview, doc })
+    }
+    // Coming back to the page: the pages of the last visit stand at once (since 0.39, before a spinner on every visit);
+    // the fresh answer replaces them only if it differs (changed on another device).
+    if (widgetLast && host && HO.state.overview) mount(widgetLast)
     const doc = await widgetDoc
     if (my !== gen || !host || !document.body.contains(host) || homeView !== 'widgets' || !HO.state.overview) return
-    if (board) board.destroy()
-    board = HO.widgets.mount(host, { bar: page.querySelector('#wgBar'), home: HO.home, overview: HO.state.overview, doc })
+    if (board && widgetLast && JSON.stringify(doc) === widgetShown) return
+    mount(doc)
   }
   /* What the widgets need from the home page (ctx.home in widgets.js): weather and warnings, formats, the overall state and
      the floor plan as a widget – with the same dialogs and the same way of saving as the classic view. */
@@ -894,6 +905,8 @@
   const overrides = {}, lastTap = {}
   // a tapped state holds at least this long – older responses (the query was already running before the tap) do not turn it back
   const HOLD_MS = 3000
+  // How long a command may take before the page gives up (HO.api): one device, and a whole home of lamps one by one.
+  const CMD_TIMEOUT = 20000, LIGHTS_TIMEOUT = 60000
   // Protect switching states that were just tapped against older responses: as long as a tap is fresh, it keeps applying.
   function applyOverrides(devs) {
     const now = Date.now()
@@ -962,14 +975,38 @@
     motionTimer = setTimeout(schedulePartial, HO.MOTION_HOLD + 300)
   }
 
-  // Fetch the state of the home anew and draw. Responses for a page that was left meanwhile are discarded.
-  async function refresh(quiet) {
-    if (!alive) return
-    const my = gen
-    try {
-      const data = await HO.api('overview')
+  /* Fetch the state of the home anew and draw. Since 0.39 only one request runs at a time: the page change, the
+     30-second timer, coming back from the background, the heating sync and "reload" messages each asked on their own,
+     and an answer that was overtaken by a later one – or by a live message – put an old state back on the page (report
+     of the operator: "shows a wrong state"). Whoever asks while a request is under way gets its result and one more
+     request after it; live messages that arrive meanwhile are laid over the answer, which was read before them.
+     Responses for a page that was left meanwhile are discarded. */
+  let loading = null, again = false, missed = null
+  // Start the request, or join the one under way.
+  function refresh(quiet) {
+    if (!alive) return Promise.resolve()
+    if (loading) { again = true; return loading }
+    const mine = loading = load(quiet)
+    const done = () => { if (loading === mine) loading = null }
+    mine.then(done, done)
+    return mine
+  }
+  // Read /api/overview (once more if somebody asked meanwhile) and draw. Never rejects.
+  async function load(quiet) {
+    do {
+      again = false
+      missed = []
+      let data
+      try { data = await HO.api('overview') } catch (e) {
+        missed = null
+        if (!quiet && alive) HO.toast(e.message, 'bad')
+        return
+      }
+      const seen = missed
+      missed = null
       // page left meanwhile – late calls (sync response, live stream) must not overwrite another page either
-      if (my !== gen || !alive) return
+      if (!alive) return
+      seen.forEach(m => applyLive(data, m))
       applyOverrides(data.devices)
       keepBusy(data.devices)
       trackMotion(data.devices)
@@ -980,7 +1017,7 @@
       if (mode === 'plan') partial()
       else if (!page.querySelector('#heroBox') && HO.state.overview.status.configured) render(page)
       else partial()
-    } catch (e) { if (!quiet) HO.toast(e.message, 'bad') }
+    } while (again && alive)
   }
 
   // live updates (Hue event stream, commands from other devices) through the shared stream (HO.live)
@@ -993,26 +1030,34 @@
       if (!ov || !ov.devices) return
       if (m.type === 'reload') return refreshSoon()
       if (m.type === 'toast') return alive ? HO.toast(m.text, 'ok', 6000) : undefined   // Flow-Benachrichtigung (away: the page shown says it)
-      if (m.type === 'scenes') { ov.scenes = { scenes: m.scenes, active: m.active }; return schedulePartial() }
-      if (m.type === 'effects') { ov.effects = m.rooms || {}; return schedulePartial() }
       if (m.type === 'alerts') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
-      if (m.type !== 'device') return
-      const d = ov.devices.find(x => x.id === m.id)
-      if (!d) return refreshSoon()
-      const o = overrides[m.id]
-      // ignore the echo of an older own command shortly after a new tap
-      if (o && m.on != null && m.on !== o.on) {
-        if (Date.now() - o.at < HOLD_MS) return
-        delete overrides[m.id]   // after that: a real change from outside
-      }
-      const own = (adjusted[m.id] || 0) > Date.now()     // just set by hand here: older light values do not count
-      for (const k of HO.LIVE_FIELDS) {
-        if (own && (k === 'light' || k === 'brightness')) continue
-        if (m[k] !== undefined && (m[k] !== null || k === 'alarm' || k === 'locked')) d[k] = m[k]
-      }
-      trackMotion([d])
+      if (m.type !== 'device' && m.type !== 'scenes' && m.type !== 'effects') return
+      if (missed) missed.push(m)     // a request is under way: its answer is older than this message (refresh)
+      const d = applyLive(ov, m)
+      if (d === null) return refreshSoon()     // a device this page does not know yet
+      if (d) trackMotion([d])
       schedulePartial()
     })
+  }
+  // Take a live message over into a state of the home (the one shown, or an answer that was read before the message
+  // arrived). Returns the device it changed, `null` for a device the state does not know, otherwise `undefined`.
+  function applyLive(ov, m) {
+    if (m.type === 'scenes') { ov.scenes = { scenes: m.scenes, active: m.active }; return }
+    if (m.type === 'effects') { ov.effects = m.rooms || {}; return }
+    const d = (ov.devices || []).find(x => x.id === m.id)
+    if (!d) return null
+    const o = overrides[m.id]
+    // ignore the echo of an older own command shortly after a new tap
+    if (o && m.on != null && m.on !== o.on) {
+      if (Date.now() - o.at < HOLD_MS) return
+      delete overrides[m.id]   // after that: a real change from outside
+    }
+    const own = (adjusted[m.id] || 0) > Date.now()     // just set by hand here: older light values do not count
+    for (const k of HO.LIVE_FIELDS) {
+      if (own && (k === 'light' || k === 'brightness')) continue
+      if (m[k] !== undefined && (m[k] !== null || k === 'alarm' || k === 'locked')) d[k] = m[k]
+    }
+    return d
   }
   // back in the app (phone from the background): refresh at once, the stream may have been paused
   function onVisible() { if (!document.hidden && !editing) refresh(true) }
@@ -1030,19 +1075,20 @@
       overrides[id] = { on: state.on, at: Date.now(), until: Date.now() + 6000 }
       schedulePartial()
       try {
-        return await HO.api(`devices/${encodeURIComponent(id)}/command`, { method: 'POST', body: { state } })
+        return await HO.api(`devices/${encodeURIComponent(id)}/command`, { method: 'POST', body: { state }, timeout: CMD_TIMEOUT })
       } catch (e) {
         delete overrides[id]
         const cur = (HO.state.overview.devices || []).find(x => x.id === id)
         if (cur) cur.on = prev
         HO.toast(e.message, 'bad')
+        if (e.network) refreshSoon()     // no answer: whether it switched is open – read the state
       } finally {
         doneBusy([d])
       }
       return
     }
     try {
-      const r = await HO.api(`devices/${encodeURIComponent(id)}/command`, { method: 'POST', body: { state } })
+      const r = await HO.api(`devices/${encodeURIComponent(id)}/command`, { method: 'POST', body: { state }, timeout: CMD_TIMEOUT })
       HO.toast(label || `${r.name}: ${r.command}`)
       setTimeout(() => refresh(true), 1200)
       return r
@@ -1057,7 +1103,7 @@
     const now = Date.now()
     hit.forEach(d => { d.on = on; d._busy = true; overrides[d.id] = { on, at: now, until: now + 8000 } }); schedulePartial()
     try {
-      const r = await HO.api('lights', { method: 'POST', body: { on, room_ids: roomIds } })
+      const r = await HO.api('lights', { method: 'POST', body: { on, room_ids: roomIds }, timeout: LIGHTS_TIMEOUT })
       if (r.failed.length) { HO.toast(`${r.switched} geschaltet, ${r.failed.length} fehlgeschlagen: ${r.failed[0]}`, 'warn', 6000); refreshSoon() }
     } catch (e) { HO.toast(e.message, 'bad'); hit.forEach(d => delete overrides[d.id]); refreshSoon() }
     finally { doneBusy(hit) }
@@ -1088,7 +1134,7 @@
     hit.forEach(d => { d.on = true; if (d.light) d.brightness = v; overrides[d.id] = { on: true, at: now, until: now + 8000 } })
     schedulePartial()
     try {
-      const r = await HO.api('lights', { method: 'POST', body: { on: true, room_ids: [roomId], brightness: v, only_on: lit.length > 0 } })
+      const r = await HO.api('lights', { method: 'POST', body: { on: true, room_ids: [roomId], brightness: v, only_on: lit.length > 0 }, timeout: LIGHTS_TIMEOUT })
       if (r.failed.length) { HO.toast(`${r.switched} geschaltet, ${r.failed.length} fehlgeschlagen: ${r.failed[0]}`, 'warn', 6000); refreshSoon() }
     } catch (e) { HO.toast(e.message, 'bad'); refreshSoon() }
   }
@@ -1910,7 +1956,8 @@
         await refresh()
         if (my !== gen) return
         if (!HO.state.overview) throw new Error('Übersicht konnte nicht geladen werden.')
-        render(page)
+        // refresh() has drawn the page already when the home is set up – drawing it again built the floor plan twice
+        if (!page.querySelector('#heroBox')) render(page)
       }
       loadWeather().then(() => { if (my === gen) updateWeather() })
       HO.kickSync().then(() => { if (my === gen) refresh(true) }).catch(() => {})  // trigger the sync (throttled, never twice)

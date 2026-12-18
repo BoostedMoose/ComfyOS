@@ -123,6 +123,8 @@ def _room_resolvers(rows: list[dict]):
 _index: dict[tuple[str, str], str] = {}        # (plugin, device id at the plugin) -> id in ComfyOS (for live messages)
 _merged: device_merge.Merged | None = None     # last state: candidates and removed devices for the lists under System
 _demo_merged: device_merge.Merged | None = None   # the same for the demo (demo.py) – it never replaces the real one
+_merged_at = 0.0                               # time.monotonic() of the last real merge (0 = none that still counts)
+COMMAND_ROW_AGE = 5.0     # s – up to this age a command takes its device from the last merge (device_for_command)
 
 
 def last_merge() -> device_merge.Merged | None:
@@ -133,13 +135,14 @@ def last_merge() -> device_merge.Merged | None:
 async def merged_devices(max_age: float | None = None, prune: bool = False) -> list[dict]:
     """Devices of all plugins as one list (rules: device_merge). A plugin that does not answer right now
     leaves the other devices untouched."""
-    global _index, _merged, _demo_merged
+    global _index, _merged, _demo_merged, _merged_at
     sources = await plugins.collect({"max_age": max_age})
     m = device_merge.merge(sources, device_store.get(), _room_resolvers)
     if demo.active():
         _demo_merged = m
     else:
         _index, _merged = m.index, m
+        _merged_at = time.monotonic()
     names, hub = room_names(), room_hub()
     for row in m.rows:
         if row.get("room_id") and names.get(row["room_id"]):      # own room names take precedence over the hub's
@@ -167,6 +170,24 @@ def _complete_caps(row: dict) -> None:
             caps.append(entry)
 
 
+async def device_for_command(device_id: str | None) -> dict | None:
+    """The row of one device for a command (since 0.39). While pages are open the live comparison merges the devices
+    every few seconds – a command then takes its device from that state instead of asking every plugin once more
+    before it may switch (with a Home Base that cost three requests per tap). The fast way only counts for a device
+    that is known, switchable and reachable there, in a state that is at most COMMAND_ROW_AGE old and has not been
+    overtaken by a changed device list ("reload"); everything else asks fresh, as before. A plugin that does not
+    answer right now therefore no longer delays the devices of the others. The device lock is not part of the row:
+    every switching path reads it from the store (control.check_lock)."""
+    if not device_id:
+        return None
+    m = _merged
+    if m is not None and not demo.active() and time.monotonic() - _merged_at <= COMMAND_ROW_AGE:
+        d = next((x for x in effective(m.rows) if x.get("id") == device_id), None)
+        if d is not None and d.get("control") and d.get("online") and not d.get("link_missing"):
+            return d
+    return next((x for x in await all_devices() if x.get("id") == device_id), None)
+
+
 def candidates(plugin_id: str) -> list:
     """Devices the plugin found that are not adopted yet (state of the last query)."""
     m = last_merge()
@@ -184,14 +205,17 @@ def publish(msg: dict, to_plugins: bool = True) -> None:
 
     Since 0.23 the open pages are split: a page in the demo (demo.py) only gets messages of the demo, every other
     page only those of the real home – and plugins never hear of the demo."""
+    global _merged_at
     in_demo = demo.active()
+    if msg.get("type") == "reload" and not in_demo:
+        _merged_at = 0.0      # the device list changed: the next command asks fresh (device_for_command)
     for q in list(_listeners):
         if getattr(q, "demo", False) != in_demo:
             continue
         try:
             q.put_nowait(msg)
         except asyncio.QueueFull:
-            pass   # slow client: misses an update, gets it with the next reload
+            q.missed = True   # type: ignore[attr-defined]  # slow client: misses an update, the stream then tells it to reload
     if to_plugins and not in_demo:
         plugins.notify(msg)   # plugins that listen with context.on_change (e.g. a bridge to another system)
 
@@ -272,7 +296,7 @@ def _plugin_device_gone(plugin_id: str, device_id: str) -> None:
 async def _plugin_switch(plugin_id: str, device_id: str, state) -> dict:
     """A plugin switches one of its devices from a route of its own: the same path as the interface (with the lock)."""
     did = _index.get((plugin_id, device_id))
-    d = next((x for x in await all_devices() if x.get("id") == did), None) if did else None
+    d = await device_for_command(did)
     if d is None:
         raise HTTPException(404, "Gerät nicht gefunden")
     return await apply_device(d, dict(state), f"plugin:{plugin_id}")
@@ -302,7 +326,7 @@ async def _plugin_all_devices() -> list[dict]:
 async def _plugin_command(plugin_id: str, device_id: str, state: dict) -> dict:
     """A plugin with the permission "devices" switches any device (`context.command`): the same path as the
     interface – device lock and event log apply, the log names the plugin as the trigger."""
-    d = next((x for x in await all_devices() if x.get("id") == device_id), None)
+    d = await device_for_command(device_id)
     if d is None:
         raise HTTPException(404, "Gerät nicht gefunden")
     return await apply_device(d, dict(state), f"plugin:{plugin_id}")

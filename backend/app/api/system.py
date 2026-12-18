@@ -43,10 +43,15 @@ async def api_stream(request: Request):
                     # hang for up to 20 s and the live comparison would keep running for nobody)
                     msg = await asyncio.wait_for(q.get(), timeout=STREAM_CHECK)
                 except asyncio.TimeoutError:
+                    if getattr(q, "missed", False):     # the page could not keep up and lost messages: read everything again
+                        q.missed = False                # type: ignore[attr-defined]
+                        yield 'data: {"type": "reload"}\n\n'
                     quiet += 1
                     if quiet * STREAM_CHECK >= STREAM_PING:
                         quiet = 0
-                        yield ": ping\n\n"      # keeps proxies and mobile networks open
+                        # Keeps proxies and mobile networks open. Since 0.39 a message instead of a comment: the page
+                        # sees it and notices a stream that went silent without closing (HO.live in core.js).
+                        yield 'data: {"type": "ping"}\n\n'
                     continue
                 quiet = 0
                 if msg.get("type") == "bye":

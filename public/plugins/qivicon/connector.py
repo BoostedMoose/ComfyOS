@@ -61,6 +61,7 @@ RENEW_BEFORE_SECONDS = 600               # renew the session 10 minutes before t
 LOGIN_BACKOFF_SECONDS = 300              # pause after the Home Base rejected the password
 SHORT_BACKOFF_SECONDS = 30               # pause after a failure that did not involve the password
 DEVICE_CACHE_SECONDS = 5.0
+WRITE_MEMORY_SECONDS = 30.0     # how long a command is remembered for lists whose fetch it overtook
 PAIRABLE_CACHE_SECONDS = 3600
 # The local web dashboard ("aurora") embeds the session token for the REST proxy.
 TOKEN_PAGES = ("dashboard/system.app.aurora/index.html", "", "dashboard/system.app.config/index.html")
@@ -274,6 +275,8 @@ class HomeBaseConnector:
         self._device_lock = asyncio.Lock()
         self._dev_cache: tuple[float, list[HomeBaseDevice]] | None = None
         self._dev_started = 0.0
+        self._dev_known: list[HomeBaseDevice] = []     # last list read, whatever its age (to find a device for a command)
+        self._writes: dict[str, tuple[float, dict[str, Any]]] = {}   # device id -> (when, values) of the last commands
         self._dev_generation = 0
         self._pairable_cache: tuple[float, list[dict[str, Any]]] | None = None
 
@@ -839,9 +842,27 @@ class HomeBaseConnector:
     # -- devices ------------------------------------------------------------
 
     def invalidate_devices(self) -> None:
-        """Drop the cached device list (after a command or a change on the Home Base)."""
+        """Drop the cached device list (after a change on the Home Base: rooms, names, pairing)."""
         self._dev_cache = None
+        self._dev_known = []
         self._dev_generation += 1
+
+    def _note_write(self, device: HomeBaseDevice, after: dict[str, Any]) -> None:
+        """Remember what a command has just set (since 1.2.0, instead of dropping the list). The known list shows
+        the new values at once, and a list whose fetch started before the command gets them laid over – it cannot
+        know them yet and would show the old state for one round."""
+        now = time.time()
+        self._writes = {key: entry for key, entry in self._writes.items() if now - entry[0] < WRITE_MEMORY_SECONDS}
+        if after:
+            device.state.update(after)
+            self._writes[device.id] = (now, dict(after))
+
+    def _overlay_writes(self, devices: list[HomeBaseDevice], started: float) -> None:
+        """Lay the values of commands sent since ``started`` over a freshly read list."""
+        for device in devices:
+            entry = self._writes.get(device.id)
+            if entry and entry[0] >= started:
+                device.state.update(entry[1])
 
     async def list_devices(self, max_age: float | None = None) -> list[HomeBaseDevice]:
         """Return the devices with their current values (cached for a few seconds).
@@ -875,9 +896,11 @@ class HomeBaseConnector:
                                 for thing in things if isinstance(thing, dict)
                                 and str(thing.get("thingTypeUID") or "").lower().startswith("hue:bridge")]
             self.sonos_speakers = model.sonos_speakers(things)
-            if generation == self._dev_generation:       # switched during the fetch: do not cache the old state
+            self._overlay_writes(devices, started)
+            if generation == self._dev_generation:       # changed during the fetch: do not cache the old state
                 self._dev_cache = (time.time(), devices)
                 self._dev_started = started
+                self._dev_known = devices
             return devices
 
     # -- commands -----------------------------------------------------------
@@ -891,7 +914,11 @@ class HomeBaseConnector:
         words there is no capture of a real Home Base yet – the way is the proven one, only the
         words come from the openHAB specification.
         """
-        device = next((entry for entry in await self.list_devices() if entry.id == device_id), None)
+        # The last list read is enough to find the item, whatever its age: up to 1.1 every command first read the
+        # whole Home Base again (three requests), because the command before it had dropped the list.
+        device = next((entry for entry in self._dev_known if entry.id == device_id), None)
+        if device is None:
+            device = next((entry for entry in await self.list_devices() if entry.id == device_id), None)
         if device is None:
             raise QiviconError("Gerät nicht gefunden.")
         if not device.control_item:
@@ -929,5 +956,5 @@ class HomeBaseConnector:
         else:
             raise QiviconError(f"Steuerung für Gerätetyp '{device.kind}' nicht unterstützt.")
         await self._write_item(device.control_item, command)
-        self.invalidate_devices()
+        self._note_write(device, after)
         return after

@@ -328,7 +328,7 @@ the files where a colour is data. **A new step of a scale goes into `design.md` 
 No "homeos" in the source, license format `COS1`, `brand.py`; **moving package** (since 0.20 with the credentials of the
 plugins): export, import, forged and broken packages, minimum length of the password; license and push keys never move along.
 
-### core/test_devices.py *(6 sections, since 0.13.1)*
+### core/test_devices.py *(7 sections, since 0.13.1)*
 Checks that every device that can be paired is classified correctly **and operable** – since 0.19 along the whole path
 plugin `qivicon` → core → device row (`/api/devices`); the pure model checks are with the plugin:
 1. Smart plug (channels `switchState`, `relay`), flush-mounted actuator (`on_off`), roller shutter, dimmable
@@ -339,6 +339,8 @@ plugin `qivicon` → core → device row (`/api/devices`); the pure model checks
 5. The old tile order (`rooms.json`) is read and limited, room names leave it untouched; it is no longer
    written (the route `PUT /api/rooms/order` has not existed since 0.20 – "Anordnen" saves in `layout.home`)
 6. Capabilities (since 0.20): every device row names in `caps` what it reports and accepts; switchable = one capability is writable
+7. Fast command path (since 0.39, `core.device_for_command`): a command uses the last merged state without asking the
+   plugins again; an unknown device, a detector, a published `reload` and a state older than `COMMAND_ROW_AGE` ask fresh
 
 New device kind or new channel name → add a section or a mock thing here.
 
@@ -561,7 +563,7 @@ Checks the device lock (`device_store.py`, `core.check_lock`) against mock Home 
 
 Commands to plugin devices and `context.switch` are checked by `plugins/test_plugins.py` (section 5).
 
-### core/test_structure.py *(6 sections; 6 since 0.31: `CHANGELOG.md` has a section with entries for `VERSION`)*
+### core/test_structure.py *(7 sections; 6 since 0.31: `CHANGELOG.md` has a section with entries for `VERSION`; 7 after 0.38: screenshot prefixes)*
 Checks package structure and route completeness:
 1. All routes present in `tests/routes.json` (snapshot)
 2. No shadowed routes (placeholder conflicts)
@@ -570,6 +572,9 @@ Checks package structure and route completeness:
    helper of the Matter plugin (`bridge/dist/bridge.mjs`), never with `node_modules`
 5. (since 0.20) No source and no test file falls under `.gitignore` – otherwise it would be missing after the next clone
    (that is how the sample files in `tests/data/` were almost missing, because `data/` is ignored)
+6. `CHANGELOG.md` has a section with entries for `VERSION`
+7. Every UI test with screenshots uses `ui.shots_dir("<prefix>")` with a prefix of its own and never clears
+   `tests/shots/` by hand (section "Playwright UI tests")
 
 **New/removed route → adapt `tests/routes.json`.**
 
@@ -596,7 +601,7 @@ Every built-in plugin brings tests of its own that run **without ComfyOS** (only
 - `fritzbox/tests/test_fritzbox_plugin.py` *(2 sections, since 0.23)*: pure functions (PBKDF2 and MD5 answers, session, device list with kinds and units, HAN-FUN and groups left out, commands with limits, presses only from a newer press time, host list, hostile XML refused) · plugin against a rebuilt box (password only into the home network, one login, commands, presses once, expired session, pause after a refused login, presence with waiting time, endpoints of the tile)
 - `_template/tests/test_example.py`: the device follows the settings, commands, the state survives a restart
 - `mqtt/tests/test_mqtt_plugin.py` *(11 sections, since 0.19; 8–10 new in 0.22.1)*: 1 protocol (length field, every packet there and back, size limit, broken packets, topic filters) · 2 discovery (abbreviations, `~`, device form, removal) · 3 templates (only a path into the JSON, never evaluated) · 4 lamps (JSON and basic schema, colour as xy/rgb/hs) · 5 switch/sensors/thermostat/cover · 6 grouping into devices (second switch = own device, availability, notes) · 7 own devices · 8 fan, lock, select, number, button as labelled capabilities (stable keys, ranges and options checked) · 9 Zigbee2MQTT device list (exposes → devices, settings left out, state request) · 9b (since 0.23) remotes – actions become presses of named buttons (short, long once while held, double), never from retained messages, Home Assistant events, ambient light in lux · 10 Tasmota discovery (relays, light, shutter, sensors, availability, state request; since 0.30 the energy reset on the device: labelled action `energy_reset` → `cmnd/<topic>/EnergyTotal 0`, only on the metering device) · 11 plugin against the broker in memory (`tests/fake_broker.py`: waiting for the complete list, live bundled, commands, outage and reconnecting, packet too large, password, prefix, nothing outside the home network; native Zigbee2MQTT and Tasmota devices, state requests)
-- `qivicon/tests/test_qivicon_plugin.py` *(9 sections, since 0.19)*: things → devices (control channels, detectors never switches, meters, valve; since 0.23 humidity and ambient light, read only), mapping to the plugin API (room, capabilities, link keys), login against a rebuilt web interface (one login for parallel calls, a rejected password goes out once), session (a command survives an expired session, network errors, bundled queries, commands and rooms), plugin (home network only), routes of the tile, Telekom pause, Magenta sync (push/confirm/take over), pairing catalogue
+- `qivicon/tests/test_qivicon_plugin.py` *(9 sections, since 0.19)*: things → devices (control channels, detectors never switches, meters, valve; since 0.23 humidity and ambient light, read only), mapping to the plugin API (room, capabilities, link keys), login against a rebuilt web interface (one login for parallel calls, a rejected password goes out once), session (a command survives an expired session, network errors, bundled queries, commands and rooms; since 0.39 a command neither reads the Home Base again nor drops the list, and a list it overtook shows the new value), plugin (home network only), routes of the tile, Telekom pause, Magenta sync (push/confirm/take over), pairing catalogue
 - `assistant/tests/test_assistant.py` *(8 sections, since 0.37)*: not set up = nothing sent · Claude format: no ids, real names, presence devices or scenes leave the home, "Erst fragen" waits for a confirmation that runs once · direct: locked devices, kinds not allowed, set points 5–30 °C · read-only mode, weather with sun times and whole-degree coordinates, home state only when allowed · OpenAI format (Mistral, ChatGPT, local – only in the home network, real names) · flows only switch with permission, foreign error texts stay out, 6 rounds, rate limit · stand-ins both ways, approved rooms · endpoints of the panel with limited inputs
 - `network/tests/test_network_plugin.py` *(2 sections, since 0.19)*: inputs; open and refused = present, away only after the waiting time, unknown after the start, nothing outside the home network, endpoints, stored targets
 - `sonos/tests/` *(since 0.22)*: `test_sonos_plugin.py` (3 sections against a household in memory with a stereo pair, surround speakers and a group: wire format – requests with escaped values, answers, errors, rejected documents (DOCTYPE, size), times, sources, favourites; rooms – one per visible speaker, speakers that belong together and their names (`Room.boxes`), coordinator, storage; plugin – search and address by hand, one device per room and per further box, a station of the newer TuneIn service (402 → old service number), link keys, track and station, cover pictures only from the speakers, commands to coordinator or room, favourites, groups, reported changes, routes, UPnP off, unreachable, restart)
@@ -697,8 +702,19 @@ The DWD is a mock in all tests (`weather._warn_client`), like Open-Meteo (`weath
 
 Only run on explicit request (slow, need Chromium + WebKit) and only under Windows – never on the Pi.
 They start the app against the mock backends (on a free port per run, `support/ui.py`) and check the interface by
-browser. Screenshots land in `tests/shots/`. The tests are in `tests/ui/`, one per page; up to 0.19.3 they were called
+browser. The tests are in `tests/ui/`, one per page; up to 0.19.3 they were called
 `ui_weather`, `ui_lights`, `ui_hue` and `ui_integrations` (table "Old → new").
+
+**Screenshots** land in `tests/shots/` (gitignored) and are overwritten, never piled up:
+
+- Every UI test takes its folder from `ui.shots_dir("<prefix>")`, which first removes that test's old images – a single
+  test with `--only` therefore replaces exactly its own pictures. Prefixes: `flow-`, `weather-` (ui_home), `matter-`,
+  `media-`, `memos-`, `pair-`, `panel_`, `plug-`, `lights-` (ui_scenes), `system-`, `widgets-`. A new test gets a prefix
+  of its own; no test clears the folder by hand (`core/test_structure`, check 7).
+- A full UI run (`--ui-only` or `--ui` without `--only`) first removes every loose file in `tests/shots/`: images of
+  renamed tests and leftovers of one-off scripts disappear.
+- Subfolders: `ref/` (reference images of `ui_visual`, only rewritten with `--save-ref`), `visual/` and `diff/` (written
+  anew by every `ui_visual` run), `effects/` (`dev/fx_shots.py`, likewise cleared before every run).
 
 | Test | What is checked |
 |---|---|

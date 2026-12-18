@@ -2,6 +2,31 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.39.0 – 2026-12-18
+
+Eine Runde für Stabilität und Tempo – keine neuen Funktionen, dafür soll alles Vorhandene verlässlicher laufen.
+
+### Verbessert
+
+- **Schalten geht schneller.** Ein Tipp auf eine Lampe, Steckdose oder ein Thermostat geht jetzt direkt an das Gerät. Bisher fragte ComfyOS vor jedem Befehl erst alle Plugins nach ihrem Stand – bei der Home Base waren das drei Abfragen vor jedem Schalten.
+- **Ein hängendes Plugin bremst die anderen nicht mehr.** Antwortet eine Anbindung gerade nicht, lassen sich die Geräte der übrigen trotzdem sofort schalten.
+- **Der Stand stimmt.** Die Startseite fragt den Zustand nur noch einmal zur Zeit ab und lässt sich von einer verspäteten Antwort nicht mehr auf einen alten Stand zurücksetzen.
+- **Live-Verbindung erholt sich von selbst.** War das Handy im Hintergrund, das WLAN kurz weg oder ComfyOS neu gestartet, verbindet sich die Seite jetzt selbst wieder und holt nach, was sie verpasst hat – ohne Neuladen.
+- **Seiten bauen sich nur einmal auf.** Startseite, Heizplan, Szenen und die Widget-Ansicht erscheinen beim Wechsel sofort und werden nur noch dort neu gezeichnet, wo sich etwas geändert hat. Auch der Start nach dem Anmelden ist kürzer.
+- **Kein endloser Ladekreis mehr.** Kommt auf einen Befehl keine Antwort, gibt die Seite nach kurzer Zeit auf und sagt es – statt den Knopf ewig drehen zu lassen.
+
+### Behoben
+
+- Die Menüleiste am unteren Rand wanderte am iPhone manchmal beim Scrollen mit der Seite mit und sprang dann zurück.
+- Ein Umzugspaket ließ sich nicht einspielen: Das Passwort kam nie bei ComfyOS an. Außerdem stand im Passwortfeld beim Export und beim Einspielen ein unsinniger Text.
+- „Wächter einstellen“ im Wächter-Fenster führte auf die Startseite statt zu den Einstellungen.
+- Thermostate der Home Base: Mehrmals „wärmer“ oder „kälter“ kurz hintereinander zählt jetzt vom zuletzt gesetzten Wert weiter.
+
+### Hinweise
+
+- Nach dem Update die Seite einmal neu laden (am iPhone die App schließen und wieder öffnen), damit die neue Oberfläche geladen wird.
+- Wandert die Menüleiste am iPhone weiterhin, sag bitte Bescheid, auf welcher Seite und bei welcher Bewegung – der Fehler ließ sich hier nicht nachstellen, behoben ist die wahrscheinliche Ursache.
+
 ## 0.38.0 – 2026-12-11
 
 ### Neu

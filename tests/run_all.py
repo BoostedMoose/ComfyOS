@@ -54,6 +54,12 @@ if only:
     tests = [t for t in tests if t.stem in only]
 if not tests:
     sys.exit("Keine passenden Tests gefunden.")
+if not only and any(t.stem.startswith("ui_") for t in tests):
+    # full UI run: loose files of tests/shots go (left over from renamed tests and one-off scripts); every UI test then
+    # writes its own images anew (ui.shots_dir). The folders ref/, visual/ (ui_visual) and effects/ (dev/fx_shots.py) stay.
+    for old in (HERE / "shots").glob("*.*"):
+        if old.is_file():
+            old.unlink()
 
 results = []
 for t in tests:

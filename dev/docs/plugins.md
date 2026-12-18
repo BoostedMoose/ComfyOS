@@ -111,6 +111,12 @@ when something was added.
   `take_presses`. A remote whose Home Assistant description has no event entity keeps the one of the native device list
   (fallback merge in `registry.rebuild`). Ambient light: device class `illuminance` → `illuminance`; from Zigbee2MQTT only
   `illuminance_lux`, or `illuminance` with the unit lx (older versions report a raw value there).
+- **Home Base plugin 1.2.0 (0.39) – commands without a fresh list:** `set_device_state` read the whole Home Base (three
+  requests) before every command, because the command before it had dropped the cached list. It now finds the item in the
+  last list read (`_dev_known`, any age; only an unknown device reads fresh), keeps the cache and writes the new values
+  into it (`_note_write`); a list whose fetch started before the command gets them laid over (`_overlay_writes`,
+  remembered for 30 s) – it would show the old state for one round. `invalidate_devices` remains for changes on the Home
+  Base itself (rooms, names, pairing). `delta` of a thermostat counts from the value just set.
 - **Home Base plugin 1.1.0:** humidity (`humidity`, `relativeHumidity`) and ambient light (`illuminance`, `luminance`) are read
   from the channels – read only, no new command. Wall buttons of the Home Base report no presses yet (no capture of a press).
 - **FRITZ!Box plugin 1.0.0** – see the next paragraph.

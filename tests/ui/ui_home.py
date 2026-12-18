@@ -83,8 +83,7 @@ mock.room_names_provider = core.room_names
 g["install_homebase"](mock)
 token = auth.create_session("ui")
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
+SHOTS = ui.shots_dir("weather-")
 problems = []
 
 # previews with wind from 10 km/h (fx.wind ≥ 0.125): wind lines move around the house there

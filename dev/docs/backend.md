@@ -216,6 +216,14 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
   over stdin/stdout, supervised by `tasks.py`. Details in `plugins.md`; guard `tests/security/test_helpers.py`.
 - **`tasks.cancel(name)`:** ends a single long-running task and waits for it (helper of a plugin that is switched
   off).
+- **Commands take their device from the last merge (since 0.39, `core.device_for_command`):** `POST
+  /api/devices/{id}/command`, `context.command` and `context.switch` asked every plugin for its devices before each
+  command. Now the row comes from the last merged state if it is at most `COMMAND_ROW_AGE` (5 s) old, no `reload` was
+  published since, and the device is known, switchable and online there; otherwise `all_devices()` as before. The lock
+  is still read from the store on every path (`control.check_lock`); the demo always asks fresh. `/api/overview` reads
+  the rooms of the hub while it reads the devices.
+- **Live stream (since 0.39):** the sign of life is the message `{"type": "ping"}` (was an SSE comment); a listener
+  whose queue overflowed is marked (`q.missed`) and gets a `reload` from the stream.
 - **`core.live_loop` also runs without an open page** as long as a switched-on plugin listens for device changes
   (`plugins.watching()`, e.g. the running Matter plugin). `core.publish` passes every live message on to these
   plugins too (`plugins.notify`).

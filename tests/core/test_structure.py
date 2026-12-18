@@ -1,5 +1,6 @@
 """ComfyOS – structure: route snapshot (main.py + api/*), no shadowed routes, routers without reaching back to main,
-release package without tests/docs/captures, no source code under .gitignore.
+release package without tests/docs/captures, no source code under .gitignore, changelog section,
+screenshot prefixes of the UI tests.
 
 New or removed route = deliberate change: adapt tests/routes.json (sorted, "METHOD /path").
 
@@ -91,5 +92,21 @@ for line in changelog.splitlines():
 assert any(line.startswith("- ") for line in section), f"CHANGELOG.md has no section with entries for {version}"
 assert all(line.startswith(("### Neu", "### Verbessert", "### Behoben", "### Hinweise")) for line in section if line.startswith("### ")), "unknown heading in the changelog"
 print(f"6 CHANGELOG.md describes {version} ({sum(line.startswith('- ') for line in section)} entries)")
+
+# 7) Screenshots of the UI tests are overwritten, never piled up: every test with screenshots takes its folder from
+#    ui.shots_dir("<prefix>") (removes its old images first) with a prefix of its own; no test clears tests/shots by hand
+#    (that is how ui_system once deleted the images of all other tests). ui_visual keeps its images in subfolders.
+prefixes = {}
+for path in sorted((ROOT / "tests" / "ui").glob("ui_*.py")):
+    src = path.read_text(encoding="utf-8")
+    if ".screenshot(" not in src or path.stem == "ui_visual":
+        continue
+    found = re.findall(r'ui\.shots_dir\("([^"]+)"\)', src)
+    assert len(found) == 1, f"{path.name}: screenshots without exactly one ui.shots_dir(\"<prefix>\")"
+    assert '"shots"' not in src and "SHOTS.glob(" not in src, f"{path.name} clears tests/shots by hand – use ui.shots_dir"
+    prefixes[path.stem] = found[0]
+clash = [(a, b) for a in prefixes for b in prefixes if a != b and prefixes[b].startswith(prefixes[a])]
+assert not clash, f"screenshot prefixes overlap (one test would delete the images of the other): {clash}"
+print(f"7 {len(prefixes)} UI tests write their screenshots under a prefix of their own")
 
 print("OK test_structure")

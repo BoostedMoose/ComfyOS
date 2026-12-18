@@ -28,10 +28,7 @@ hb._remember_backend('<html data-backend-token="BT-TEST" data-backend-url="https
 g["install_homebase"](hb)
 token = auth.create_session("ui")
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = HERE.parent / "shots"
-SHOTS.mkdir(exist_ok=True)
-for f in SHOTS.glob("pair-*.png"):
-    f.unlink()
+SHOTS = ui.shots_dir("pair-")
 g["PNG"] = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")  # real image for the catalogue mock
 problems = []
 

@@ -214,10 +214,11 @@
     }
     if (!st.logged_in) { shown = false; current = null; HO.auth.show(st); return }
     shell()
-    await HO.refreshDemo()
-    await HO.refreshLicense()
-    // also without an own colour: a colour this device kept from before (another installation, the demo) goes again
-    try { var cfg = await HO.api('settings'); HO.applyAccent(cfg.accent_color || '') } catch (e) { /* settings not readable: the colour kept on this device stays */ }
+    // demo, licence and colour at the same time (since 0.39; one after the other cost four round trips before the
+    // first page could start – noticeable on a phone)
+    await Promise.all([HO.refreshDemo(), HO.refreshLicense(),
+      // also without an own colour: a colour this device kept from before (another installation, the demo) goes again
+      HO.api('settings').then(cfg => HO.applyAccent(cfg.accent_color || ''), () => { /* settings not readable: the colour kept on this device stays */ })])
     HO.memos.start()
     HO.alerts.start()
     HO.go(location.hash.slice(1) || 'home', true)
@@ -243,21 +244,33 @@
      Measured here: where the bar stands and where the visible area ends; the difference goes into --nav-shift
      (app.css moves the bar by it). Only downwards and only by a little – an open keyboard makes the visible area
      much smaller and must not lift the bar. Browsers that place the bar correctly always measure 0. */
-  const NAV_SHIFT_MAX = 140
-  let navShift = 0, navFrame = 0
+  /* Since 0.39 the measurement waits until scrolling has come to rest. It ran in every frame of a scroll before, and
+     on the iPhone the numbers it compares are not steady then: while the page bounces at its end (rubber band) or the
+     browser's bar slides, the visible area reports an offset for a moment – the bar was moved by it and travelled
+     along with the page, to jump back afterwards (report of the operator: "the navigation sometimes moves with the
+     page"). While the page is in motion the bar now stays where the browser puts it; only a measurement at rest, with
+     the page inside its scroll range, may move it. */
+  const NAV_SHIFT_MAX = 140, NAV_SETTLE = 160
+  let navShift = 0, navTimer = 0
   // Measure the gap between the navigation and the lower edge of the visible area and move the bar by it.
   function placeNav() {
-    navFrame = 0
+    navTimer = 0
     const vv = window.visualViewport, nav = document.querySelector('.bottomnav')
     if (!vv || !nav || !nav.offsetHeight) return
+    const root = document.documentElement, y = window.pageYOffset
+    if (y < 0 || y > Math.max(0, root.scrollHeight - window.innerHeight) + 1) return queueNav()     // bouncing beyond the end: wait
     // getBoundingClientRect counts in the layout viewport and contains the shift set so far
     const gap = vv.offsetTop + vv.height - (nav.getBoundingClientRect().bottom - navShift)
     const next = gap > 0.5 && gap <= NAV_SHIFT_MAX && Math.abs(vv.scale - 1) < 0.01 ? Math.round(gap) : 0
     if (next === navShift) return
     navShift = next
-    document.documentElement.style.setProperty('--nav-shift', next + 'px')
+    root.style.setProperty('--nav-shift', next + 'px')
   }
-  const queueNav = () => { if (!navFrame) navFrame = requestAnimationFrame(placeNav) }
+  // Measure once the page has been still for NAV_SETTLE ms (every further movement starts the wait anew).
+  function queueNav() {
+    clearTimeout(navTimer)
+    navTimer = setTimeout(placeNav, NAV_SETTLE)
+  }
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', queueNav)
     window.visualViewport.addEventListener('scroll', queueNav)
