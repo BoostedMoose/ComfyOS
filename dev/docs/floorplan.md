@@ -9,12 +9,16 @@ when something was added.
 - **Hubs** (`HO.hubs` in `js/core.js`): a row `hub:<plugin id>` for every active plugin whose manifest names a `hub`
   (`plugins.md`), and `hub:comfyos` for the core. They are no devices of the backend – the interface adds them
   (`withHubs()` in `floorplan.js`) – but they are **placed like devices**: an ordinary entry in `devices` of the plan,
-  waiting in the tray "Nicht platziert". A hub belongs to no room, joins no group, has nothing to switch (a tap opens
-  `HO.hubs.sheet`), and carries the class `hub` (icons `hub`, `hubcore`).
+  waiting in the tray "Nicht platziert". A hub belongs to no room, has nothing to switch (a tap opens
+  `HO.hubs.sheet`), and carries the class `hub` (icons `hub`, `hubcore`). **Since 0.40.1 a hub joins groups like a
+  device** – with devices or with other hubs (`mergeTarget` knows no exception; `floorplan_store` never told them
+  apart, `core/test_stores` 9). The dialog of a group lists it (`groupSheet` reads `HO.hubs.rows()` too; a tap opens
+  `HO.hubs.sheet`). In "Spatial" a hub of a group stays a node of its own (`groupHubs` in `buildNodes`): on a circle
+  around the knot of the group, or at the group's place when the group holds hubs only – the knot carries the devices.
 - **`tethers`** (new optional field of the plan, additive): `{device id: "hub:<id>"}` – the hub a device hangs on when
   it is not the one of its plugin. `floorplan_store._tethers` takes hub ids only (`HUB_ID`), at most `MAX_TETHERS`, and
   the field is only stored when there is one (an old plan reads and writes unchanged; `core/test_stores` 9). Whether the
-  hub exists is left to the interface (`HO.hubs.of` falls back to the plugin's hub, then to ComfyOS). In the editor: the
+  hub exists is left to the interface (`HO.hubs.of`: the tether, else the hub of the plugin the device belongs to – `HO.hubs.owner`, the same rule as `core.owner_plugin` of the plugin tiles: who controls it, else who lists it, so a linked lamp hangs on its bridge (since 0.40.1) –, else the hub of the listing plugin, then ComfyOS). In the editor: the
   field "Hängt an" of a device (`data-f="devtether"`, shown from two hubs on).
 - **Editor layout:** mounted in System → Grundriss. Class `fp-editing` on the host: the frame of the plan takes the whole width below
   the toolbar (the drawing area – still exactly the plan – stands in its middle on the darker ground `--bg`). The hint of the tool in use is one quiet line right below the plan (`.fp-hintbar`, `.fp-hint` – never a

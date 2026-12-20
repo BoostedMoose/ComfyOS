@@ -14,7 +14,7 @@ existing installations: there are no conversion routines, so a format must never
        `rot` in whole degrees (since 0.29)
     7  loads ("Verbraucher", since 0.29): only stored when a floor has any, checked and limited, ids unique across floors
     8  the place of a docked dot along its element (since 0.29.1): only when docked, the middle is not stored
-    9  hubs and tethers (since 0.40): a hub marker is placed like a device, `tethers` is only stored when there are any
+    9  hubs and tethers (since 0.40): a hub marker is placed like a device and joins groups (since 0.40.1), `tethers` is only stored when there are any
 
     python tests/core/test_stores.py [path-to-comfyos]
     python tests/core/test_stores.py [path-to-comfyos] --write   # regenerate the sample files – only after a
@@ -519,8 +519,15 @@ if "tethers" in fps.clean({"walls": [], "tethers": {}}) or "tethers" in fps.clea
     problems.append("a plan without tethers stores a map, or cleaning twice does not give the same")
 if len(fps.clean({"tethers": {f"dev:{n}": "hub:hue" for n in range(fps.MAX_TETHERS + 5)}})["tethers"]) != fps.MAX_TETHERS:
     problems.append("the number of tethers is not limited")
+# since 0.40.1 a hub joins groups like a device – with devices or with other hubs; a member has no place of its own
+mixed = fps.clean({"devices": {"hub:hue": {"x": 3, "y": 4}, "dev:frei": {"x": 1, "y": 1}},
+                   "groups": [{"id": "g1", "name": "Technik", "x": 2, "y": 2, "members": ["hub:hue", "dev:lampe", "hub:comfyos"]}]})
+if mixed["groups"][0]["members"] != ["hub:hue", "dev:lampe", "hub:comfyos"] or set(mixed["devices"]) != {"dev:frei"}:
+    problems.append(f"a hub in a group: {mixed['groups']} {mixed['devices']}")
+if fps.clean(mixed) != mixed:
+    problems.append("a plan with a hub in a group changes when it is cleaned twice")
 settle()
-print("9 hubs and tethers: markers stand like devices, tethers only stored when there are any, hubs only, limited")
+print("9 hubs and tethers: markers stand like devices and join groups, tethers only stored when there are any, hubs only, limited")
 
 if found:
     sys.exit(f"{len(found)} Befunde")

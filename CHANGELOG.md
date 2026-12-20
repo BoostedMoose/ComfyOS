@@ -2,6 +2,27 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.40.1 – 2026-12-20
+
+Feinschliff an der Ansicht „Spatial“ und Hubs, die sich gruppieren lassen.
+
+### Neu
+
+- **„Klima“ und „Netz“ in Spatial.** Am linken Rand stehen jetzt zwei weitere Anzeigen: das Klima des Zuhauses (Mittel aller Räume, wie viele Heizkörper gerade heizen, wie viele Fenster und Türen offen stehen) und das Netz (Meldungen der letzten Minute, dazu jeder Hub mit der Zahl seiner Geräte – der Balken zeigt, wie viel gerade über ihn läuft; ein Hub ohne Verbindung sagt das). Am Handy bleiben sie ausgeblendet.
+
+### Behoben
+
+- **Geräte hängen am richtigen Hub.** Eine Lampe, die an der Hue Bridge hängt und zusätzlich von der Home Base gelistet wird, zählte bisher zur Home Base – die Hue Bridge zeigte „0 Geräte“. Jetzt gilt dieselbe Zuordnung wie auf der Plugin-Seite: Ein Gerät hängt an dem Hub, der es steuert. Die Leitungen in „Spatial“ laufen entsprechend zur Bridge.
+
+### Verbessert
+
+- **Leitungen suchen ihren Weg durchs Haus.** In „Spatial“ laufen die Leitungen jetzt durch Türen und Durchgänge von Raum zu Raum bis zum Hub, statt quer durch Wände. Nur wo keine Tür eingezeichnet ist, queren sie eine Wand. Im Raum laufen sie wie Kabel an der Wand entlang zur Tür, ohne Umweg über die Raummitte, und kommen gerade und mittig am Hub an.
+- **Eine Leitung je Geräteart.** Statt einer Leitung je Gerät hat jeder Hub eine für die Lampen, eine für die Heizungen, eine für die Kontakte und so weiter – die Geräte zweigen davon ab. Die Bänder sind dadurch schmal und liegen enger beieinander.
+- **Ruhige Leitungen.** Leitungen, auf denen gerade nichts läuft, sind jetzt dunkel und zurückhaltend. Eine Leitung leuchtet nur auf, solange ein Signal darauf unterwegs ist – oder wenn du ihr Gerät oder ihren Hub auswählst.
+- **Runder Übergang an der Wand.** Die Leitung zu einer Deckenlampe oder einem Rauchmelder biegt jetzt auch am Wandfuß im Bogen auf den Boden ab.
+
+- **Hubs in Gruppen.** Home Base, Hue Bridge, FRITZ!Box und ComfyOS lassen sich im Grundriss-Editor jetzt wie jedes Gerät gruppieren – untereinander oder zusammen mit Geräten: einen Hub auf einen anderen Hub, ein Gerät oder eine Gruppe ziehen (und umgekehrt). Die Gruppe zeigt ihre Hubs in der Liste, „Herauslösen“ stellt sie wieder einzeln. In der Ansicht „Spatial“ bleibt jeder Hub einer Gruppe als eigener Kasten neben der Gruppe stehen, die Leitungen laufen weiter zu ihm.
+
 ## 0.40.0 – 2026-12-20
 
 Eine neue Ansicht für die Startseite, ein Grundriss-Editor mit eigenem Platz und Hubs, die im Plan stehen.

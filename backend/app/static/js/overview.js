@@ -1670,7 +1670,8 @@
   const groupSwitchable = d => (d.kind === 'light' || d.kind === 'switch') && HO.canControl(d)
   // Dialog of a device group in the floor plan: switch all, operate single devices, detach a device from the group.
   function groupSheet(g) {
-    const devs = () => g.members.map(id => HO.state.overview.devices.find(d => d.id === id)).filter(Boolean)
+    // the members as rows: devices and – since 0.40.1 – the markers of hubs
+    const devs = () => { const all = HO.state.overview.devices.concat(HO.hubs.rows()); return g.members.map(id => all.find(d => d.id === id)).filter(Boolean) }
     // Content of the group dialog from the current state.
     const body = () => {
       const ds = devs(), sw = ds.filter(groupSwitchable)
@@ -1703,7 +1704,7 @@
         HO.toast(`${g.name || 'Gruppe'}: ${on ? 'eingeschaltet' : 'ausgeschaltet'}`)
         return redraw()
       }
-      if (t.dataset.gdev) { s.close(); deviceSheet(devs().find(d => d.id === t.dataset.gdev)) }
+      if (t.dataset.gdev) { const d = devs().find(x => x.id === t.dataset.gdev); s.close(); if (d && d.hub) HO.hubs.sheet(d); else deviceSheet(d) }
     })
   }
 

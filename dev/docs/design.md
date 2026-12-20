@@ -440,7 +440,7 @@ A toast shows for 4 s plus 1 s per 20 characters above 40 (errors at least 6 s),
   tokens (accent = ComfyOS and selection, `--ok` = active, lamp colour and temperature as data), type and radii from
   the scales, and keeps the rules of this section: controls float as glass at the edges, nothing but the model in the
   middle. Text over the model stands on a **veil** (the readout `.sp-read`, the labels `.sp-lb`: translucent ground, blurred above `perf-low`) so that it
-  keeps 4.5 : 1 over any light. Traces lie on the floor, one per device, side by side in a bundle, and turn only in arcs. Ambient motion stops under `prefers-reduced-motion`.
+  keeps 4.5 : 1 over any light. Traces lie on the floor, one per hub and kind of device with a branch to every device, pass from room to room through doors, and turn only in arcs; at rest they are faint, a trace lights up only while a signal travels on it or it is selected. Instruments at the edges are plain text without a frame and show only what changes (consumption, climate, network, flows, trace). Ambient motion stops under `prefers-reduced-motion`.
 - **Hub markers** (since 0.40): a hub looks like a device at rest with a dashed ring (`.fp-dev.hub`) and its own icon
   (`hub` – a low cylinder, `hubcore` for ComfyOS); it shows a place, never a state.
 - **Passive symbols on the floor plan** (an Objekt without a device, since 0.35): they only show where something stands –

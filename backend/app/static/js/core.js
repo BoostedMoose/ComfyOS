@@ -991,11 +991,18 @@ window.HO = window.HO || {};
       return [row(HO.hubs.CORE, 'hubcore', 'ComfyOS', 'Zentrale', true, { core: true, values: [{ label: 'Zentrale', state: 'läuft' }] })]
         .concat(list.map(p => row('hub:' + p.id, 'hub', p.hub, p.hub === p.name ? 'Hub' : p.name, !!p.connected, { plugin: p.id })))
     },
-    // The hub a device hangs on: the one it is tied to (`tethers` of the plan), else the one of its plugin, else ComfyOS.
+    // The plugin a device belongs to – the same rule as the plugin tiles of the system page (`core.owner_plugin`):
+    // the plugin that controls it, else the one that lists it. A lamp on the Hue Bridge that the Home Base only
+    // lists belongs to the bridge.
+    owner: d => (d.link_missing && d.missing_plugin) || (d.control && d.control.plugin) || d.plugin || '',
+    // The hub a device hangs on: the one it is tied to (`tethers` of the plan), else the one of the plugin it belongs
+    // to (since 0.40.1 by `owner`, before by the listing plugin alone), else the one of the plugin that lists it,
+    // else ComfyOS.
     of(d, tethers, rows) {
       const known = id => (rows || HO.hubs.rows()).some(h => h.id === id)
-      const tied = tethers && tethers[d.id]
+      const tied = tethers && tethers[d.id], own = HO.hubs.owner(d)
       if (tied && known(tied)) return tied
+      if (own && known('hub:' + own)) return 'hub:' + own
       return d.plugin && known('hub:' + d.plugin) ? 'hub:' + d.plugin : HO.hubs.CORE
     },
     // Tapping a marker: what it stands for – a hub has nothing to switch.

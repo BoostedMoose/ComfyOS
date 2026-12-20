@@ -1917,6 +1917,11 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .sp-load span, .sp-flow span, .sp-line span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sp-load b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .sp-load i { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent-text); transition: width var(--t-value); }
+.sp-load.warn b { color: var(--warn); }
+/* climate and network below the consumption (since 0.40.1) – only where the stage has the room */
+.sp-more { display: grid; gap: 6px; margin-top: 10px; }
+.sp-more .sp-facts { margin: 0 0 10px; }
+@media (max-height: 640px) { .sp-more { display: none; } }
 .sp-flow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
 .sp-flow i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--muted); transition: background var(--t-fast), border-color var(--t-fast); }
 .sp-flow.run { color: var(--text); }
@@ -1958,7 +1963,7 @@ html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -web
   text-shadow: 0 1px 6px var(--bg); pointer-events: none; }
 .sp-focus .sp-inst-r { display: none; }
 @media (max-width: 699px) {
-  .sp-inst-r, .sp-loads, .sp-focus .sp-inst-l, .sp-focus .sp-floors, .sp-focus .sp-hint { display: none; }
+  .sp-inst-r, .sp-loads, .sp-more, .sp-focus .sp-inst-l, .sp-focus .sp-floors, .sp-focus .sp-hint { display: none; }
   .sp-inst-l { top: 132px; }
   .sp-fig b { font-size: 22px; }
   .sp-read { top: auto; right: 12px; bottom: 78px; left: 12px; width: auto; }

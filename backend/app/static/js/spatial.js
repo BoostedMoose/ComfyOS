@@ -1,7 +1,7 @@
 /* ComfyOS – view "Spatial" of the home page (since 0.40, Pro): the home as a scene in space. The walls of the floor
    plan stand up as thin lines, lamps throw their light, every room carries its temperature as a column, the hubs
-   stand where they are placed and the data lines run to them like the traces of a circuit board: the devices of one
-   room share one route, every turn is rounded, and from every hub a trunk leads to ComfyOS. What happens travels as a
+   stand where they are placed and the data lines run to them like the traces of a circuit board: one line per hub and
+   kind of device, through the doors from room to room, every turn rounded, and from every hub a trunk leads to ComfyOS. What happens travels as a
    dot along these lines – a report of a device up to its hub and on to ComfyOS, a command the other way.
 
    Drawn on one canvas with a projection of its own (no WebGL, no library): the scene is redrawn every frame while the
@@ -15,16 +15,18 @@
   const ZF = 0.06        // height of the data lines: they lie on the floor
   const STOREY = 6.4     // distance between two floors
   const DIST = 110       // distance of the eye (perspective)
-  const PITCH = 0.16     // distance between two data lines that run side by side
+  const PITCH = 0.13     // distance between two data lines that run side by side
   const RIM = 0.58       // where a data line ends at a hub: at its rim
-  const GAP = 0.34       // distance between two bundles that enter a hub side by side
+  const WALL = 40        // what it costs a data line to cross a wall where no door leads (in grid cells of detour)
   const TURN = 0.75      // radius of a turn of a data line
+  const NECK = 1.6       // how far before a hub its data lines draw together
   // how high a device sits above the floor, by its kind
   // kinds that hang from the ceiling: their data line climbs the nearest wall and crosses the ceiling
   const CEILING = { light: 1, smoke: 1 }
   const HEIGHT = { light: 2.5, thermostat: 0.7, contact: 1.6, motion: 2.2, smoke: H, media: 1, cover: 2, switch: 0.5, sensor: 1.4, button: 1.2, presence: 1.2 }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const manh = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])   // distance along the grid
   const mix = (a, b, t) => a + (b - a) * t
   // distance of two points with any number of coordinates
   const span = (a, b) => Math.hypot.apply(null, a.map((v, i) => v - b[i]))
@@ -158,7 +160,16 @@
   // The nodes of the scene: every placed device, every group (one node for its members) and the hubs – those of
   // other floors too, at their height.
   function buildNodes(st, M) {
-    const faceAt = (x, y) => M.faces.find(f => inPoly(f.poly, [x, y])) || null
+    // The room a point stands in. A device at a window or on a wall lies on the outline itself: it counts to the room
+    // whose outline is nearest (within 0.8), so that its data line starts inside the home and not around it.
+    const faceAt = (x, y) => {
+      let best = M.faces.find(f => inPoly(f.poly, [x, y])) || null, least = 0.8
+      for (const f of best ? [] : M.faces) {
+        const d = dist(wallPoint(f.poly, [x, y]), [x, y])
+        if (d < least) { least = d; best = f }
+      }
+      return best
+    }
     // Add a node: its row, its place, the height of its floor and its own height above it.
     const add = (id, d, x, y, zb, h, extra) => {
       const n = Object.assign({ id, d, x, y, zb, z: zb + h, face: zb ? null : faceAt(x, y) }, extra)
@@ -177,8 +188,21 @@
       if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true })
       else add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, {})
     }
+    // The hubs that stand in the groups of a floor (since 0.40.1): each stays a node of its own, so that the data lines
+    // still end at it – on a circle around the knot of its group, or at the group's place when it holds nothing else.
+    const groupHubs = (f, zb) => {
+      for (const g of f.groups || []) {
+        const all = (g.members || []).map(id => M.rowById[id]).filter(Boolean), hubs = all.filter(d => d.hub)
+        const r = all.length > hubs.length ? 1.9 : hubs.length > 1 ? 0.9 : 0
+        hubs.forEach((d, k) => {
+          const a = k / hubs.length * TAU + Math.PI / 2
+          add(d.id, d, g.x + Math.cos(a) * r, g.y + Math.sin(a) * r, zb, d.core ? 0.9 : 0.6, { hub: true })
+        })
+      }
+    }
+    groupHubs(M.floor, 0)
     for (const g of M.floor.groups || []) {
-      const rows = (g.members || []).map(id => M.rowById[id]).filter(Boolean)
+      const rows = (g.members || []).map(id => M.rowById[id]).filter(d => d && !d.hub)
       if (!rows.length) continue
       const n = add('group:' + g.id, rows[0], g.x, g.y, 0, 1.9, { group: g, rows })
       rows.forEach(r => { M.memberOf[r.id] = n })
@@ -190,16 +214,103 @@
         const d = M.rowById[id], q = f.devices[id]
         if (d && d.hub && q) add(id, d, q.x, q.y, zb, d.core ? 0.9 : 0.6, { hub: true })
       }
+      groupHubs(f, zb)
     }
   }
-  // The data lines, laid like the traces of a circuit board – on the floor, every device with a line of its own. The
-  // devices of one room that hang on the same hub form a bundle: their lines run side by side (never on each other)
-  // through the middle of the room, across to a lane beside the hub and along it into the hub. Within a bundle the
-  // lines are ordered so that none crosses another; the lanes of one side of a hub are ordered the same way (the
-  // bundle from farthest takes the lane next to the hub). A device on the ceiling (lamp, smoke detector) reaches the
-  // floor along the nearest wall: across the ceiling, then down. From every hub a line leads on to ComfyOS.
+  // The passages between the rooms, for the data lines: every door and open passage and – dearer, so that a route
+  // takes a door wherever one leads there – the longest wall two rooms share. A passage knows its middle `m`, the
+  // direction `n` across its wall (towards room `a`) and the two rooms it joins (index of the face, -1 = outside).
+  function buildPortals(M) {
+    const faceAt = p => { const f = M.faces.find(x => inPoly(x.poly, p)); return f ? f.i : -1 }
+    const joined = {}
+    // Add the passage across the piece a–b of a wall, unless both sides are the same room.
+    const put = (a, b, pen) => {
+      const l = dist(a, b) || 1, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+      const fa = faceAt([m[0] + n[0] * 0.3, m[1] + n[1] * 0.3]), fb = faceAt([m[0] - n[0] * 0.3, m[1] - n[1] * 0.3])
+      const key = Math.min(fa, fb) + '|' + Math.max(fa, fb)
+      if (fa === fb || (pen && joined[key])) return
+      joined[key] = true
+      M.portals.push({ i: M.portals.length, m, n, a: fa, b: fb, pen })
+    }
+    M.opens.filter(o => o.type === 'door' || o.type === 'passage').forEach(o => put(o.a, o.b, 0))
+    const edges = []
+    for (const f of M.faces) f.poly.forEach((b, i) => { const a = f.poly[(i || f.poly.length) - 1]; if (dist(a, b) >= 1) edges.push([a, b]) })
+    edges.sort((p, q) => dist(q[0], q[1]) - dist(p[0], p[1])).forEach(e => put(e[0], e[1], WALL))
+  }
+  // The way from every passage to a hub (the shortest, searched from the hub outwards): `cost` up to the hub, `next` =
+  // the passage that follows (null = the hub's own room follows) and `from` = the room a line leaves through it.
+  function waysTo(M, hub) {
+    const home = hub.face ? hub.face.i : -1, at = [hub.x, hub.y]
+    const ways = M.portals.map(p => p.a === home || p.b === home ? { cost: manh(at, p.m) + p.pen, next: null, from: p.a === home ? p.b : p.a, done: false }
+      : { cost: Infinity, next: null, from: -2, done: false })
+    for (;;) {
+      let best = -1
+      ways.forEach((w, i) => { if (!w.done && w.cost < Infinity && (best < 0 || w.cost < ways[best].cost)) best = i })
+      if (best < 0) return ways
+      const w = ways[best], p = M.portals[best]
+      w.done = true
+      M.portals.forEach((q, i) => {
+        const v = ways[i], cost = w.cost + manh(p.m, q.m) + q.pen
+        if (!v.done && (q.a === w.from || q.b === w.from) && cost < v.cost) { v.cost = cost; v.next = p; v.from = q.a === w.from ? q.b : q.a }
+      })
+    }
+  }
+  // Two points joined by pieces along the grid: with one corner; straight when they nearly face each other; and when
+  // they lie only a little aside over a long way, straight on with one short step at 45° in the middle (as on a
+  // circuit board) instead of two tight turns. The first piece runs level (`level`) or upright; if that corner lies
+  // outside the room (`poly`), the other way round.
+  function elbow(a, b, level, poly) {
+    const dx = Math.abs(a[0] - b[0]), dy = Math.abs(a[1] - b[1]), aside = Math.min(dx, dy)
+    // nearly facing: straight – exactly straight where the start may move along its own direction
+    if (aside < 0.3) return [dx < dy ? (level ? [b[0], a[1]] : a) : (level ? a : [a[0], b[1]]), b]
+    if (aside < 2 * TURN && Math.max(dx, dy) > 3 * aside) {
+      const k = dx > dy ? 0 : 1, mid = (a[k] + b[k]) / 2, half = aside / 2 * (b[k] > a[k] ? 1 : -1), m1 = a.slice(), m2 = b.slice()
+      m1[k] = mid - half; m2[k] = mid + half
+      return [a, m1, m2, b]
+    }
+    const e1 = [b[0], a[1]], e2 = [a[0], b[1]], first = level ? e1 : e2, other = level ? e2 : e1
+    return [a, !poly || inPoly(poly, first) || !inPoly(poly, other) ? first : other, b]
+  }
+  /* The data lines, laid like the traces of a circuit board – on the floor. Since 0.40.1 every hub has one line per
+     kind of device (one for the lamps, one for the thermostats, …), and every device branches off the line of its
+     kind – so a band never holds more lines than there are kinds. A line finds its way through the home: out of a
+     room by a door or passage, on from room to room, into the room of its hub (`buildPortals`, `waysTo`; through a
+     wall only where no door leads). Every line has one fixed lane in the whole home (`lanes`: hub by hub, kind by
+     kind), so the band it runs in never shifts sideways – a line only turns where its way turns, always in an arc.
+     Inside a room the lines run along the wall of the passage the room is left by, like cables along a wall. A device
+     on the ceiling (lamp, smoke detector) reaches the floor along the nearest wall. From every hub a line leads on to
+     ComfyOS the same way (`M.back`).
+     Structure: per hub a tree. The devices of one room form a bundle; it hangs on the passage its room is left by (a
+     "station"), a station on the station after it; the last piece leads to the hub. Every device still has a path of
+     its own (what travels needs it) – the paths of one kind lie exactly on each other from where they meet. */
   function buildRoutes(st, M) {
-    const tethers = st.plan.tethers || {}, core = M.nodes[HO.hubs.CORE], bundles = {}
+    const tethers = st.plan.tethers || {}, core = M.nodes[HO.hubs.CORE], trees = {}, lanes = {}
+    const roomOf = n => n.face ? n.face.i : -1
+    // The tree of a hub: the ways to it, its bundles and its stations.
+    const treeOf = hub => trees[hub.id] || (trees[hub.id] = { hub, ways: waysTo(M, hub), bundles: {}, stations: {}, lanes: {} })
+    // The station of a passage in the tree of a hub, made together with the stations that follow it. `nrm` points
+    // back into the room the lines come from, `into` is the room they enter.
+    const station = (T, p) => {
+      if (T.stations[p.i]) return T.stations[p.i]
+      const w = T.ways[p.i], back = p.a === w.from
+      return (T.stations[p.i] = { p, into: back ? p.b : p.a, nrm: back ? p.n : [-p.n[0], -p.n[1]], up: w.next ? station(T, w.next) : null })
+    }
+    // Hang a device on the tree of its hub, on the line of its kind: into the bundle of its room and the passage that
+    // room is best left by (measured from the middle of the room), or – in the hub's own room – into the bundle of
+    // its side of the hub.
+    const hook = (n, hub, kind) => {
+      const T = treeOf(hub), room = roomOf(n), from = room < 0 ? n.foot : n.face.label
+      let exit = null, least = Infinity
+      if (room !== roomOf(hub)) {
+        M.portals.forEach((p, i) => { const w = T.ways[i], c = w.cost + manh(from, p.m); if (w.from === room && c < least) { least = c; exit = p } })
+      }
+      const left = n.foot[0] < hub.x, key = exit ? (room < 0 ? n.id : room) + '|' + exit.i : left ? 'l' : 'r'
+      const b = T.bundles[key] || (T.bundles[key] = { exit: exit && station(T, exit), start: from, left, members: [] })
+      n.lane = hub.id + '|' + kind
+      lanes[n.lane] = 0
+      T.lanes[n.lane] = 1
+      b.members.push(n)
+    }
     for (const n of M.list) {
       if (n.hub) continue
       let h = HO.hubs.of(n.d, tethers, M.hubRows)
@@ -207,91 +318,112 @@
       const hub = M.nodes[h]
       if (!hub) continue
       n.hubId = h
-      const wall = CEILING[n.d.kind] && n.face ? wallPoint(n.face.poly, [n.x, n.y]) : null
-      n.foot = wall || [n.x, n.y]
-      n.climb = wall ? roundPath([[n.x, n.y, n.z], [n.x, n.y, H], [wall[0], wall[1], H], [wall[0], wall[1], ZF]], 0.4) : null
-      const own = !n.face || (hub.face === n.face), left = n.foot[0] < hub.x, key = h + '|' + (own ? (left ? 'l' : 'r') : n.face.i)
-      const b = bundles[key] = bundles[key] || { hub, face: own ? null : n.face, left, members: [] }
-      b.members.push(n)
+      n.wall = CEILING[n.d.kind] && n.face ? wallPoint(n.face.poly, [n.x, n.y]) : null
+      n.foot = n.wall || [n.x, n.y]
+      M.lines.push(n)
+      hook(n, hub, n.d.kind || 'device')
     }
-    M.bundles = Object.keys(bundles).map(k => bundles[k])
-    const hubIndex = {}
-    M.list.filter(n => n.hub).forEach((n, i) => { hubIndex[n.id] = i })
-    // lanes: per hub and side, the bundle that comes from farthest above or below takes the innermost lane; a lane is
-    // as wide as its bundle
-    const sides = {}
-    for (const b of M.bundles) {
-      if (!b.face) { b.j = [b.hub.x + (b.left ? -1 : 1), b.hub.y]; continue }   // the hub's own room: straight in from its side
-      const off = hubIndex[b.hub.id] * 0.4
-      b.j = [b.face.label[0] + off, b.face.label[1] + off]
-      const side = b.hub.id + (b.j[0] < b.hub.x ? '|l' : '|r') + (b.j[1] < b.hub.y ? 'u' : 'd')
-      ;(sides[side] = sides[side] || []).push(b)
-    }
-    for (const side of Object.keys(sides)) {
-      let at = 0.75
-      sides[side].sort((a, b) => Math.abs(b.j[1] - b.hub.y) - Math.abs(a.j[1] - a.hub.y)).forEach(b => {
-        const width = (b.members.length - 1) * PITCH
-        b.lane = (at + width / 2) * (b.j[0] < b.hub.x ? -1 : 1)
-        at += width + GAP
-      })
-    }
-    for (const b of M.bundles) layBundle(b)
-    if (!core) return
-    const others = M.list.filter(n => n.hub && n !== core)
-    others.forEach((hub, i) => {
-      const x = core.x + (i - (others.length - 1) / 2) * GAP, dy = hub.y < core.y ? 1 : -1
-      const raw = Math.abs(hub.y - core.y) < 1.4 ? [[hub.x, hub.y], [core.x, core.y]] : [[hub.x, hub.y], [x, hub.y], [x, core.y - dy * 0.9], [core.x, core.y]]
-      const flat = roundPath(raw, TURN)
-      M.back[hub.id] = { flat, path: measured([[hub.x, hub.y, hub.z]].concat(lift(flat, ZF), [[core.x, core.y, core.z]])) }
-    })
-  }
-  // Lay the lines of one bundle side by side along its way to the hub. The way: from the middle of the room across to
-  // the lane, along the lane, and slanting into the hub. Every device joins at right angles; the order across the
-  // bundle follows how far a device stands from the first turn, so that no line has to cross another. Only at the hub
-  // itself the lines draw together.
-  function layBundle(b) {
-    const hub = b.hub, end = [hub.x, hub.y]
-    let j = b.j, raw = [j, end]
-    if (b.face) {
-      const lx = hub.x + b.lane, dy = j[1] < hub.y ? 1 : -1
-      if (Math.abs(j[0] - lx) < 0.6) j = [lx + (j[0] < lx ? -0.6 : 0.6), j[1]]
-      raw = Math.abs(j[1] - hub.y) < 1.4 ? [j, [lx, j[1]], end] : [j, [lx, j[1]], [lx, hub.y - dy * 0.9], end]
-    }
-    // a: the axis the first piece runs along, c: the axis across it; dir: its direction
-    const a = Math.abs(raw[1][0] - raw[0][0]) >= Math.abs(raw[1][1] - raw[0][1]) ? 0 : 1, c = 1 - a, dir = raw[1][a] > raw[0][a] ? 1 : -1
-    const far = n => (raw[1][a] - n.foot[a]) * dir
-    const before = b.members.filter(n => n.foot[c] < j[c]).sort((p, q) => far(p) - far(q))
-    const after = b.members.filter(n => n.foot[c] >= j[c]).sort((p, q) => far(q) - far(p))
-    before.concat(after).forEach((n, r, all) => {
-      const shift = (r - (all.length - 1) / 2) * PITCH, lane = offsetPath(raw, a ? -shift * dir : shift * dir)
-      const join = a ? [lane[0][0], n.foot[1]] : [n.foot[0], lane[0][1]]
-      // at the hub the bundle narrows like traces towards the pins of a chip, and every line ends at the rim of the hub
-      const pin = lane[lane.length - 1]
-      lane[lane.length - 1] = [mix(end[0], pin[0], 0.3), mix(end[1], pin[1], 0.3)]
-      const round = roundPath([n.foot, join].concat(lane.slice(1)), TURN), rim = round.findIndex((q, i) => i > 0 && dist(q, end) < RIM)
-      n.flat = round
+    // the line from every hub on to ComfyOS takes part like a kind of its own
+    const trunks = core ? M.list.filter(n => n.hub && n !== core).map(hub => ({ id: 'trunk:' + hub.id, hub, x: hub.x, y: hub.y, z: hub.z, foot: [hub.x, hub.y], face: hub.face })) : []
+    trunks.forEach(t => hook(t, core, '~'))
+    // every line gets its lane: how far beside the middle of every way it lies, the same everywhere in the home
+    const names = Object.keys(lanes).sort(), stub = 0.9 + names.length * PITCH / 2
+    names.forEach((k, i) => { lanes[k] = (i - (names.length - 1) / 2) * PITCH })
+    // Lay the path of one device: at right angles onto its lane in the bundle's way, then from station to station;
+    // shortly before the hub the band draws together like traces towards the pins of a chip and ends at its rim.
+    // The path of a ceiling device comes down its wall and turns onto the floor in a curve.
+    const lay = (T, b, n) => {
+      const hub = T.hub, end = [hub.x, hub.y], o = lanes[n.lane], lane = offsetPath(b.raw, o)
+      const len = dist(lane[0], lane[1]) || 1, u = [(lane[1][0] - lane[0][0]) / len, (lane[1][1] - lane[0][1]) / len]
+      const d = (n.foot[0] - lane[0][0]) * u[0] + (n.foot[1] - lane[0][1]) * u[1]
+      let pts = [n.foot, [lane[0][0] + u[0] * d, lane[0][1] + u[1] * d]].concat(lane.slice(1))
+      for (let X = b.exit; X; X = X.up) pts = pts.concat(offsetPath(X.raw, o).slice(1))
+      // the band arrives centred on the hub and stays parallel; only a band wider than the hub draws together, and
+      // only shortly before it
+      const pin = pts.pop(), prev = pts[pts.length - 1], rest = dist(prev, pin)
+      if (T.fit < 1 && rest > NECK + 0.2) pts.push([mix(pin[0], prev[0], NECK / rest), mix(pin[1], prev[1], NECK / rest)])
+      pts.push([mix(end[0], pin[0], T.fit), mix(end[1], pin[1], T.fit)])
+      let flat = roundPath(pts, TURN)
+      const rim = flat.findIndex((q, i) => i > 0 && dist(q, end) < RIM)
       if (rim > 0) {
-        const out = round[rim - 1], inn = round[rim], t = clamp((dist(out, end) - RIM) / (dist(out, end) - dist(inn, end) || 1), 0, 1)
-        n.flat = round.slice(0, rim).concat([[mix(out[0], inn[0], t), mix(out[1], inn[1], t)]])
+        const out = flat[rim - 1], inn = flat[rim], t = clamp((dist(out, end) - RIM) / (dist(out, end) - dist(inn, end) || 1), 0, 1)
+        flat = flat.slice(0, rim).concat([[mix(out[0], inn[0], t), mix(out[1], inn[1], t)]])
       }
-      const rise = n.climb || [[n.x, n.y, n.z], [n.x, n.y, ZF]]
-      n.path = measured(rise.concat(lift(n.flat, ZF).slice(1), [[hub.x, hub.y, hub.z]]))
-    })
+      n.climb = null
+      if (n.wall && flat.length > 2) {
+        n.climb = roundPath([[n.x, n.y, n.z], [n.x, n.y, H], [n.wall[0], n.wall[1], H], [n.wall[0], n.wall[1], ZF], [flat[1][0], flat[1][1], ZF]], 0.4)
+        flat = flat.slice(1)
+      }
+      n.flat = flat
+      n.path = measured((n.climb || [[n.x, n.y, n.z], [n.x, n.y, ZF]]).concat(lift(flat, ZF).slice(1), [[hub.x, hub.y, hub.z]]))
+    }
+    // The point a way aims at so that the band of a hub arrives centred on it: the hub, moved aside by the middle of
+    // its band (`dir` = the direction of the last piece).
+    const aim = (T, dir) => {
+      const l = Math.hypot(dir[0], dir[1]) || 1
+      return [T.hub.x + dir[1] / l * T.mid, T.hub.y - dir[0] / l * T.mid]
+    }
+    for (const id of Object.keys(trees)) {
+      const T = trees[id], hub = T.hub, stations = Object.keys(T.stations).map(k => T.stations[k]), bundles = Object.keys(T.bundles).map(k => T.bundles[k])
+      // the band of this hub: its middle among all lanes, and how much it must draw together to fit the hub
+      const own = Object.keys(T.lanes).map(k => lanes[k]), lo = Math.min.apply(null, own), hi = Math.max.apply(null, own)
+      T.mid = (lo + hi) / 2
+      T.fit = Math.min(1, 0.42 / ((hi - lo) / 2 || 1))
+      // where the lines turn towards a passage: a little before it, so that they pass it straight
+      for (const X of stations) X.pre = [X.p.m[0] + X.nrm[0] * stub, X.p.m[1] + X.nrm[1] * stub]
+      // the way on from every passage: straight through it, then across the next room to the passage after it or to the hub
+      for (const X of stations) {
+        const out = [X.p.m[0] - X.nrm[0] * stub, X.p.m[1] - X.nrm[1] * stub], poly = X.into < 0 ? null : M.faces[X.into].poly
+        const level = Math.abs(X.nrm[0]) > Math.abs(X.nrm[1])
+        // To a point in the next room: straight through the passage up to the row of the point, one turn, straight
+        // to it. Only a point that lies beside the passage itself is reached around a corner behind it.
+        // (`at` = the place that decides this, where `to` is only moved aside from it)
+        const reach = (to, at) => {
+          const m = X.p.m, deep = q => (m[0] - q[0]) * X.nrm[0] + (m[1] - q[1]) * X.nrm[1], depth = deep(to)
+          if (deep(at || to) < 0.6) return elbow(out, to, level, poly)
+          const turn = [m[0] - X.nrm[0] * depth, m[1] - X.nrm[1] * depth]
+          return dist(turn, to) < 0.3 ? [to] : [turn, to]
+        }
+        let way = X.up ? reach(X.up.pre).concat([X.up.p.m]) : reach([hub.x, hub.y])
+        if (!X.up) { const a = way[way.length - 2] || X.p.m; way = reach(aim(T, [hub.x - a[0], hub.y - a[1]]), [hub.x, hub.y]) }
+        X.raw = tidy([X.p.m].concat(way))
+      }
+      // the way of every bundle: along the wall of the passage its room is left by – like cables along a wall – and
+      // straight out through it; in the hub's own room straight towards the hub. A device reaches this way at right
+      // angles, so its line never runs away from the passage first.
+      for (const b of bundles) {
+        if (b.exit) {
+          const X = b.exit, t = [-X.nrm[1], X.nrm[0]], k = (b.start[0] - X.pre[0]) * t[0] + (b.start[1] - X.pre[1]) * t[1] < 0 ? -2 : 2
+          b.raw = [[X.pre[0] + t[0] * k, X.pre[1] + t[1] * k], X.pre, X.p.m]
+        } else { const to = aim(T, [b.left ? 1 : -1, 0]); b.raw = [[to[0] + (b.left ? -1 : 1), to[1]], to] }
+        for (const n of b.members) lay(T, b, n)
+      }
+    }
+    // every piece of a line once (the lines of one kind lie on each other): drawn in one stroke while nothing travels
+    const once = {}
+    for (const n of M.lines) {
+      for (let i = 1; i < n.flat.length; i++) {
+        const a = n.flat[i - 1], b = n.flat[i], key = [a[0], a[1], b[0], b[1]].map(v => Math.round(v * 50)).join(',')
+        if (!once[key]) { once[key] = 1; M.idle.push([a, b]) }
+      }
+    }
+    for (const t of trunks) M.back[t.hub.id] = { flat: t.flat, path: measured([[t.x, t.y, t.z]].concat(lift(t.flat, ZF), [[core.x, core.y, core.z]])) }
   }
   // Build the model of the scene for the floor shown.
   function build(st) {
     const floors = HO.floorplan.floorsOf(st.plan)
     const floor = floors.find(f => f.id === st.floorId) || floors.find(f => !f.level) || floors[0]
     const M = { floors, floor, hubRows: HO.hubs.rows(), rowById: {}, walls: [], faces: [], ghosts: [], opens: [], nodes: {}, list: [],
-      memberOf: {}, bundles: [], back: {}, sun: sunHours(st.geo) }
+      memberOf: {}, portals: [], lines: [], idle: [], back: {}, sun: sunHours(st.geo) }
     st.devices.concat(M.hubRows).forEach(d => { M.rowById[d.id] = d })
     buildShell(st, M)
+    buildPortals(M)
     buildNodes(st, M)
     buildRoutes(st, M)
     return M
   }
   // What decides whether the model must be built anew: the plan itself, the floor, which devices and hubs there are.
-  const modelKey = st => [st.floorId, st.devices.map(d => d.id + '/' + (d.plugin || '')).join(','), HO.hubs.rows().map(h => h.id).join(',')].join('|')
+  const modelKey = st => [st.floorId, st.devices.map(d => d.id + '/' + HO.hubs.owner(d)).join(','), HO.hubs.rows().map(h => h.id).join(',')].join('|')
 
   /* ---------- Mount the scene into an element. opts: plan, devices, rooms, weather (fx of the weather), geo, pad
      (function: pixels the controls of the frame cover), floor (id of the floor shown first) and callbacks (onFloor,
@@ -312,7 +444,7 @@
     const home = () => ({ yaw: !phone() ? -0.5 : M && M.wide ? -Math.PI / 2 + 0.4 : -0.32, el: phone() ? 0.95 : 0.74, zoom: 1, tx: 0, ty: 0 })
     let M = null, W = 0, Ht = 0, dpr = 1, raf = 0, alive = true, dirty = true, last = 0, lastDraw = 0, touched = -1e9
     let cam = home(), goal = home(), shift = 0, view = { cx: 0, cy: 0, s: 1 }, camSig = '', fitS = 1
-    const packets = [], pulses = [], seen = {}, log = [], flowLit = {}
+    const packets = [], pulses = [], seen = {}, log = [], flowLit = {}, hits = []
     let shown = { watts: 0 }, instAt = 0, family = '', anchor = null
 
     /* ----- projection: plan x/y and the height z onto the screen; the third value is the scale at that depth */
@@ -605,33 +737,42 @@
     }
 
     /* ----- drawing: data lines and what travels on them */
-    // The data lines on the floor: every device its own, side by side in the bundle of its room, and from every hub
-    // to ComfyOS; the line of a ceiling device climbs its wall and crosses the ceiling. What belongs to the selection
-    // glows (drawn last, on top), the rest dims.
+    // How strongly a line shows that something travels on it right now (0…1; it fades for a moment afterwards).
+    const live = (x, now) => clamp(((x.lit || 0) - now) / 500 + 1, 0, 1)
+    // The data lines on the floor. At rest they are quiet: all of them in one faint stroke (lines that lie on each
+    // other do not add up), the line from a hub to ComfyOS a little stronger. A line lights up only while a signal
+    // travels on it, and what belongs to the selection glows (both drawn last, on top). The line of a ceiling device
+    // climbs its wall and crosses the ceiling.
     function drawTraces(now) {
-      const any = !!st.sel, base = any ? 0.12 : 0.42
+      const rest = st.sel ? 0.1 : 0.2
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'
-      const lines = []
-      for (const b of M.bundles) for (const n of b.members) lines.push(n)
-      for (const pass of [false, true]) {
-        for (const n of lines) {
-          if (hot(n) !== pass) continue
-          const color = ink('accent-text', pass ? 0.95 : base), width = pass ? 1.75 : 1
-          line(n.flat, ZF, color, width)
-          if (n.climb) line(n.climb, null, color, width)
-        }
+      ctx.beginPath()
+      for (const g of M.idle) {
+        const p = P(g[0][0], g[0][1], ZF), q = P(g[1][0], g[1][1], ZF)
+        ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1])
+      }
+      ctx.strokeStyle = ink('accent-text', rest); ctx.lineWidth = 1; ctx.stroke()
+      for (const n of M.lines) {
+        if (n.climb) line(n.climb, null, ink('accent-text', rest), 1)
+      }
+      for (const n of M.lines) {
+        const sel = hot(n), on = sel ? 1 : live(n, now)
+        if (!on) continue
+        const color = ink('accent-text', sel ? 0.95 : 0.75 * on), width = sel ? 1.75 : 1.25
+        line(n.flat, ZF, color, width)
+        if (n.climb) line(n.climb, null, color, width)
       }
       const s = selNode()
       for (const n of M.list) {
         const back = n.hub && M.back[n.id]
         if (!back) continue
-        const h = !!s && s.hub && (s === n || s.d.core), on = n.d.online
-        line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', h ? 0.3 : 0.12), 7)
-        line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', h ? 1 : base + 0.3), 2)
+        const sel = !!s && s.hub && (s === n || s.d.core), on = n.d.online, lit = sel ? 1 : live(back, now)
+        if (lit) line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', 0.25 * lit), 7)
+        line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', mix(rest + 0.15, 1, lit)), 2)
         if (!on || REDUCED) continue
-        // the connection stands: a slow shimmer runs along the line towards ComfyOS
+        // the connection stands: a slow, faint shimmer runs along the line towards ComfyOS
         ctx.setLineDash([3, 22]); ctx.lineDashOffset = -now / 60
-        line(back.flat, ZF, ink('text', 0.5), 2); ctx.setLineDash([]); ctx.lineDashOffset = 0
+        line(back.flat, ZF, ink('text', 0.3), 2); ctx.setLineDash([]); ctx.lineDashOffset = 0
       }
     }
     // What travels: a bright dot with a short tail along its path, and rings where something happened. Without
@@ -753,8 +894,33 @@
       else e.text = `${d.name}: ${HO.devState(d)}`
       return e.text
     }
+    // The climate of the home in three figures (since 0.40.1): the mean of all rooms, how many radiators heat right
+    // now and how many windows and doors stand open.
+    function climateHTML() {
+      const temps = st.rooms.filter(r => r.temperature != null).map(r => +r.temperature)
+      const heats = st.devices.filter(d => d.online && HO.devClass(d).indexOf('heat') >= 0).length
+      const open = st.devices.filter(d => d.online && d.open).length
+      if (!temps.length && !heats && !open) return ''
+      return `<span class="sp-cap">Klima</span><div class="sp-facts">
+        ${temps.length ? `<div><b>${HO.temp(temps.reduce((a, b) => a + b, 0) / temps.length, true)}</b><span>innen</span></div>` : ''}
+        <div><b>${heats}</b><span>heizen</span></div><div class="${open ? 'warn' : ''}"><b>${open}</b><span>offen</span></div></div>`
+    }
+    // The network of the home (since 0.40.1): how many messages travelled in the last minute, and every hub with its
+    // devices – the bar shows its share of those messages, a hub without connection says so.
+    function netHTML(now) {
+      while (hits.length && now - hits[0].at > 60000) hits.shift()
+      const tethers = st.plan.tethers || {}, count = {}, busy = {}
+      st.devices.forEach(d => { const h = HO.hubs.of(d, tethers, M.hubRows); count[h] = (count[h] || 0) + 1 })
+      hits.forEach(x => { busy[x.hub] = (busy[x.hub] || 0) + 1 })
+      const most = Math.max.apply(null, [1].concat(Object.keys(busy).map(k => busy[k])))
+      return `<span class="sp-cap">Netz</span><div class="sp-loads"><div class="sp-load"><span>Meldungen je Minute</span><b>${hits.length}</b></div>
+        ${M.hubRows.filter(h => h.core ? count[h.id] : true).map(h => `<div class="sp-load ${h.online ? '' : 'warn'}"><span>${HO.esc(h.name)}</span>
+          <b>${h.online ? (count[h.id] || 0) + (count[h.id] === 1 ? ' Gerät' : ' Geräte') : 'keine Verbindung'}</b>
+          <i style="width:${Math.round((busy[h.id] || 0) / most * 100)}%"></i></div>`).join('')}</div>`
+    }
     // The instruments at the edges, plain text without a frame: on the left what the home draws right now and who
-    // draws most, on the right the flows (one lights up while it runs) and the trace of what just happened.
+    // draws most, its climate and its network; on the right the flows (one lights up while it runs) and the trace of
+    // what just happened.
     function drawInst() {
       const now = performance.now()
       instAt = now + 700
@@ -762,10 +928,11 @@
       const loads = st.devices.filter(d => d.online && d.power_w > 0).sort((a, b) => b.power_w - a.power_w)
       const total = loads.reduce((sum, d) => sum + d.power_w, 0), online = st.devices.filter(d => d.online).length
       const metered = st.devices.some(d => d.power_w != null)
-      HO.setHTML(instL, metered ? `<span class="sp-cap">Verbrauch jetzt</span><div class="sp-fig"><b data-sp-fig="${Math.round(total)}">${HO.num(Math.round(shown.watts))}</b><i>W</i></div>
+      HO.setHTML(instL, (metered ? `<span class="sp-cap">Verbrauch jetzt</span><div class="sp-fig"><b data-sp-fig="${Math.round(total)}">${HO.num(Math.round(shown.watts))}</b><i>W</i></div>
         <div class="sp-loads">${loads.slice(0, 3).map(d => `<div class="sp-load"><span>${HO.esc(d.name)}</span><b>${HO.num(Math.round(d.power_w))} W</b>
           <i style="width:${Math.round(d.power_w / (loads[0].power_w || 1) * 100)}%"></i></div>`).join('')}</div>`
-        : `<span class="sp-cap">Geräte online</span><div class="sp-fig"><b>${online}</b><i>von ${st.devices.length}</i></div>`)
+        : `<span class="sp-cap">Geräte online</span><div class="sp-fig"><b>${online}</b><i>von ${st.devices.length}</i></div>`
+      ) + `<div class="sp-more">${climateHTML()}${netHTML(Date.now())}</div>`)
       const flows = st.flows.filter(f => f && f.name && !f.outdated).slice(0, 5)
       HO.setHTML(instR, `${flows.length ? `<span class="sp-cap">Logik</span><div class="sp-flows">${flows.map(f => {
         const run = now - (flowLit[f.id] || -1e9) < 1600, off = !!f.paused || f.enabled === false
@@ -851,6 +1018,8 @@
         packets.push({ path, at, dur: dur(path), rev: !up, tone, then: i === legs.length - 1 ? () => pulse(up ? M.nodes[HO.hubs.CORE] || M.nodes[n.hubId] : n, tone) : null })
         at += dur(path)
       })
+      n.lit = at                         // the line shows the signal until it has arrived
+      if (back) back.lit = at
       dirty = true
     }
     // A ring where something happened.
@@ -887,6 +1056,7 @@
       if (!M || !m) return
       if (m.type === 'flow') return flowSignal(m)
       const n = nodeOf(m.id), now = performance.now()
+      if (n && n.hubId) hits.push({ at: Date.now(), hub: n.hubId })      // counted for the instrument "Netz"
       if (m.type === 'command') { send(n, false, 'ok'); note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
       if (now < (seen[m.id] || 0)) return        // the echo of an own command, or a device that reports in a burst
       seen[m.id] = now + 700

@@ -20,12 +20,28 @@ when something was added.
   `spatial_view`, gated in the interface only – it reads nothing Basic does not get): one canvas with a projection of its
   own (yaw, elevation, zoom), model from `HO.floorplan.floorsOf/computeFaces/assign/flatten`. Rooms glow in lamp light and
   temperature; every device has a trace to its hub (`HO.hubs.of`), the hubs a backbone to ComfyOS. **Routing like a
-  circuit board** (`buildRoutes`, `layBundle`): the lines lie **on the floor** (`ZF`) and every device has a line of its
-  own – the devices of one room and hub form a bundle whose lines run **side by side** (`offsetPath`, `PITCH`), never
-  merged into one; the order across a bundle and the lanes beside a hub (as wide as their bundle) are chosen so that no
-  line crosses another, and every corner is rounded (`roundPath`) – never a hard edge. Only a device on the ceiling
-  (`CEILING`: lamp, smoke detector) leaves the floor: its line climbs the nearest wall of its room (`wallPoint`) and
-  crosses the ceiling to it. Live messages
+  circuit board** (`buildRoutes`, rewritten in 0.40.1): the lines lie **on the floor** (`ZF`). Every hub has **one line
+  per kind of device** and every device branches off the line of its kind, so a band never holds more lines than there
+  are kinds (every device still has a path of its own for the dots – the paths of one kind lie on each other). A line
+  **finds its way through the home**: `buildPortals` collects doors and passages (cost 0) and, per pair of rooms without
+  one, the longest shared wall (cost `WALL`, a last resort); `waysTo` searches the shortest way from every passage to a
+  hub. Per hub a tree: the bundle of a room hangs on the passage the room is left by (a "station"), a station on the
+  next one, the last on the side of the hub it arrives at (an "end"). Inside a room the lines run **along the wall of the passage** the room is left by, like cables along a wall: a
+  device reaches that way at right angles and never runs away from the passage first; in the hub's own room it runs
+  straight onto the axis of the hub. A device on a wall or at a window counts to the nearest room (`faceAt` in
+  `buildNodes`). **Every line has one fixed lane in the whole home** (`lanes`: hub by hub, kind by kind, `PITCH` apart),
+  so a band never shifts sideways – a line turns only where its way turns: with one corner, or, when two passages lie
+  only a little aside, straight on with one short step at 45° (`elbow`). Behind a passage a line runs straight on up to the row of its next
+  target and turns once (`reach`); the band of a hub arrives centred on it and parallel (`aim`, `T.mid`; only a band
+  wider than the hub draws together, within `NECK`), and every corner is rounded (`roundPath`) – never a hard edge.
+  **At rest the lines are quiet** (`drawTraces`): all of them in one faint stroke (`M.idle`, every piece once, so lines
+  that lie on each other do not add up); a line lights up only while a signal travels on it (`n.lit`, set in `send`,
+  fading for half a second) or when it belongs to the selection. Only a device on the
+  ceiling (`CEILING`: lamp, smoke detector) leaves the floor: its line crosses the ceiling, comes down the nearest wall
+  of its room (`wallPoint`) and turns onto the floor in a curve. The backbone of a hub to ComfyOS runs the same way as a
+  kind of its own. **Instruments** (plain text at the edges, `drawInst`): consumption, since 0.40.1 "Klima" (mean of the
+  rooms, radiators heating, windows open) and "Netz" (messages of the last minute, every hub with its devices and its
+  share of the messages; `.sp-more`, hidden on phones and low windows), flows and the trace. Live messages
   (`device | button | flow` from `HO.live`, `{type: 'command', id}` from `command()`) travel as dots: up from the device,
   down to it; a flow pulses ComfyOS. HTML lies over the canvas only where it is operated: room labels (`data-sp-room`),
   floors (`data-sp-floor`), the readout of the chosen room on a veil (`.sp-read`; switches through the data attributes of

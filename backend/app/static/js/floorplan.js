@@ -1009,10 +1009,9 @@
       function mergeTarget(id, p) {
         const R = clamp(st.ppu * 0.6, 8, 15) / st.ppu, db = devById()
         let best = null
-        if (HO.hubs.is(id)) return null      // the marker of a hub stands alone: it joins no group
         for (const g of st.plan.groups) { const dd = dist(p, [g.x, g.y]); if (dd < R * 1.6 && (!best || dd < best.d)) best = { type: 'group', id: g.id, d: dd } }
         for (const [oid, q] of Object.entries(st.plan.devices)) {
-          if (oid === id || !db[oid] || db[oid].hub || dockedTo(oid)) continue
+          if (oid === id || !db[oid] || dockedTo(oid)) continue      // a hub groups like every device (since 0.40.1)
           const dd = dist(p, [q.x, q.y]); if (dd < R * 1.2 && (!best || dd < best.d)) best = { type: 'dev', id: oid, d: dd }
         }
         return best
@@ -2626,14 +2625,15 @@
         if (at && planSheet.el.contains(at) && at.matches('input[type=text], input[type=number], input[type=range], select')) return
         planSheet.body().innerHTML = planSettingsHTML()
       }
-      // Panel of a selected hub (since 0.40): a marker only – it has a place and a floor, nothing else.
+      // Panel of a selected hub (since 0.40): a marker only – it has a place and a floor, and it joins groups like a
+      // device (since 0.40.1).
       function hubPanelHTML(h) {
         return `<div class="fp-panel"><div class="row between"><div><b>${HO.esc(h.name)}</b><div class="small muted">${HO.esc(h.room)}</div></div>
           <button class="btn sm" data-act="unplace">Vom Plan nehmen</button></div>
           ${levels().length > 1 ? `<label class="field mt12"><span>Stockwerk</span><select data-f="devfloor">${levels().slice().reverse().map(f =>
             `<option value="${HO.esc(f.id)}" ${f === st.plan.floor ? 'selected' : ''}>${HO.esc(floorLabel(f))}</option>`).join('')}</select></label>` : ''}
           <p class="small muted m0 mt10">${h.core ? 'Die Marke zeigt, wo ComfyOS steht.' : 'Die Marke zeigt, wo dieser Hub steht.'}
-            In der Ansicht „Spatial“ laufen die Datenwege der Geräte hierher.</p></div>`
+            In der Ansicht „Spatial“ laufen die Datenwege der Geräte hierher. Auf ein Gerät oder einen anderen Hub ziehen = Gruppe bilden.</p></div>`
       }
       // The hub a device hangs on in the view "Spatial" (since 0.40): by itself the one of its plugin, else ComfyOS –
       // here another one can be chosen (`tethers` of the plan). Only offered when there is a choice.
