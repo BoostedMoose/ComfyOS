@@ -117,7 +117,7 @@ Das Skript richtet ComfyOS als Dienst ein, der nach jedem Neustart von selbst l�
 
 Beim ersten Aufruf legst du ein Passwort fest. Wie es weitergeht, steht unter [Erste Schritte](docs/wiki/01-erste-schritte.md).
 
-**Updates** installierst du in ComfyOS selbst: *System → Update → Nach Updates suchen*. ComfyOS legt vorher eine Sicherung an und kehrt zur alten Version zurück, wenn etwas schiefgeht. Deine Daten und Einstellungen bleiben erhalten.
+**Updates** installierst du in ComfyOS selbst: *System → Update → Nach Updates suchen*. Auf Wunsch sucht ComfyOS einmal täglich selbst und meldet eine neue Version auf der Startseite und per Push (aus, bis du es einschaltest). ComfyOS legt vorher eine Sicherung an und kehrt zur alten Version zurück, wenn etwas schiefgeht. Deine Daten und Einstellungen bleiben erhalten.
 
 ## Datenschutz
 

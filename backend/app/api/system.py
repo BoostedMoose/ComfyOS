@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import (core, egress, entitlements, events, floorplan_store, flow_engine, flows_store, license, network, plugins,
-                push, serversetup, tls)
+                push, serversetup, tls, update_watch)
 from ..backup_store import BACKUP_DIR
 from ..paths import APP_ROOT, DATA_DIR, LOGS_DIR, app_version
 from ..settings_store import load_settings, save_settings
@@ -269,7 +269,7 @@ async def system_egress():
         "weather": ("on", "eingeschaltet") if plan.get("weather", True) and plan.get("address") else ("off", "aus"),
         "weather_warnings": (("on", "eingeschaltet") if plan.get("weather", True) and plan.get("warnings", True)
                              and plan.get("address") else ("off", "aus")),
-        "updates": ("on_demand", "nur auf Knopfdruck"),
+        "updates": (("on", "einmal täglich") if update_watch.view()["auto"] else ("on_demand", "nur auf Knopfdruck")),
         "flow_http": ("on", f"{http_flows} aktive Flows") if http_flows else ("off", "kein aktiver Flow"),
         "push": ("on", f"{subs} Gerät{'' if subs == 1 else 'e'} angemeldet") if subs else ("off", "auf keinem Gerät eingeschaltet"),
         "license_provider": _license_egress(),

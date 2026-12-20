@@ -13,8 +13,12 @@ when something was added.
   `HO.hubs.sheet`), and carries the class `hub` (icons `hub`, `hubcore`). **Since 0.40.1 a hub joins groups like a
   device** – with devices or with other hubs (`mergeTarget` knows no exception; `floorplan_store` never told them
   apart, `core/test_stores` 9). The dialog of a group lists it (`groupSheet` reads `HO.hubs.rows()` too; a tap opens
-  `HO.hubs.sheet`). In "Spatial" a hub of a group stays a node of its own (`groupHubs` in `buildNodes`): on a circle
-  around the knot of the group, or at the group's place when the group holds hubs only – the knot carries the devices.
+  `HO.hubs.sheet`). In "Spatial" a group is one symbol (since 0.40.2, wish of the operator: groups exist to tidy
+  up): all hubs of a group are ONE node (`groupHubs` in `buildNodes`; `n.hubs` lists them, `n.stack` is the group when
+  there is more than one, `M.nodes[<hub id>]` answers for each) at the group's place – beside the knot when the group
+  holds devices too – and the devices of a group are one diamond with their number (`drawGroup`; no ring of dots any
+  more). A device knows the node its line ends at (`n.hubId`) and its hub (`n.via`); the readout of a stack lists
+  every hub with its connection and its devices.
 - **`tethers`** (new optional field of the plan, additive): `{device id: "hub:<id>"}` – the hub a device hangs on when
   it is not the one of its plugin. `floorplan_store._tethers` takes hub ids only (`HUB_ID`), at most `MAX_TETHERS`, and
   the field is only stored when there is one (an old plan reads and writes unchanged; `core/test_stores` 9). Whether the

@@ -362,8 +362,10 @@
 
       <section class="card" id="updateCard"><div class="card-head"><div><div class="eyebrow">Version ${HO.esc(up.current)}</div><h3>Update</h3></div>${HO.icon('download')}</div>
         <p class="small muted">Neue Versionen erscheinen als Release auf GitHub. Logs, Routinen, Grundriss, Einstellungen und Zugangsdaten bleiben erhalten; vorher wird ein Backup angelegt.</p>
-        <p class="tiny muted">ComfyOS fragt GitHub nur, wenn du auf „Nach Updates suchen“ tippst. GitHub sieht dabei deine IP-Adresse und die installierte Version – sonst nichts.</p>
-        <div id="ghBox" class="list mb12"><div class="li"><div class="grow small muted">Noch nicht gesucht.</div>
+        <p class="tiny muted">ComfyOS fragt GitHub nur, wenn du auf „Nach Updates suchen“ tippst – oder einmal täglich, wenn du die automatische Suche einschaltest. GitHub sieht dabei deine IP-Adresse und die installierte Version – sonst nichts.</p>
+        <label class="check m0 mb12"><input type="checkbox" id="upAuto" ${up.watch && up.watch.auto ? 'checked' : ''}><span><b>Automatisch nach Updates suchen</b>
+          <span class="muted small">(einmal täglich; eine neue Version zeigt die Startseite und, wo eingeschaltet, eine Push-Nachricht)</span></span></label>
+        <div id="ghBox" class="list mb12"><div class="li"><div class="grow small muted">${up.watch && up.watch.available ? `<b>ComfyOS ${HO.esc(up.watch.available)} ist verfügbar.</b>` : up.watch && up.watch.checked ? `Zuletzt gesucht: ${HO.esc(new Date(up.watch.checked * 1000).toLocaleDateString('de-DE'))} – nichts Neueres.` : 'Noch nicht gesucht.'}</div>
           <button class="btn sm primary" data-act="ghCheck">${HO.icon('refresh', 'sm')} Nach Updates suchen</button></div></div>
         <p class="tiny muted">Alternativ eine <b>comfyos-&lt;version&gt;.zip</b> neben den ComfyOS-Ordner (<code class="wrap-any">${HO.esc(up.folder)}</code>) legen oder hier hochladen.</p>
         <div class="list">${up.candidates.length ? up.candidates.map(c => `<div class="li"><div class="grow"><b>${HO.esc(c.file)}</b>
@@ -379,6 +381,8 @@
     // the tiles that load later show what they showed last until their fresh content arrives
     for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
     mountGrid(page, s, 'system')
+    // from the hint of a new version on the home page: straight to the tile "Update"
+    if (/(^|&)show=update(&|$)/.test(HO.hashParams || '')) { const card = page.querySelector('#updateCard'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' }) }
     if (srv.job_running) pollSrv(page)
     loadSysInfo(page)
     loadSessions(page)
@@ -727,6 +731,9 @@
             HO.syncToast(r.sync, 'Zuordnung gespeichert')
           } else if (t.id === 'httpsOn') {
             await switchHttps(t.checked, false)
+          } else if (t.id === 'upAuto') {
+            const r = await HO.api('update/auto', { method: 'POST', body: { on: t.checked } })
+            HO.toast(r.auto ? 'Automatische Suche eingeschaltet – einmal täglich' : 'Automatische Suche ausgeschaltet')
           } else if (t.id === 'upFile' && t.files[0]) {
             HO.toast('Lade hoch …', 'info', 2000)
             const info = await HO.api('update/upload', { method: 'POST', body: t.files[0], raw: 'application/zip' })

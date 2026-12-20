@@ -757,6 +757,7 @@
   // After that partial() keeps the blocks up to date.
   function render(page) {
     const ov = HO.state.overview
+    HO.updateNote(ov.update)     // a new version is available (since 0.40.2): the hint stays in every view
     if (!ov.status.configured) {
       page.innerHTML = `<section class="card hero"><div class="empty">${HO.icon('home', 'lg')}<h2 class="m0 mt8 mb8">Noch nichts verbunden</h2>
         <p class="muted">Richte unter System → Plugins ein, was du hast: Home Base, Hue Bridge, MQTT oder Geräte im Netzwerk.</p>

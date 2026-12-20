@@ -145,6 +145,20 @@ with TestClient(main.app) as client:
     seen.clear()
     assert client.get("/api/update/github").status_code == 200 and set(seen) == {"api.github.com"}, seen
     seen.clear()
+    # The daily search for a new version (0.40.2) is off by default: a round asks nobody. Switched on by the user it
+    # asks GitHub and nobody else, and the register says so.
+    import asyncio
+    from app import update_watch
+    asyncio.run(update_watch.check())
+    assert seen == [] and update_watch.view()["auto"] is False, seen
+    assert client.post("/api/update/auto", json={"on": True}).json()["auto"] is True
+    asyncio.run(update_watch.check())
+    assert set(seen) == {"api.github.com"}, seen
+    assert {c["id"]: c for c in client.get("/api/system/egress").json()["connections"]}["updates"]["state"] == "on"
+    assert client.post("/api/update/auto", json={"on": False}).json()["auto"] is False
+    seen.clear()
+    asyncio.run(update_watch.check())
+    assert seen == [], seen
     # Button "Einrichten" of the Matter tile: exactly one connection, to nodejs.org. The response of the mock does not have
     # the stored checksum – so nothing is installed.
     setup = client.post("/api/plugins/matter/runtime/install")

@@ -348,6 +348,7 @@ existing class, never a copy under a new name.
 | Flag | `.t-flag`, `.fp-badge` | a problem on a device: battery, offline, error, alarm, lock |
 | Notice | `.notice` (`.warn`, `.accent`) | a hint that stays in the page: icon + text, 13 px |
 | Toast | `HO.toast(msg, kind)` | the result of an action, 1 line; kinds `ok`, `info`, `warn`, `bad` (rules: section 5) |
+| Standing hint | `.toast.keep` (`HO.updateNote`) | since 0.40.2, the one hint that must show in every view of the home page (a new version): text, one action, a cross; stays until answered. Not for results – and no second use without a reason of the same weight |
 | Empty state | `.empty` | icon 34 px, one sentence, one action |
 | Loading | `.spinner`, `.statusdot.spin`, busy ring | first visit only (5.5) |
 | Progress | `.sys-bar` / `.sys-fill` | 8 px bar; `.warn`/`.danger` by threshold |

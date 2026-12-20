@@ -882,6 +882,34 @@ window.HO = window.HO || {};
     el.addEventListener('click', out)
     setTimeout(out, ms)
   }
+  /* A new version is available (since 0.40.2): a hint that stays on the home page – in every view of it – until it is
+     answered: "Zum Update" leads to the tile "Update" of the system page, the cross hides the hint on this device
+     until the next version (localStorage `ho.update.seen`). `info` = {version} from /api/overview, or nothing: then
+     the hint goes away (another page, the demo, nothing newer). */
+  HO.updateNote = info => {
+    const box = document.getElementById('toasts'), old = box && box.querySelector('.toast.keep'), v = info && info.version
+    let seen = ''
+    try { seen = localStorage.getItem('ho.update.seen') || '' } catch (e) { /* no storage: the hint shows again next time */ }
+    if (old && (!v || seen === v || old.dataset.version !== v)) old.remove()
+    else if (old) return
+    if (!box || !v || seen === v) return
+    const el = document.createElement('div')
+    el.className = 'toast info keep'
+    el.dataset.version = v
+    el.setAttribute('role', 'status')
+    el.innerHTML = `${HO.icon('download')}<div class="grow">ComfyOS ${HO.esc(v)} ist verfügbar</div>
+      <button type="button" class="btn sm" data-up="go">Zum Update</button>
+      <button type="button" class="btn-icon sm plain" data-up="hide" title="Ausblenden" aria-label="Hinweis ausblenden">${HO.icon('x', 'sm')}</button>`
+    // the two buttons: both take the hint away, the cross remembers the version, "Zum Update" opens the system page
+    el.addEventListener('click', e => {
+      const t = e.target.closest('[data-up]')
+      if (!t) return
+      if (t.dataset.up === 'hide') { try { localStorage.setItem('ho.update.seen', v) } catch (err) { /* no storage: hidden for now */ } }
+      el.remove()
+      if (t.dataset.up === 'go') HO.go('settings?show=update')
+    })
+    box.appendChild(el)
+  }
   /* ---------- Live stream (SSE): ONE connection for the whole app.
      Pages register with HO.live.on(fn) and get a function for unregistering. The connection stays across
      page changes (formerly every page opened its own – on the iPhone, which only allows a few connections per

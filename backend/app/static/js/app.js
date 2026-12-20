@@ -169,6 +169,7 @@
     if (prev && prev.destroy) { try { prev.destroy() } catch (e) { } }
     HO.prevTab = current
     current = tab
+    if (tab !== 'home' && HO.updateNote) HO.updateNote(null)   // the hint of a new version belongs to the home page
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab))
     const p = HO.pages[tab]
     // views without navigation (e.g. floor plan in full screen)

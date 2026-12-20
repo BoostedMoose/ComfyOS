@@ -20,7 +20,7 @@ from fastapi import HTTPException, Request, Response
 
 from . import (alerts, auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
                heating_scheduler, heating_sync, history, home_store, license, plugins, power_store, push, room_assign,
-               routines_store, scenes_store, tasks, weather)
+               routines_store, scenes_store, tasks, update_watch, weather)
 from .plugin_api import Plugin, PluginError
 from .paths import app_version, ensure_dirs
 
@@ -647,6 +647,7 @@ async def startup():
     tasks.spawn("dynamische-szenen", scene_loop)
     tasks.spawn(heating_scheduler.TASK, heating_scheduler.loop)
     tasks.spawn(alerts.TASK, alerts.loop)
+    tasks.spawn(update_watch.TASK, update_watch.loop)   # asks GitHub only if the user switched the daily search on
     flow_engine.engine.hooks.update(
         devices=flow_devices, publish=lambda m: publish(m),
         apply_device=lambda d, s: apply_device(d, s, "flow"), apply_lights=lambda on, r: apply_lights(on, r, "flow"),

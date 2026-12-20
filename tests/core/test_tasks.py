@@ -127,7 +127,7 @@ asyncio.run(fetching())
 with TestClient(main.app):
     names = tasks.running()
     assert names == ["dynamische-szenen", "flow", "geräteverlauf", "heizplan", "live-abgleich", "lizenzprüfung",
-                     "wächter"], names
+                     "update-suche", "wächter"], names
 assert tasks.running() == [], f"still running after the shutdown: {tasks.running()}"
 # The only exception: the loader holds the running device query per plugin itself (plugins._fetching).
 SELF_KEPT = ("tasks.py", "plugins.py")

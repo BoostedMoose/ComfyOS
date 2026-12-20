@@ -399,6 +399,8 @@ input[type=time], input[type=date] { color-scheme: dark; }
 .toast.ok .ic { color: var(--ok); } .toast.info .ic { color: var(--accent-text); } .toast.warn .ic { color: var(--warn); } .toast.bad .ic { color: var(--bad); }
 .toast { cursor: pointer; }   /* a tap closes it */
 .toast.out { opacity: 0; transition: opacity var(--t-fast); }
+/* a hint that stays until it is answered (a new version is available): a text, its action and a cross */
+.toast.keep { cursor: default; padding: 8px 8px 8px 14px; }
 
 /* ---------- Login */
 .auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;

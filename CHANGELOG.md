@@ -2,6 +2,22 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.40.2 – 2026-12-20
+
+ComfyOS sagt dir, wenn es eine neue Version gibt – und Gruppen sind in „Spatial“ ein einziges Symbol.
+
+### Neu
+
+- **Hinweis auf eine neue Version.** Unter *System → Update* gibt es den Schalter **Automatisch nach Updates suchen**. Ist er an, fragt ComfyOS einmal täglich bei GitHub nach. Gibt es eine neuere Version, steht auf der Startseite – in jeder Ansicht – der Hinweis „ComfyOS … ist verfügbar“ mit dem Knopf „Zum Update“; das Kreuz blendet ihn auf diesem Gerät aus, bis die nächste Version erscheint. Geräte mit eingeschalteten Benachrichtigungen bekommen dazu einmal je Version eine Push-Nachricht. Auch eine Suche von Hand merkt sich ihr Ergebnis für den Hinweis.
+
+### Verbessert
+
+- **Eine Gruppe ist in „Spatial“ ein Symbol.** Gruppierte Hubs – etwa FRITZ!Box, Hue Bridge und Home Base im Technikschrank – stehen jetzt als ein einziger Kasten mit dem Namen der Gruppe im Raum statt als drei. Tippst du ihn an, zeigt die Anzeige jeden Hub mit seiner Verbindung und der Zahl seiner Geräte; ein Tipp auf einen Hub zeigt seine Einzelheiten. Dasselbe gilt für Gerätegruppen: eine Raute mit der Zahl ihrer Mitglieder statt eines Kranzes aus Punkten – grün, solange eines aktiv ist; wer dazugehört und die Schalter stehen in der Anzeige. Die Leitungen aller Hubs einer Gruppe enden an ihrem gemeinsamen Symbol.
+
+### Hinweise
+
+- **Die automatische Suche ist aus, bis du sie einschaltest.** ComfyOS baut von sich aus weiterhin keine Verbindung ins Internet auf. Mit dem Schalter sieht GitHub einmal täglich deine IP-Adresse und die installierte Version – sonst nichts. Unter *System → Datenschutz* steht die Verbindung dann als „einmal täglich“.
+
 ## 0.40.1 – 2026-12-20
 
 Feinschliff an der Ansicht „Spatial“ und Hubs, die sich gruppieren lassen.

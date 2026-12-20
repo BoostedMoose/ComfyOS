@@ -4,6 +4,23 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.40.2
+
+### Notice of a new version (`update_watch.py`, routes in `api/update.py`)
+
+- **Off by default.** The switch "Automatisch nach Updates suchen" (`POST /api/update/auto` `{"on": bool}`) allows one
+  request a day to GitHub through the egress target `updates` – the same `updater.check_github` as the button. Without
+  it the loop (`tasks.spawn("update-suche", update_watch.loop)`, looks every 30 min whether a search is due) never
+  touches the network; `/api/system/egress` reports `on` / "einmal täglich" only then.
+- **`data/update.json`** (`version: 1`): `auto`, `checked`, `latest`, `pushed`. State of the installation – no backup
+  file. A failed search keeps what is known and is tried again after 6 h.
+- **Where it shows:** `GET /api/update` carries `watch` (`auto`, `checked`, `available`), `/api/overview` carries
+  `update` (`{"version"}` or null) for `HO.updateNote` (a standing hint in every view of the home page; the cross stores
+  `ho.update.seen` per browser). One push per version (`pushed`), url `/#settings?show=update`. A search by hand
+  records its result too (`record`), without a push.
+- **Demo:** the update routes are refused there anyway; `hint`, `view` and `record` see and keep nothing.
+- Guards: `tests/core/test_update_watch.py`, `security/test_privacy` (no request without the switch), `test_tasks`.
+
 ## Since 0.36
 
 ### Watchers "Wächter" (`alerts_store.py`, engine `alerts.py`, routes `api/alerts.py`)

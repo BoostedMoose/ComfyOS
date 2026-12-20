@@ -29,6 +29,8 @@ Lizenz und Push-Schlüssel ziehen nie mit um. Matter-Kopplungen auch nicht: Nach
 
 Unter *System → Update* sucht **Nach Updates suchen** das neueste Release. ComfyOS prüft die Datei, legt vorher eine Sicherung an und kehrt automatisch zur alten Version zurück, wenn etwas schiefgeht. Ohne Internet lässt sich ein Update-Paket auch hochladen.
 
+Mit **Automatisch nach Updates suchen** fragt ComfyOS einmal täglich selbst nach (aus, bis du es einschaltest – GitHub sieht dabei IP-Adresse und installierte Version). Eine neue Version meldet die Startseite mit „ComfyOS … ist verfügbar“ und, auf Geräten mit Benachrichtigungen, eine Push-Nachricht. Das Kreuz blendet den Hinweis auf diesem Gerät bis zur nächsten Version aus.
+
 ## Systemauslastung
 
 Die Kachel **Systemauslastung** zeigt CPU (Auslastung aller Kerne, daneben die Systemlast), Arbeitsspeicher und Speicherplatz, solange die Seite offen ist. Ein schraffiertes Stück in jedem Balken zeigt den Anteil von ComfyOS selbst.

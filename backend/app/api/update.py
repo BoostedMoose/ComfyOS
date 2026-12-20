@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import core, updater
+from .. import core, update_watch, updater
 from ..paths import APP_ROOT, app_version
 
 router = APIRouter()
@@ -27,12 +27,24 @@ class UpdateGithub(BaseModel):
     force: bool = False
 
 
+class UpdateAuto(BaseModel):
+    """Switch the daily search for a new version on or off."""
+    on: bool
+
+
 # ---------------------------------------------------------------- Update
 @router.get("/api/update")
 async def update_status():
-    """Current version, folder of the installation, packages lying ready and backups of earlier versions."""
+    """Current version, folder of the installation, packages lying ready, backups of earlier versions and the daily
+    search (`watch`: switched on?, last search, newer version known)."""
     return {"current": app_version(), "folder": str(APP_ROOT.parent), "candidates": updater.candidates(),
-            "backups": updater.backups()}
+            "backups": updater.backups(), "watch": update_watch.view()}
+
+
+@router.post("/api/update/auto")
+async def update_auto(body: UpdateAuto):
+    """Switch the daily search for a new version on or off (off by default – ComfyOS never asks GitHub by itself)."""
+    return update_watch.set_auto(body.on)
 
 
 @router.post("/api/update/upload")
@@ -59,11 +71,13 @@ async def update_upload(request: Request):
 
 @router.get("/api/update/github")
 async def update_github_check():
-    """Ask GitHub for a newer version (only at the user's request)."""
+    """Ask GitHub for a newer version at the user's request. The answer is remembered for the hint on the home page."""
     try:
-        return await asyncio.to_thread(updater.check_github)
+        info = await asyncio.to_thread(updater.check_github)
     except updater.UpdateError as exc:
         raise HTTPException(502, str(exc))
+    update_watch.record(info.get("version"))
+    return info
 
 
 @router.post("/api/update/github")

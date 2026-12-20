@@ -62,7 +62,7 @@ REGISTRY: dict[str, Egress] = {e.id: e for e in (
     Egress("updates", "Updates (GitHub)", ("api.github.com", "github.com", "*.githubusercontent.com") + _UPDATE_EXTRA,
            "Neue ComfyOS-Versionen suchen und laden",
            "installierte Version, IP-Adresse",
-           "nur auf Knopfdruck"),
+           "nur auf Knopfdruck – einmal täglich nur, wenn du die automatische Suche einschaltest"),
     Egress("flow_http", "Flow: HTTP-Aufruf", ("*",),
            "Aufrufe, die du selbst in Flows anlegst",
            "was du im Baustein einträgst",

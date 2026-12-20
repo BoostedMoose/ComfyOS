@@ -33,7 +33,7 @@ Den Editor findest du unter **System → Grundriss**. Änderungen werden sofort 
 
 Home Base, Hue Bridge, FRITZ!Box und ComfyOS selbst haben ein eigenes Symbol im Plan. Sie warten im Editor unter **Nicht platziert** und werden wie ein Gerät an ihren Platz gezogen – auch wenn es dazu kein Gerät in der Liste gibt. Der Plan zeigt so, wo die Kästen im Haus stehen; ein Tipp nennt, wofür die Marke steht. Die Ansicht „Spatial“ führt die Leitungen der Geräte dorthin.
 
-Hubs lassen sich wie Geräte zu **Gruppen** zusammenfassen: einen Hub auf einen anderen Hub, auf ein Gerät oder auf eine Gruppe ziehen – etwa alles, was im Technikschrank steht. In „Spatial“ bleibt jeder Hub der Gruppe als eigener Kasten sichtbar.
+Hubs lassen sich wie Geräte zu **Gruppen** zusammenfassen: einen Hub auf einen anderen Hub, auf ein Gerät oder auf eine Gruppe ziehen – etwa alles, was im Technikschrank steht. In „Spatial“ steht eine Gruppe als ein einziges Symbol im Raum – ihre Hubs und Geräte zeigt die Anzeige, wenn du es antippst.
 
 Ein Gerät ohne eigenen Hub hängt an ComfyOS. Ist es in Wirklichkeit an einem der Kästen angeschlossen, wählst du im Editor am Gerät unter **Hängt an** den passenden.
 

@@ -140,6 +140,7 @@
  "POST /api/serversetup",
  "POST /api/sync",
  "POST /api/update/apply",
+ "POST /api/update/auto",
  "POST /api/update/github",
  "POST /api/update/upload",
  "PUT /api/alerts/device",

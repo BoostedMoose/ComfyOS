@@ -185,26 +185,27 @@
       const d = M.rowById[id], q = M.floor.devices[id]
       if (!d || !q) continue
       const p = docked[id] || [q.x, q.y]
-      if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true })
+      if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true, hubs: [d] })
       else add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, {})
     }
-    // The hubs that stand in the groups of a floor (since 0.40.1): each stays a node of its own, so that the data lines
-    // still end at it – on a circle around the knot of its group, or at the group's place when it holds nothing else.
+    // The hubs that stand in a group of a floor are one node (since 0.40.2; in 0.40.1 each stood on a circle and took
+    // much room): one symbol at the group's place – beside its knot when the group holds devices too – that every
+    // hub in it answers to (`M.nodes[<hub id>]`), so the data lines of all of them end there. `hubs` lists them,
+    // `stack` is the group when there is more than one; ComfyOS, if among them, gives the symbol its shape.
     const groupHubs = (f, zb) => {
       for (const g of f.groups || []) {
         const all = (g.members || []).map(id => M.rowById[id]).filter(Boolean), hubs = all.filter(d => d.hub)
-        const r = all.length > hubs.length ? 1.9 : hubs.length > 1 ? 0.9 : 0
-        hubs.forEach((d, k) => {
-          const a = k / hubs.length * TAU + Math.PI / 2
-          add(d.id, d, g.x + Math.cos(a) * r, g.y + Math.sin(a) * r, zb, d.core ? 0.9 : 0.6, { hub: true })
-        })
+        if (!hubs.length) continue
+        const first = hubs.find(d => d.core) || hubs[0], r = all.length > hubs.length ? 1.2 : 0
+        const n = add(first.id, first, g.x, g.y + r, zb, first.core ? 0.9 : 0.6, { hub: true, hubs, stack: hubs.length > 1 ? g : null })
+        hubs.forEach(d => { M.nodes[d.id] = n })
       }
     }
     groupHubs(M.floor, 0)
     for (const g of M.floor.groups || []) {
       const rows = (g.members || []).map(id => M.rowById[id]).filter(d => d && !d.hub)
       if (!rows.length) continue
-      const n = add('group:' + g.id, rows[0], g.x, g.y, 0, 1.9, { group: g, rows })
+      const n = add('group:' + g.id, rows[0], g.x, g.y, 0, 1.3, { group: g, rows })
       rows.forEach(r => { M.memberOf[r.id] = n })
     }
     for (const f of M.floors) {
@@ -212,7 +213,7 @@
       const zb = ((f.level || 0) - (M.floor.level || 0)) * STOREY
       for (const id of Object.keys(f.devices || {})) {
         const d = M.rowById[id], q = f.devices[id]
-        if (d && d.hub && q) add(id, d, q.x, q.y, zb, d.core ? 0.9 : 0.6, { hub: true })
+        if (d && d.hub && q) add(id, d, q.x, q.y, zb, d.core ? 0.9 : 0.6, { hub: true, hubs: [d] })
       }
       groupHubs(f, zb)
     }
@@ -317,7 +318,8 @@
       if (!M.nodes[h]) h = HO.hubs.CORE
       const hub = M.nodes[h]
       if (!hub) continue
-      n.hubId = h
+      n.hubId = hub.id                   // the node its line ends at (one for all hubs of a group)
+      n.via = h                          // the hub itself
       n.wall = CEILING[n.d.kind] && n.face ? wallPoint(n.face.poly, [n.x, n.y]) : null
       n.foot = n.wall || [n.x, n.y]
       M.lines.push(n)
@@ -502,6 +504,10 @@
       cyaw = Math.cos(cam.yaw); syaw = Math.sin(cam.yaw); cel = Math.cos(cam.el); sel = Math.sin(cam.el)
     }
 
+    /* ----- hubs: one node may stand for all hubs of a group */
+    const hubUp = n => n.hubs.some(h => h.online)
+    const hubName = n => n.stack ? n.stack.name || n.hubs.length + ' Hubs' : n.d.name
+
     /* ----- state of the selection */
     const selNode = () => st.sel && st.sel.type !== 'room' && M ? M.nodes[st.sel.id] || null : null
     const selFace = () => st.sel && st.sel.type === 'room' && M ? M.faces.find(f => f.key === st.sel.id) || null : null
@@ -592,15 +598,13 @@
       ctx.fillStyle = rgba(c, 0.05 * bright); ctx.fill()
       ctx.strokeStyle = rgba(c, 0.22); ctx.lineWidth = 1; ctx.stroke()
     }
-    // Where the members of a group stand: on a small circle around its knot.
-    const memberSpot = (n, i) => { const a = i / n.rows.length * TAU + 0.6; return [n.x + Math.cos(a) * 0.95, n.y + Math.sin(a) * 0.95] }
-    // The light of all lamps that are on – those of a group at their place around its knot.
+    // The light of all lamps that are on – a group shines once, in the light of its first lamp that is on.
     function drawLights() {
       const lit = d => d.kind === 'light' && d.on && d.online
       for (const n of M.list) {
         if (n.zb || n.hub) continue
-        if (n.group) n.rows.forEach((d, i) => { if (lit(d)) { const s = memberSpot(n, i); drawLight(s[0], s[1], n.z, d) } })
-        else if (lit(n.d)) drawLight(n.x, n.y, n.z, n.d)
+        const d = n.group ? n.rows.find(lit) : lit(n.d) ? n.d : null
+        if (d) drawLight(n.x, n.y, n.z, d)
       }
     }
     // The walls as standing outlines: the foot line bright, the top line faint, a post at every corner.
@@ -683,27 +687,28 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], 10 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
       ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
     }
-    // A group: its members stand around one knot and reach it as strands – one node for the data line.
+    // A group is one symbol (since 0.40.2; before, its members stood around a knot and took much room): a diamond on
+    // its stem with the number of its members – green while one of them is active, in the light of its lamp, grey
+    // when none has contact. Who is in it stands in the readout.
     function drawGroup(n, chosen, now) {
-      const k = P(n.x, n.y, n.z)
-      n.rows.forEach((d, i) => {
-        const s = memberSpot(n, i), p = P(s[0], s[1], n.z), mid = P((s[0] + n.x) / 2, (s[1] + n.y) / 2, n.z + 0.5)
-        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.quadraticCurveTo(mid[0], mid[1], k[0], k[1])
-        ctx.strokeStyle = ink('accent-text', chosen ? 0.9 : 0.45); ctx.lineWidth = 1; ctx.stroke()
-        drawDot(s[0], s[1], 0, n.z, d, false, now)
-      })
+      const k = P(n.x, n.y, n.z), up = n.rows.filter(d => d.online), on = up.filter(active)
+      const lamp = on.find(d => d.kind === 'light'), cols = lamp ? HO.lightColors(lamp) : []
+      line([[n.x, n.y, n.zb], [n.x, n.y, n.z]], null, ink('text', 0.18), 1)
       ctx.save(); ctx.translate(k[0], k[1]); ctx.rotate(Math.PI / 4)
-      ctx.fillStyle = ink('bg', 1); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.lineJoin = 'round'
-      ctx.beginPath(); ctx.rect(-4.5, -4.5, 9, 9); ctx.fill(); ctx.stroke(); ctx.restore()
+      ctx.fillStyle = cols.length ? rgba(cols[0], 1) : on.length ? ink('ok', 1) : ink('bg', 1)
+      ctx.strokeStyle = ink(up.length ? 'accent-text' : 'muted', 0.95); ctx.lineWidth = 1.5; ctx.lineJoin = 'round'
+      ctx.beginPath(); ctx.rect(-5.5, -5.5, 11, 11); ctx.fill(); ctx.stroke(); ctx.restore()
+      ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(String(n.rows.length), k[0] + 15, k[1])
       if (!chosen) return
-      ctx.beginPath(); ctx.arc(k[0], k[1], 12, 0, TAU); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
+      ctx.beginPath(); ctx.arc(k[0], k[1], 12 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
     }
     // A hub: the box of a plugin is a low cylinder, ComfyOS a cube – calm shapes with a soft glow on top while the
-    // connection stands, grey without it. Its name stands below.
+    // connection stands, grey without it. Its name stands below. The hubs of a group are one such shape with a second
+    // ring around its middle and the name of the group (or how many hubs it holds).
     function drawHub(n, chosen, now) {
-      const d = n.d, tone = d.online ? 'accent-text' : 'muted', beat = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now / 900 + n.x)
+      const d = n.d, up = hubUp(n), tone = up ? 'accent-text' : 'muted', beat = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now / 900 + n.x)
       ctx.lineJoin = 'round'
-      if (d.online && !REDUCED) { const f = (now / 3200 + n.x * 0.1) % 1; disc(n.x, n.y, n.zb, 0.6 + f * 1.3); ctx.strokeStyle = ink(tone, 0.35 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
+      if (up && !REDUCED) { const f = (now / 3200 + n.x * 0.1) % 1; disc(n.x, n.y, n.zb, 0.6 + f * 1.3); ctx.strokeStyle = ink(tone, 0.35 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
       if (d.core) {
         const c = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(q => [n.x + q[0], n.y + q[1]])
         trace(c, n.zb, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = ink(tone, 0.5); ctx.lineWidth = 1; ctx.stroke()
@@ -716,11 +721,12 @@
         const lt = P(n.x - 0.55 * cyaw, n.y + 0.55 * syaw, n.z), rt = P(n.x + 0.55 * cyaw, n.y - 0.55 * syaw, n.z)
         ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(lt[0], lt[1]); ctx.moveTo(r[0], r[1]); ctx.lineTo(rt[0], rt[1])
         ctx.strokeStyle = ink(tone, 0.7); ctx.lineWidth = 1.5; ctx.stroke()
+        if (n.stack) { disc(n.x, n.y, (n.zb + n.z) / 2, 0.55); ctx.strokeStyle = ink(tone, 0.7); ctx.lineWidth = 1; ctx.stroke() }
         disc(n.x, n.y, n.z, 0.55); ctx.fillStyle = ink(tone, 0.18); ctx.fill(); ctx.strokeStyle = ink(tone, 0.95); ctx.lineWidth = 1.5; ctx.stroke()
         disc(n.x, n.y, n.z, 0.2); ctx.fillStyle = ink(tone, 0.25 + 0.5 * beat); ctx.fill()
       }
       const p = P(n.x, n.y, n.zb)
-      ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(d.name, p[0], p[1] + 16)
+      ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(hubName(n), p[0], p[1] + 16)
       if (!chosen) return
       const t = P(n.x, n.y, n.z)
       ctx.beginPath(); ctx.arc(t[0], t[1], 16, 0, TAU); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
@@ -766,7 +772,7 @@
       for (const n of M.list) {
         const back = n.hub && M.back[n.id]
         if (!back) continue
-        const sel = !!s && s.hub && (s === n || s.d.core), on = n.d.online, lit = sel ? 1 : live(back, now)
+        const sel = !!s && s.hub && (s === n || s.d.core), on = hubUp(n), lit = sel ? 1 : live(back, now)
         if (lit) line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', 0.25 * lit), 7)
         line(back.flat, ZF, ink(on ? 'accent-text' : 'muted', mix(rest + 0.15, 1, lit)), 2)
         if (!on || REDUCED) continue
@@ -905,12 +911,17 @@
         ${temps.length ? `<div><b>${HO.temp(temps.reduce((a, b) => a + b, 0) / temps.length, true)}</b><span>innen</span></div>` : ''}
         <div><b>${heats}</b><span>heizen</span></div><div class="${open ? 'warn' : ''}"><b>${open}</b><span>offen</span></div></div>`
     }
+    // How many devices hang on every hub (by the id of the hub).
+    function hubCounts() {
+      const tethers = st.plan.tethers || {}, count = {}
+      st.devices.forEach(d => { const h = HO.hubs.of(d, tethers, M.hubRows); count[h] = (count[h] || 0) + 1 })
+      return count
+    }
     // The network of the home (since 0.40.1): how many messages travelled in the last minute, and every hub with its
     // devices – the bar shows its share of those messages, a hub without connection says so.
     function netHTML(now) {
       while (hits.length && now - hits[0].at > 60000) hits.shift()
-      const tethers = st.plan.tethers || {}, count = {}, busy = {}
-      st.devices.forEach(d => { const h = HO.hubs.of(d, tethers, M.hubRows); count[h] = (count[h] || 0) + 1 })
+      const count = hubCounts(), busy = {}
       hits.forEach(x => { busy[x.hub] = (busy[x.hub] || 0) + 1 })
       const most = Math.max.apply(null, [1].concat(Object.keys(busy).map(k => busy[k])))
       return `<span class="sp-cap">Netz</span><div class="sp-loads"><div class="sp-load"><span>Meldungen je Minute</span><b>${hits.length}</b></div>
@@ -965,21 +976,26 @@
           ${lamps ? `<button type="button" class="btn sm mt10" data-room-head="${HO.esc(f.key)}">${HO.icon('palette', 'sm')} Lichteinstellung</button>` : ''}`
       }
       if (n && n.hub) {
-        const mine = M.list.filter(x => !x.hub && x.hubId === n.id), count = mine.reduce((sum, x) => sum + (x.group ? x.rows.length : 1), 0)
-        const hubs = M.list.filter(x => x.hub && x !== n).length
-        return `${head(n.d.core ? 'Zentrale' : 'Hub', n.d.name)}<div class="sp-facts">
-          <div class="${n.d.online ? '' : 'warn'}"><b>${n.d.online ? 'steht' : 'keine'}</b><span>Verbindung</span></div>
-          <div><b>${count}</b><span>Geräte</span></div>${n.d.core ? `<div><b>${hubs}</b><span>Hubs</span></div>` : ''}</div>
-          <p class="small muted m0">${n.d.core ? 'Hier läuft ComfyOS. Alle Hubs führen hierher.' : 'Die Geräte dieses Hubs melden sich hier – von hier geht es weiter zu ComfyOS.'}</p>`
+        const each = hubCounts(), count = n.hubs.reduce((sum, h) => sum + (each[h.id] || 0), 0)
+        const hubs = M.hubRows.filter(h => !h.core && M.nodes[h.id]).length, core = n.hubs.some(h => h.core)
+        const up = n.hubs.filter(h => h.online).length, state = up === n.hubs.length ? 'steht' : up ? 'teils' : 'keine'
+        // the hubs of a group: one line each – its connection and its devices; tapping it tells what it stands for
+        const line = h => `<div class="sp-row ${h.online ? '' : 'off'}"><button type="button" class="sp-row-main" data-sp-open="${HO.esc(h.id)}" title="Details">
+          ${HO.icon(h.kind, 'sm')}<span>${HO.esc(h.name)}</span><small>${!h.online ? 'Keine Verbindung' : h.core ? 'Zentrale' : (each[h.id] || 0) + (each[h.id] === 1 ? ' Gerät' : ' Geräte')}</small></button></div>`
+        return `${head(n.stack ? 'Hubs' : core ? 'Zentrale' : 'Hub', hubName(n))}<div class="sp-facts">
+          <div class="${up === n.hubs.length ? '' : 'warn'}"><b>${state}</b><span>Verbindung</span></div>
+          <div><b>${count}</b><span>Geräte</span></div>${core ? `<div><b>${hubs}</b><span>Hubs</span></div>` : ''}</div>
+          ${n.stack ? `<div class="sp-rows">${n.hubs.map(line).join('')}</div>` : ''}
+          <p class="small muted m0 ${n.stack ? 'mt8' : ''}">${core ? 'Hier läuft ComfyOS. Alle Hubs führen hierher.' : n.stack ? 'Die Geräte dieser Hubs melden sich hier – von hier geht es weiter zu ComfyOS.' : 'Die Geräte dieses Hubs melden sich hier – von hier geht es weiter zu ComfyOS.'}</p>`
       }
       if (n && n.group) {
         return `${head('Gruppe', n.group.name || 'Gruppe')}<div class="sp-rows">${n.rows.map(rowHTML).join('')}</div>
           <button type="button" class="btn sm mt10" data-sp-group="${HO.esc(n.group.id)}">${HO.icon('layers', 'sm')} Gruppe öffnen</button>`
       }
       if (n) {
-        const hub = n.hubId && M.nodes[n.hubId]
+        const hub = n.via && M.rowById[n.via]
         return `${head(HO.kindLabel[n.d.kind] || 'Gerät', n.d.name)}<div class="sp-rows">${rowHTML(n.d)}</div>
-          <p class="small muted m0 mt8">${HO.esc(n.d.room || '')}${hub ? ` · hängt an ${HO.esc(hub.d.name)}` : ''}</p>`
+          <p class="small muted m0 mt8">${HO.esc(n.d.room || '')}${hub ? ` · hängt an ${HO.esc(hub.name)}` : ''}</p>`
       }
       return ''
     }
@@ -1056,7 +1072,7 @@
       if (!M || !m) return
       if (m.type === 'flow') return flowSignal(m)
       const n = nodeOf(m.id), now = performance.now()
-      if (n && n.hubId) hits.push({ at: Date.now(), hub: n.hubId })      // counted for the instrument "Netz"
+      if (n && n.via) hits.push({ at: Date.now(), hub: n.via })      // counted for the instrument "Netz"
       if (m.type === 'command') { send(n, false, 'ok'); note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
       if (now < (seen[m.id] || 0)) return        // the echo of an own command, or a device that reports in a burst
       seen[m.id] = now + 700
@@ -1128,7 +1144,7 @@
       if (t.dataset.spRoom) return select(st.sel && st.sel.id === t.dataset.spRoom ? null : { type: 'room', id: t.dataset.spRoom })
       if (t.hasAttribute('data-sp-close')) return select(null)
       if (t.dataset.spFloor) { st.floorId = t.dataset.spFloor; st.sel = null; rebuild(true); if (opts.onFloor) opts.onFloor(st.floorId); return }
-      if (t.dataset.spOpen) { const d = M.rowById[t.dataset.spOpen]; if (d && opts.onDevice) opts.onDevice(d); return }
+      if (t.dataset.spOpen) { const d = M.rowById[t.dataset.spOpen]; if (d && d.hub) HO.hubs.sheet(d); else if (d && opts.onDevice) opts.onDevice(d); return }
       const n = M.nodes['group:' + t.dataset.spGroup]
       if (n && opts.onGroup) opts.onGroup(n.group)
     }
@@ -1149,7 +1165,7 @@
         drawFloorSwitch(); drawHint(); drawLabels(true)
       } else {
         st.devices.concat(M.hubRows = HO.hubs.rows()).forEach(d => { M.rowById[d.id] = d })
-        M.list.forEach(n => { if (n.group) n.rows = n.rows.map(r => M.rowById[r.id] || r); n.d = M.rowById[n.d.id] || n.d })
+        M.list.forEach(n => { if (n.group) n.rows = n.rows.map(r => M.rowById[r.id] || r); if (n.hubs) n.hubs = n.hubs.map(r => M.rowById[r.id] || r); n.d = M.rowById[n.d.id] || n.d })
         drawLabels(true)
       }
       drawRead(); drawInst()

@@ -298,6 +298,11 @@ device list replaced (`core.merged_devices`, `core.effective`):
    once switch once
 5. Real home and demo keep their state apart; the loop runs under supervision, the demo runs it in its live comparison
 
+### core/test_update_watch.py *(7 sections, since 0.40.2)*
+Notice of a new version (`update_watch.py`): off by default (no file, no request), the file is checked, switched on
+through the route one search, the hint in `/api/overview` and one push per version, nothing for the installed version,
+a search by hand records without a push, a failed search waits, the demo sees and keeps nothing, off again – no request.
+
 ### core/test_tasks.py *(6 sections, since 0.20)*
 Background tasks under supervision (`tasks.py`): long-running tasks restart after a crash, errors of one-off tasks
 are in the event log (only the kind), `cancel_all` cancels everything. Device query: one query per plugin at a time, whoever
