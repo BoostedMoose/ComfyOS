@@ -850,10 +850,10 @@ polyline.fp-draft { fill: none; }
 .fp-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
 .fp-tray { margin-top: 10px; }
 /* the editor (since 0.40 a tab of its own under System): the frame of the plan takes the whole width below the toolbar
-   – the drawing area stands in its middle, the ground beside it is the darker `--bg`. The hint of the tool in use is one quiet line right below the plan; on a wide screen the panel of the selection floats over the
+   – the drawing area stands in its middle, since 0.40.3 it fills the width, and where the height limits it the ground beside it has the colour of the plan (no dark strips). The hint of the tool in use is one quiet line right below the plan; on a wide screen the panel of the selection floats over the
    plan (in its grid cell, on the side away from the selection) instead of taking a column of its own */
-.fp-editing > .fp-wrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
-.fp-editing > .fp-wrap .fp-svg { border-top: 0; border-bottom: 0; border-radius: 0; }
+.fp-editing > .fp-wrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); }
+.fp-editing > .fp-wrap .fp-svg { border: 0; border-radius: 0; }
 .fp-hintbar { display: grid; gap: 4px; margin-top: 8px; }
 .fp-hint { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .fp-hint svg { flex: 0 0 auto; margin-top: 1px; }

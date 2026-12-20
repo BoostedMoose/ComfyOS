@@ -19,6 +19,11 @@ when something was added.
   holds devices too – and the devices of a group are one diamond with their number (`drawGroup`; no ring of dots any
   more). A device knows the node its line ends at (`n.hubId`) and its hub (`n.via`); the readout of a stack lists
   every hub with its connection and its devices.
+  Since 0.40.3: a way never leads on through the outside (`waysTo`: a front door and a balcony door join no rooms);
+  every way laid inside a room stays inside it (`keepIn` → `around`: around the inner corners of a room that is not
+  convex); `rgbOf` reads `hsl(…)` too (an own accent colour); signals travel faster (`send`), and a lamp shows its
+  light only when the dot of its command has arrived (`lampOn`, `arrive`, `hold`). Editor: the plan fills the width of
+  its frame up to 0.8 of the screen height (`size`).
 - **`tethers`** (new optional field of the plan, additive): `{device id: "hub:<id>"}` – the hub a device hangs on when
   it is not the one of its plugin. `floorplan_store._tethers` takes hub ids only (`HUB_ID`), at most `MAX_TETHERS`, and
   the field is only stored when there is one (an old plan reads and writes unchanged; `core/test_stores` 9). Whether the

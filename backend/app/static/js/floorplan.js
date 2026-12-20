@@ -1230,7 +1230,10 @@
         const cw = Math.max(260, frameOf().w || el.clientWidth || 600)
         const maxH = screenHeight() * (st.editing ? 0.62 : 0.56)
         // zoom only changes the section (viewBox), the surface on the page stays the same size
-        const base = Math.max(10, Math.min(cw / W, maxH / H))
+        // Editor (since 0.40.3): the plan fills the whole width of its frame – no dark strips left and right – as long
+        // as it stays within 0.8 of the screen height; only a plan that would get taller than that is limited by maxH
+        const wide = st.editing && cw / W * H <= screenHeight() * 0.8
+        const base = Math.max(10, wide ? cw / W : Math.min(cw / W, maxH / H))
         st.base = base
         st.ppu = base * st.zoom
         // View (since 0.19.1): the frame always fills the whole width. If the plan is narrower (the height limits it),

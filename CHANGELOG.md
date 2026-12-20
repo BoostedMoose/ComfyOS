@@ -2,6 +2,21 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.40.3 – 2026-12-20
+
+Feinschliff an „Spatial“ und am Grundriss-Editor.
+
+### Behoben
+
+- **Leitungen in der richtigen Farbe.** Mit einer eigenen Akzentfarbe zeichnete „Spatial“ Leitungen, Hubs und Auswahl in einer falschen Farbe – aus einem Türkis wurde Orange. Jetzt tragen sie deine Akzentfarbe.
+- **Leitungen bleiben in der Wohnung.** Leitungen nahmen bisher gern den Weg durch Haustür und Balkontür außen ums Haus, und in verwinkelten Räumen (ein L-förmiger Flur, eine schräge Wand) schnitten sie quer über die Ecke nach draußen. Jetzt führt kein Weg mehr über draußen, und im Raum laufen die Leitungen um die Innenecken herum.
+- **Keine dunklen Streifen im Grundriss-Editor.** Der Plan füllt die ganze Breite seines Rahmens; links und rechts bleibt nichts mehr dunkel stehen.
+
+### Verbessert
+
+- **Schnellere Signale.** Die Punkte laufen in „Spatial“ deutlich zügiger über die Leitungen.
+- **Licht mit dem Signal.** Schaltest du eine Lampe, geht ihr Licht in „Spatial“ erst an oder aus, wenn das Signal bei ihr angekommen ist.
+
 ## 0.40.2 – 2026-12-20
 
 ComfyOS sagt dir, wenn es eine neue Version gibt – und Gruppen sind in „Spatial“ ein einziges Symbol.

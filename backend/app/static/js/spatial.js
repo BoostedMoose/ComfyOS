@@ -33,13 +33,20 @@
 
   /* ---------- Colours: the tokens of the stylesheet, read for the canvas (the accent may change while the page is open) */
   let tones = {}, tonesAt = 0
-  // A token of :root as [r, g, b] – from "#rrggbb" or "rgb(…)"; an unknown one is white.
+  // Hue (degrees), saturation and lightness (per cent) as [r, g, b].
+  function hslRGB(h, s, l) {
+    s /= 100; l /= 100
+    const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) }
+    return [f(0), f(8), f(4)]
+  }
+  // A token of :root as [r, g, b] – from "#rrggbb", "rgb(…)" or "hsl(…)" (an own accent colour is stored as hsl; up
+  // to 0.40.2 its three numbers were read as red, green, blue – a teal accent drew orange lines); an unknown one is white.
   function rgbOf(name) {
     if (tones[name]) return tones[name]
     const v = getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim()
     let c = [255, 255, 255]
     if (v.charAt(0) === '#' && v.length >= 7) c = [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16))
-    else { const m = v.match(/[\d.]+/g); if (m && m.length >= 3) c = m.slice(0, 3).map(Number) }
+    else { const m = v.match(/[\d.]+/g); if (m && m.length >= 3) c = v.slice(0, 3) === 'hsl' ? hslRGB(+m[0], +m[1], +m[2]) : m.slice(0, 3).map(Number) }
     tones[name] = c
     return c
   }
@@ -89,6 +96,52 @@
       const k = o / Math.max(0.3, 1 + n1[0] * n2[0] + n1[1] * n2[1])
       return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k]
     })
+  }
+  // Does the point lie in the room or on its outline (a passage lies on it)?
+  const nearPoly = (poly, p) => inPoly(poly, p) || dist(wallPoint(poly, p), p) < 0.3
+  // Does the straight piece a–b stay inside the room?
+  function clearIn(poly, a, b) {
+    const steps = Math.max(1, Math.ceil(dist(a, b) / 0.2))
+    for (let i = 0; i <= steps; i++) if (!nearPoly(poly, [mix(a[0], b[0], i / steps), mix(a[1], b[1], i / steps)])) return false
+    return true
+  }
+  // The shortest way from a to b that stays inside a room which is not convex (an L-shaped hall, a slanted wall):
+  // around its inner corners, each passed at a little distance. Without such a way the straight piece stays.
+  function around(poly, a, b) {
+    const pts = [a, b], n = poly.length
+    for (let i = 0; i < n; i++) {
+      const v = poly[i], u = poly[(i + n - 1) % n], w = poly[(i + 1) % n], lu = dist(u, v) || 1, lw = dist(w, v) || 1
+      const bx = (v[0] - u[0]) / lu + (v[0] - w[0]) / lw, by = (v[1] - u[1]) / lu + (v[1] - w[1]) / lw, l = Math.hypot(bx, by)
+      const c = l > 0.01 ? [v[0] + bx / l * 0.7, v[1] + by / l * 0.7] : null
+      if (c && inPoly(poly, c)) pts.push(c)                // only an inner corner has room on its far side
+    }
+    const cost = pts.map((q, i) => i ? Infinity : 0), from = pts.map(() => -1), done = pts.map(() => false)
+    for (;;) {
+      let k = -1
+      cost.forEach((c, i) => { if (!done[i] && c < Infinity && (k < 0 || c < cost[k])) k = i })
+      if (k < 0 || k === 1) break
+      done[k] = true
+      pts.forEach((q, i) => {
+        const c = cost[k] + dist(pts[k], q)
+        if (!done[i] && c < cost[i] && clearIn(poly, pts[k], q)) { cost[i] = c; from[i] = k }
+      })
+    }
+    if (from[1] < 0) return [a, b]
+    const out = []
+    for (let k = 1; k >= 0; k = from[k]) out.unshift(pts[k])
+    return out
+  }
+  // A way laid through a room, kept inside it: every piece that would leave the room (both its ends lie in it) goes
+  // around the corners in between instead. Pieces that cross a passage into the next room stay as they are.
+  function keepIn(poly, pts) {
+    if (!poly) return pts
+    const out = [pts[0]]
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i]
+      const leg = nearPoly(poly, a) && nearPoly(poly, b) && !clearIn(poly, a, b) ? around(poly, a, b) : [a, b]
+      for (let k = 1; k < leg.length; k++) out.push(leg[k])
+    }
+    return out
   }
   // The point on the outline of a room that lies nearest to a point – there the line of a ceiling device climbs.
   function wallPoint(poly, p) {
@@ -252,7 +305,8 @@
       w.done = true
       M.portals.forEach((q, i) => {
         const v = ways[i], cost = w.cost + manh(p.m, q.m) + q.pen
-        if (!v.done && (q.a === w.from || q.b === w.from) && cost < v.cost) { v.cost = cost; v.next = p; v.from = q.a === w.from ? q.b : q.a }
+        // never on through the outside (-1): a front door and a balcony door are no way from room to room
+        if (!v.done && w.from >= 0 && (q.a === w.from || q.b === w.from) && cost < v.cost) { v.cost = cost; v.next = p; v.from = q.a === w.from ? q.b : q.a }
       })
     }
   }
@@ -338,7 +392,9 @@
       const hub = T.hub, end = [hub.x, hub.y], o = lanes[n.lane], lane = offsetPath(b.raw, o)
       const len = dist(lane[0], lane[1]) || 1, u = [(lane[1][0] - lane[0][0]) / len, (lane[1][1] - lane[0][1]) / len]
       const d = (n.foot[0] - lane[0][0]) * u[0] + (n.foot[1] - lane[0][1]) * u[1]
-      let pts = [n.foot, [lane[0][0] + u[0] * d, lane[0][1] + u[1] * d]].concat(lane.slice(1))
+      // the piece from the device onto its lane stays inside its room (around a corner of an L-shaped room)
+      const join = [lane[0][0] + u[0] * d, lane[0][1] + u[1] * d], room = n.face && n.face.poly
+      let pts = (room ? keepIn(room, [n.foot, join]) : [n.foot, join]).concat(lane.slice(1))
       for (let X = b.exit; X; X = X.up) pts = pts.concat(offsetPath(X.raw, o).slice(1))
       // the band arrives centred on the hub and stays parallel; only a band wider than the hub draws together, and
       // only shortly before it
@@ -388,7 +444,7 @@
         }
         let way = X.up ? reach(X.up.pre).concat([X.up.p.m]) : reach([hub.x, hub.y])
         if (!X.up) { const a = way[way.length - 2] || X.p.m; way = reach(aim(T, [hub.x - a[0], hub.y - a[1]]), [hub.x, hub.y]) }
-        X.raw = tidy([X.p.m].concat(way))
+        X.raw = tidy(keepIn(poly, [X.p.m].concat(way)))      // since 0.40.3: never out of the room on the way
       }
       // the way of every bundle: along the wall of the passage its room is left by – like cables along a wall – and
       // straight out through it; in the hub's own room straight towards the hub. A device reaches this way at right
@@ -446,7 +502,7 @@
     const home = () => ({ yaw: !phone() ? -0.5 : M && M.wide ? -Math.PI / 2 + 0.4 : -0.32, el: phone() ? 0.95 : 0.74, zoom: 1, tx: 0, ty: 0 })
     let M = null, W = 0, Ht = 0, dpr = 1, raf = 0, alive = true, dirty = true, last = 0, lastDraw = 0, touched = -1e9
     let cam = home(), goal = home(), shift = 0, view = { cx: 0, cy: 0, s: 1 }, camSig = '', fitS = 1
-    const packets = [], pulses = [], seen = {}, log = [], flowLit = {}, hits = []
+    const packets = [], pulses = [], seen = {}, log = [], flowLit = {}, hits = [], arrive = {}, hold = {}, shownLit = {}, lastLit = {}
     let shown = { watts: 0 }, instAt = 0, family = '', anchor = null
 
     /* ----- projection: plan x/y and the height z onto the screen; the third value is the scale at that depth */
@@ -598,12 +654,26 @@
       ctx.fillStyle = rgba(c, 0.05 * bright); ctx.fill()
       ctx.strokeStyle = rgba(c, 0.22); ctx.lineWidth = 1; ctx.stroke()
     }
+    // Is this lamp shown as on? Since 0.40.3 its light follows the signal: a lamp that was switched keeps its look
+    // until the dot of the command has arrived at it (`arrive`, set by `signal`) – the light goes on and off with the
+    // arrival, not before. A change without a command (the lamp reports by itself) shows after a moment. Returns the
+    // row to draw (the last one that was on while the light still waits to go out), or null.
+    function lampOn(d) {
+      const real = d.kind === 'light' && !!d.on && d.online, now = performance.now(), id = d.id
+      if (real) lastLit[id] = d
+      if (shownLit[id] === undefined || REDUCED) shownLit[id] = real
+      if (real === shownLit[id]) hold[id] = 0
+      else {
+        if (!hold[id]) hold[id] = Math.max(now + 250, arrive[id] || 0)
+        if (now >= hold[id]) { shownLit[id] = real; hold[id] = 0 }
+      }
+      return shownLit[id] ? (real ? d : lastLit[id] || d) : null
+    }
     // The light of all lamps that are on – a group shines once, in the light of its first lamp that is on.
     function drawLights() {
-      const lit = d => d.kind === 'light' && d.on && d.online
       for (const n of M.list) {
         if (n.zb || n.hub) continue
-        const d = n.group ? n.rows.find(lit) : lit(n.d) ? n.d : null
+        const d = n.group ? n.rows.map(lampOn).find(Boolean) : lampOn(n.d)
         if (d) drawLight(n.x, n.y, n.z, d)
       }
     }
@@ -674,9 +744,9 @@
     const active = d => { const c = HO.devClass(d); return !!c && c !== 'off' }
     // One device as a dot on its stem: green while it is active, a lamp in its light, grey without contact.
     function drawDot(x, y, zb, z, d, chosen, now) {
-      const p = P(x, y, z), on = d.online && active(d)
+      const lamp = d.kind === 'light' ? lampOn(d) : null, p = P(x, y, z), on = d.kind === 'light' ? !!lamp : d.online && active(d)
       line([[x, y, zb], [x, y, z]], null, ink('text', 0.18), 1)
-      const cols = on && d.kind === 'light' ? HO.lightColors(d) : []
+      const cols = lamp ? HO.lightColors(lamp) : []
       ctx.beginPath(); ctx.arc(p[0], p[1], on ? 4.5 : 3.5, 0, TAU)
       if (!d.online) { ctx.strokeStyle = ink('muted', 0.8); ctx.lineWidth = 1.5; ctx.stroke() }
       else { ctx.fillStyle = cols.length ? rgba(cols[0], 1) : on ? ink('ok', 1) : ink('accent-text', 0.85); ctx.fill() }
@@ -1025,9 +1095,10 @@
     /* ----- what travels */
     const nodeOf = id => M ? M.nodes[id] || M.memberOf[id] || null : null
     // Send a dot along the line of a device: `up` from the device over its hub to ComfyOS, otherwise the way back.
+    // Returns when it arrives (0 = nothing was sent).
     function send(n, up, tone) {
-      if (!n || !n.path || packets.length > 40) return
-      const back = n.hubId !== HO.hubs.CORE && M.back[n.hubId], dur = p => clamp(p.len / 16, 0.45, 1.8) * 1000, now = performance.now()
+      if (!n || !n.path || packets.length > 40) return 0
+      const back = n.hubId !== HO.hubs.CORE && M.back[n.hubId], dur = p => clamp(p.len / 45, 0.18, 0.7) * 1000, now = performance.now()
       const legs = up ? [n.path].concat(back ? [back.path] : []) : (back ? [back.path] : []).concat([n.path])
       let at = now
       legs.forEach((path, i) => {
@@ -1037,6 +1108,7 @@
       n.lit = at                         // the line shows the signal until it has arrived
       if (back) back.lit = at
       dirty = true
+      return at
     }
     // A ring where something happened.
     function pulse(n, tone) {
@@ -1073,7 +1145,7 @@
       if (m.type === 'flow') return flowSignal(m)
       const n = nodeOf(m.id), now = performance.now()
       if (n && n.via) hits.push({ at: Date.now(), hub: n.via })      // counted for the instrument "Netz"
-      if (m.type === 'command') { send(n, false, 'ok'); note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
+      if (m.type === 'command') { arrive[m.id] = send(n, false, 'ok'); if (hold[m.id]) hold[m.id] = arrive[m.id]; note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
       if (now < (seen[m.id] || 0)) return        // the echo of an own command, or a device that reports in a burst
       seen[m.id] = now + 700
       if (m.type === 'button') pulse(n, 'text')
