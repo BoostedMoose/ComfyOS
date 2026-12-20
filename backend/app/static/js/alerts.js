@@ -1,8 +1,10 @@
 /* ComfyOS – Wächter (since 0.36): watchers that report when something stays outside its range for a while, and the
    notices ("Hinweise") they raised. Stored and run on the server (alerts_store.py, alerts.py); here:
 
-   - HO.alerts.of(id), issues(d), summary(): the raised notices for the device flags, the floor plan and the tile
-     "Handlungsbedarf" (they arrive with /api/overview and as the live message {"type": "alerts"}).
+   - HO.alerts.of(id), issues(d), stat(), summary(): the raised notices for the device flags, the floor plan, the key
+     figure "Wächter" and the widget "Geräte und Wächter" (they arrive with /api/overview and as the live message
+     {"type": "alerts"}). Since 0.41.0 they are the one place for warnings – the former key figure "Geräte online"
+     with "Handlungsbedarf" is gone.
    - the tile "Wächter" under System → Einstellungen (cardHTML, mount): every watcher with its switch, a dialog to set it
      up, own watchers, the notices raised right now and push of the watchers on this device.
    - the part "Wächter" in the dialog of a device (deviceHTML, bindDevice): which watchers look at the device and own
@@ -13,10 +15,12 @@
   const esc = HO.esc
   const GROUPS = [['heat', 'Heizung', ['heat_low', 'heat_high', 'window_heat', 'frost']],
     ['climate', 'Raumklima', ['humid_high', 'humid_low']],
-    ['safety', 'Geräte und Sicherheit', ['smoke', 'offline', 'battery', 'fault', 'away_open', 'away_on', 'plugin']]]
+    ['safety', 'Geräte und Sicherheit', ['smoke', 'offline', 'battery', 'fault', 'away_open', 'away_on', 'plugin', 'sync']]]
   const HOLDS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1440, 2880, 4320, 10080]
-  // what the device flags and "Handlungsbedarf" show anyway – a notice of these types adds nothing there
+  // what the device flags show anyway – a notice of these types adds nothing there
   const SHOWN = ['offline', 'battery', 'fault', 'alarm']
+  // types that watch no device: a plugin's connection, the heating sync (since 0.41.0)
+  const NO_DEVICE = ['plugin', 'sync']
   // device types a built-in type can watch at all
   const TYPE_KINDS = { below_target: ['thermostat'], above_target: ['thermostat'], window_heating: ['contact'],
     away_open: ['contact'], away_on: ['light', 'switch'] }
@@ -33,19 +37,21 @@
     fault: 'Ein Gerät meldet einen Fehler.',
     away_open: 'Ein Fenster oder eine Tür ist offen, obwohl ComfyOS auf „Abwesend“ steht.',
     away_on: 'Licht bleibt an, obwohl ComfyOS auf „Abwesend“ steht.',
-    plugin: 'Ein Plugin hat länger keine Verbindung zu seinem Gerät (Home Base, Bridge, Broker …).' }
+    plugin: 'Ein Plugin hat länger keine Verbindung zu seinem Gerät (Home Base, Bridge, Broker …).',
+    sync: 'Der Abgleich der Heizpläne mit einem anderen System (bisher der Magenta-Sync der Home Base) klappt länger nicht – Änderungen kommen dort nicht an.' }
 
   /* ---------- notices */
   // The raised notices (newest first) as the home page knows them.
   A.active = () => (HO.state.overview && HO.state.overview.alerts) || []
   // Visible notices of one device.
   A.of = id => A.active().filter(a => a.device === id && !a.dismissed)
-  // Notices of a device as issues (HO.devIssues) – without those the device flags show anyway.
-  A.issues = d => A.of(d.id).filter(a => SHOWN.indexOf(a.type) < 0 && a.type !== 'away_open')
+  // Notices of a device as issues (HO.devIssues) – without those the device flags show anyway. Since 0.41.0 with
+  // "Fenster offen bei Abwesenheit": the key figure that used to name it is gone.
+  A.issues = d => A.of(d.id).filter(a => SHOWN.indexOf(a.type) < 0)
     .map(a => ({ k: 'error', t: a.title + ': ' + a.detail, alert: a.key }))
-  // Lines for "Handlungsbedarf": notices the tile does not count itself; three and more as one line.
+  // Lines for the widget "Geräte und Wächter": every notice still shown; three and more as one line.
   A.summary = () => {
-    const list = A.active().filter(a => !a.dismissed && SHOWN.indexOf(a.type) < 0 && a.type !== 'away_open')
+    const list = A.active().filter(a => !a.dismissed)
     if (list.length > 2) return [list.length + ' Hinweise der Wächter']
     return list.map(a => a.title + ': ' + a.place)
   }
@@ -125,12 +131,14 @@
       case 'away_open': return 'offen bei Abwesenheit'
       case 'away_on': return 'an bei Abwesenheit'
       case 'plugin': return 'Plugin ohne Verbindung'
+      case 'sync': return 'Abgleich gestört'
     }
     return ''
   }
   // Which devices a watcher looks at, in words.
   function scopeText(r) {
     if (r.type === 'plugin') return 'alle Plugins'
+    if (r.type === 'sync') return 'Heizungsabgleich'
     if (r.devices.length) return r.devices.length === 1 ? '1 Gerät' : r.devices.length + ' Geräte'
     if (!r.kinds.length) return 'alle Geräte'
     return r.kinds.map(k => HO.kindLabel[k] || k).join(', ')
@@ -147,7 +155,7 @@
     .sort((a, b) => HO.byName((a.room || '~') + a.name, (b.room || '~') + b.name))
   // Can this watcher look at the device at all (the type of the device or the value it reports)?
   function fits(r, d) {
-    if (r.type === 'plugin') return false
+    if (NO_DEVICE.indexOf(r.type) >= 0) return false
     if (r.type === 'range' || r.type === 'state') return d[r.prop] != null
     const kinds = TYPE_KINDS[r.type]
     if (r.type === 'alarm') return d.alarm != null || d.kind === 'smoke'
@@ -252,7 +260,7 @@
     } catch (e) { sub = null }
     let st = { linked: false, push: false }
     if (sub) { try { st = await HO.api('alerts/device', { method: 'PUT', body: { endpoint: sub.endpoint } }) } catch (e) { st = { linked: false, push: false } } }
-    HO.setHTML(el, st.linked ? `<div class="row between g12 mt12"><div class="minw0"><b>Push auf diesem Gerät</b>
+    HO.setHTML(el, st.linked ? `<div class="row between g8 mt12"><div class="minw0"><b>Push auf diesem Gerät</b>
         <div class="small muted">Hinweise der Wächter mit Push kommen hier als Nachricht an.</div></div>
         <button type="button" class="room-switch${st.push ? ' on' : ''}" data-al-mypush="${st.push ? 0 : 1}" role="switch" aria-checked="${st.push}" aria-label="Hinweise der Wächter auf diesem Gerät melden"></button></div>`
       : '<p class="tiny muted mt8">Push-Nachrichten schaltest du unter „Benachrichtigungen“ einmal für dieses Gerät ein.</p>')
@@ -349,7 +357,7 @@
             .map(k => `<option value="${k}"${k === r.prop ? ' selected' : ''}>${esc(r.type === 'range' ? d.props[k].label : d.states[k].on + ' / ' + d.states[k].off)}</option>`).join('')}</select></label>` : ''}
         ${paramsHTML(r, r, 'al')}
         <label class="field"><span>Melden</span>${holdSelect('alHold', r.hold)}<span class="hint">So lange muss der Zustand ohne Unterbrechung anhalten.</span></label>
-        ${r.type === 'plugin' ? '' : `<div class="field"><span>Gilt für</span><div class="seg" role="group" aria-label="Gilt für">
+        ${NO_DEVICE.indexOf(r.type) >= 0 ? '' : `<div class="field"><span>Gilt für</span><div class="seg" role="group" aria-label="Gilt für">
             <button type="button" data-al-scope="kinds" class="${scope === 'kinds' ? 'active' : ''}" aria-pressed="${scope === 'kinds'}">Gerätetypen</button>
             <button type="button" data-al-scope="devices" class="${scope === 'devices' ? 'active' : ''}" aria-pressed="${scope === 'devices'}">Einzelne Geräte</button></div>
           <div data-al-part="kinds"${scope === 'kinds' ? '' : ' hidden'}>${kinds.length ? `<div class="chips mt8">${kinds.map(k => `<button type="button" class="chip${r.kinds.indexOf(k) >= 0 ? ' active' : ''}" data-al-k="${k}" aria-pressed="${r.kinds.indexOf(k) >= 0}">${esc(HO.kindLabel[k] || k)}</button>`).join('')}</div>` : ''}
@@ -486,8 +494,14 @@
 
   /* ---------- live */
   // Follow the live message {"type": "alerts"}: keep the notices of the home page, a short toast for a new one, the tile.
+  // After a gap in the stream ("reload") read the watchers once more if they were loaded – the home page reads
+  // /api/overview (with the notices) on its own.
   A.start = () => {
     HO.live.on(m => {
+      if (m && m.type === 'reload') {
+        if (A.data) A.load().then(redraw).catch(() => { /* the server is away: the next message reads again */ })
+        return
+      }
       if (!m || m.type !== 'alerts') return
       const ov = HO.state.overview
       const before = ov && ov.alerts ? ov.alerts.map(a => a.key) : null

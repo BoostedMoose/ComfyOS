@@ -262,7 +262,7 @@ async def main() -> None:
     write_plugin("mit", {"helper": {"desc": "Test-Beiprogramm"}})
     plugins.discover()
     for pid_ in ("ohne", "mit"):
-        await plugins.set_enabled(pid_, True)
+        await plugins.set_enabled(pid_, True, approved=True)          # the route asked for the password
     assert plugins.public(plugins.get("mit"))["helper"] == "Test-Beiprogramm" and plugins.public(plugins.get("ohne"))["helper"] is None
     try:
         plugins.active("ohne").context.start_helper("helper.py")

@@ -5,7 +5,9 @@
 Covered: translation between CLIP and ComfyOS (clip.py), the bridge client (bridge.py)
 including the race between a running request and a command, and the plugin itself
 (pairing, devices, link keys, commands, renaming, live events) and its load on the bridge (since 1.1.1);
-reachability of motion sensors and switches by the same rule as lights (since 1.1.2).
+reachability of motion sensors and switches by the same rule as lights (since 1.1.2);
+contacts, tap dial turns, lights sharing a device, presses in a batch with a reload and the key that never goes to a
+new address (since 1.3.0).
 The interplay with the Home Base is tested in tests/plugins/test_hue.py of ComfyOS.
 """
 import asyncio
@@ -140,6 +142,53 @@ for event, press in (("short_release", "short"), ("long_press", "long"), ("doubl
     assert clip.read_button_event({"button": {"button_report": {"event": event}}}) == press, event
 assert clip.read_button_event({"button": {"last_event": "short_release"}}) == "short"
 
+# a lamp dimmed below 0.5 % still shines: 1 %, never "on, 0 %" (since 1.3.0)
+deep = clip.parse_lights([{**LIGHT_RESOURCE, "dimming": {"brightness": 0.2}}], DEVICES, ZIGBEE, ROOMS)[0]
+assert deep.on and deep.brightness == 1, deep.brightness
+clip.apply_light_update(deep, {"dimming": {"brightness": 0.39}})
+assert deep.brightness == 1
+clip.apply_light_update(deep, {"dimming": {"brightness": 0}})
+assert deep.brightness == 0
+
+# a device with two light services: each light keeps the name of its own light resource (since 1.3.0)
+SPOTS = {**LIGHT_RESOURCE, "id": "light-5", "id_v1": "/lights/11", "metadata": {"name": "Spots"}}
+CENTRE = {**LIGHT_RESOURCE, "id": "light-6", "id_v1": "/lights/12", "metadata": {"name": "Mitte"}}
+spots, centre = clip.parse_lights([SPOTS, CENTRE], DEVICES, ZIGBEE, ROOMS)
+assert (spots.name, centre.name, spots.shares_device, centre.shares_device) == ("Spots", "Mitte", True, True)
+single = clip.parse_lights([{**LIGHT_RESOURCE, "metadata": {"name": "Alter Name"}}], DEVICES, ZIGBEE, ROOMS)[0]
+assert single.name == "Decke" and not single.shares_device, single        # one light: named after its device
+clip.apply_light_update(spots, {"metadata": {"name": "Leselicht"}})
+clip.apply_light_update(single, {"metadata": {"name": "Leselicht"}})
+assert spots.name == "Leselicht" and single.name == "Decke"
+
+# door and window contacts (Hue Secure, since 1.3.0)
+CONTACT_DEVICE = {"id": "device-5", "metadata": {"name": "Terrassentür"}}
+CONTACT_ZIGBEE = {"owner": {"rid": "device-5"}, "status": "connected", "mac_address": "00:17:88:01:0d:00:00:05"}
+CONTACT_POWER = {"id": "power-5", "owner": {"rid": "device-5"}, "power_state": {"battery_level": 90, "battery_state": "normal"}}
+CONTACTS = [{"id": "contact-1", "owner": {"rid": "device-5"}, "contact_report": {"state": "no_contact"}}]
+door = clip.parse_contact_sensors(CONTACTS + ["kaputt"], [CONTACT_ZIGBEE], [CONTACT_DEVICE], [CONTACT_POWER])["001788010d000005"]
+assert (door.open, door.name, door.battery, door.low_battery, door.reachable) == (True, "Terrassentür", 90, False, True), door
+assert clip.read_contact({"contact_report": {"state": "contact"}}) is False and clip.read_contact({"contact_report": {}}) is None
+
+
+def rotary(action: str, direction: str) -> dict:
+    """The relative_rotary block of a tap dial event: a turn begins ("start") or goes on ("repeat")."""
+    return {"relative_rotary": {"rotary_report": {"action": action, "rotation": {"direction": direction, "steps": 30}}}}
+
+
+# the dial of a tap dial: one button per direction, a press once per turn (since 1.3.0)
+ROTARIES = [{"id": "rotary-4", "owner": {"rid": "device-4"}}]
+dial = clip.parse_switches(BUTTONS, [SWITCH_DEVICE], [SWITCH_ZIGBEE], [], ROTARIES)["device-4"]
+assert dial.rotary_ids == ("rotary-4",) and clip.button_names(dial)[-2:] == [("rotate_right", "Drehen nach rechts"),
+                                                                              ("rotate_left", "Drehen nach links")]
+only_dial = clip.parse_switches([], [SWITCH_DEVICE], [SWITCH_ZIGBEE], [], ROTARIES)["device-4"]
+assert only_dial.buttons == {} and len(clip.button_names(only_dial)) == 2, only_dial
+assert clip.read_rotary_event(rotary("start", "clock_wise")) == "rotate_right"
+assert clip.read_rotary_event(rotary("start", "counter_clock_wise")) == "rotate_left"
+assert clip.read_rotary_event(rotary("repeat", "clock_wise")) is None
+assert clip.read_rotary_event({"relative_rotary": {"last_event": {"action": "start", "rotation": {"direction": "clock_wise"}}}}) \
+    == "rotate_right"
+
 scenes = clip.parse_scenes(
     [{"id": "scene-b", "metadata": {"name": "Tropen", "image": {"rid": "image-1", "rtype": "public_image"}},
       "group": {"rid": "room-2"}, "auto_dynamic": True,
@@ -152,7 +201,8 @@ scenes = clip.parse_scenes(
 assert [scene.name for scene in scenes] == ["Tropen"] and scenes[0].groups == ["Bad", "Wohnen"], scenes
 assert scenes[0].id == "scene-a" and len(scenes[0].palette) == 1, scenes[0]     # the room that sorts first wins
 print("3 parsing: lights with capabilities, plugs, motion sensors with temperature, ambient light and battery, switches with "
-      "named buttons, button events, scenes once per name; events and commands update the cache; reachability by one rule")
+      "named buttons and dials, contacts, button events, scenes once per name; events and commands update the cache; "
+      "reachability by one rule; the lowest dim level is 1 %; lights of one device keep their own names")
 
 
 # ---------------------------------------------------------------------------
@@ -236,14 +286,17 @@ def fake_bridge(request: httpx.Request) -> httpx.Response:
         "/clip/v2/resource/bridge": [{"bridge_id": "ecb5fafffeaabbcc"}],
         "/clip/v2/resource/light": [{**LIGHT_RESOURCE, "id": LIGHT_ID, "owner": {"rid": DEVICE_ID}},
                                     {**PLUG_RESOURCE, "id": PLUG_ID, "owner": {"rid": "device-2"}}],
-        "/clip/v2/resource/device": [{**DEVICES[0], "id": DEVICE_ID}, DEVICES[1], DEVICES[2], SWITCH_DEVICE],
-        "/clip/v2/resource/zigbee_connectivity": [{**ZIGBEE[0], "owner": {"rid": DEVICE_ID}}, ZIGBEE[1], ZIGBEE[2], SWITCH_ZIGBEE],
+        "/clip/v2/resource/device": [{**DEVICES[0], "id": DEVICE_ID}, DEVICES[1], DEVICES[2], SWITCH_DEVICE, CONTACT_DEVICE],
+        "/clip/v2/resource/zigbee_connectivity": [{**ZIGBEE[0], "owner": {"rid": DEVICE_ID}}, ZIGBEE[1], ZIGBEE[2], SWITCH_ZIGBEE,
+                                                  CONTACT_ZIGBEE],
         "/clip/v2/resource/room": [{"metadata": {"name": "Küche"}, "children": [{"rid": DEVICE_ID, "rtype": "device"}]}],
         "/clip/v2/resource/motion": [{"id": MOTION_ID, "owner": {"rid": "device-3"}, "motion": {"motion": False}}],
         "/clip/v2/resource/temperature": SENSOR_VALUES["temperature"],
         "/clip/v2/resource/light_level": SENSOR_VALUES["light_level"],
-        "/clip/v2/resource/device_power": SENSOR_VALUES["device_power"],
+        "/clip/v2/resource/device_power": SENSOR_VALUES["device_power"] + [CONTACT_POWER],
         "/clip/v2/resource/button": BUTTONS,
+        "/clip/v2/resource/contact": CONTACTS,
+        "/clip/v2/resource/relative_rotary": ROTARIES,
     }
     if request.method == "GET" and path in data:
         return httpx.Response(200, json={"errors": [], "data": data[path]})
@@ -283,6 +336,21 @@ async def plugin_against_fake_bridge() -> None:
     assert "APPKEY" not in json.dumps(context.settings.values) and not any("APPKEY" in line for line in context.events)
     assert plugin.status()["configured"] and plugin.link_prefixes() == ["hue:ecb5faaabbcc:"]
 
+    # the key goes again only to the address it was paired at (since 1.3.0): a new address needs the link button, even
+    # if it answers with the same bridge id - anything in the home network could
+    fake["button_pressed"] = False
+    await plugin.pair("192.0.2.10")                     # same bridge, same address: the stored key still works
+    assert context.secrets.get("app_key") == "APPKEY" and context.settings.get("host") == "192.0.2.10"
+    try:
+        await plugin.pair("192.0.2.11")
+        raise AssertionError("paired at a new address without the link button")
+    except hue_bridge.LinkButtonNotPressed:
+        pass
+    assert not any(request.headers.get("hue-application-key") for request in context.requests
+                   if request.url.host == "192.0.2.11"), "the stored key went to a new address"
+    assert context.settings.get("host") == "192.0.2.10"
+    fake["button_pressed"] = True
+
     # devices: lights with link keys for the Home Base, plugs as switches, motion sensors by zigbee address
     devices = {device.id: device for device in await plugin.devices()}
     lamp_device, plug_device = devices["huebridge:" + LIGHT_ID], devices["huebridge:" + PLUG_ID]
@@ -298,6 +366,11 @@ async def plugin_against_fake_bridge() -> None:
     assert switch_device.kind == "button" and [(b.id, b.name) for b in switch_device.buttons][:2] == [("1", "An"), ("2", "Heller")]
     assert switch_device.low_battery is True and switch_device.link_keys == ["zigbee:001788010c000004"] and switch_device.discovered
     assert switch_device.online is True and switch_device.status_detail is None, "a switch reports whether the bridge reaches it"
+    assert [(b.id, b.name) for b in switch_device.buttons][-1] == ("rotate_left", "Drehen nach links"), switch_device.buttons
+    contact_device = devices["huebridge:contact:contact-1"]
+    assert contact_device.kind == "contact" and contact_device.state == {"open": True} and contact_device.battery == 90
+    assert contact_device.link_keys == ["zigbee:001788010d000005"] and contact_device.discovered and contact_device.online
+    assert contact_device.name == "Terrassentür" and [c.key for c in contact_device.capabilities] == ["open"]
 
     # commands
     result = await plugin.command("huebridge:" + LIGHT_ID, {"on": True, "brightness": 30, "color": "#ff0000"}, "command")
@@ -306,7 +379,7 @@ async def plugin_against_fake_bridge() -> None:
     await plugin.command("huebridge:" + PLUG_ID, {"on": True}, "flow")
     for device_id, state in (("huebridge:" + PLUG_ID, {"brightness": 50}), ("huebridge:" + LIGHT_ID, {"effect": "disco"}),
                              ("huebridge:motion:" + MOTION_ID, {"on": True}), ("huebridge:unbekannt", {"on": True}),
-                             ("huebridge:switch:device-4", {"on": True})):
+                             ("huebridge:switch:device-4", {"on": True}), ("huebridge:contact:contact-1", {"on": True})):
         try:
             await plugin.command(device_id, state, "command")
             raise AssertionError(f"accepted {state} for {device_id}")
@@ -327,19 +400,32 @@ async def plugin_against_fake_bridge() -> None:
     # button presses and sensor values from the event stream: a press goes to ComfyOS as such, once
     bridge = plugin.bridge
     for event in ("initial_press", "short_release", "repeat", "long_press", "long_release"):
-        item = bridge.apply_event({"type": "button", "id": "button-1", "button": {"button_report": {"event": event}}})
-        if item is not None:
-            await plugin._on_bridge_change([item])
+        items = bridge.apply_event({"type": "button", "id": "button-1", "button": {"button_report": {"event": event}}})
+        if items:
+            await plugin._on_bridge_change(items)
     assert context.presses == [("huebridge:switch:device-4", "1", "short"), ("huebridge:switch:device-4", "1", "long")]
-    assert bridge.apply_event({"type": "button", "id": "button-unbekannt", "button": {"last_event": "short_release"}}) is None
-    warmer = bridge.apply_event({"type": "temperature", "id": "temp-1", "temperature": {"temperature_report": {"temperature": 22.0}}})
+    assert bridge.apply_event({"type": "button", "id": "button-unbekannt", "button": {"last_event": "short_release"}}) == []
+    warmer, = bridge.apply_event({"type": "temperature", "id": "temp-1", "temperature": {"temperature_report": {"temperature": 22.0}}})
     assert warmer is bridge.motion_sensors["001788010b000001"] and warmer.temperature == 22.0
-    assert bridge.apply_event({"type": "temperature", "id": "temp-1", "temperature": {"temperature": 22.0}}) is None   # unchanged
+    assert bridge.apply_event({"type": "temperature", "id": "temp-1", "temperature": {"temperature": 22.0}}) == []   # unchanged
     darker = bridge.apply_event({"type": "light_level", "id": "level-1", "light": {"light_level": 1}})
-    await plugin._on_bridge_change([darker])
+    await plugin._on_bridge_change(darker)
     assert context.changes[-1] == ("huebridge:motion:" + MOTION_ID, {"motion": False, "temperature": 22.0, "illuminance": 1.0})
-    assert bridge.apply_event({"type": "device_power", "id": "power-4", "power_state": {"battery_level": 80}}) is None
+    assert bridge.apply_event({"type": "device_power", "id": "power-4", "power_state": {"battery_level": 80}}) == []
     assert bridge.switches["device-4"].battery == 80
+
+    # turning the dial is a press of its direction, once per turn; a contact reports open and closed (since 1.3.0)
+    await plugin._on_bridge_change(bridge.apply_event({"type": "relative_rotary", "id": "rotary-4",
+                                                       **rotary("start", "counter_clock_wise")}))
+    assert context.presses[-1] == ("huebridge:switch:device-4", "rotate_left", "short"), context.presses
+    assert bridge.apply_event({"type": "relative_rotary", "id": "rotary-4", **rotary("repeat", "counter_clock_wise")}) == []
+    closed = bridge.apply_event({"type": "contact", "id": "contact-1", "contact_report": {"state": "contact"}})
+    await plugin._on_bridge_change(closed)
+    assert context.changes[-1] == ("huebridge:contact:contact-1", {"open": False}), context.changes[-1]
+    assert bridge.apply_event({"type": "contact", "id": "contact-1", "contact_report": {"state": "contact"}}) == []
+    assert bridge.apply_event({"type": "device_power", "id": "power-5",
+                               "power_state": {"battery_level": 12, "battery_state": "low"}}) == []
+    assert (bridge.contact_sensors["001788010d000005"].battery, bridge.contact_sensors["001788010d000005"].low_battery) == (12, True)
 
     # reachability of sensors and switches from the event stream (since 1.1.2): reported alone and only when it changes
     def connectivity(owner: str, status: str) -> dict:
@@ -348,20 +434,24 @@ async def plugin_against_fake_bridge() -> None:
                 "status": status}
 
     lost = bridge.apply_event(connectivity("device-3", "connectivity_issue"))
-    assert lost is not None and lost.item is bridge.motion_sensors["001788010b000001"], lost
-    assert bridge.apply_event(connectivity("device-3", "disconnected")) is None, "still unreachable: nothing to report"
-    await plugin._on_bridge_change([lost])
+    assert len(lost) == 1 and lost[0].item is bridge.motion_sensors["001788010b000001"], lost
+    assert bridge.apply_event(connectivity("device-3", "disconnected")) == [], "still unreachable: nothing to report"
+    await plugin._on_bridge_change(lost)
     assert context.changes[-1] == ("huebridge:motion:" + MOTION_ID, {"online": False}), context.changes[-1]
     offline_sensor = plugin._motion_sensor_as_device(bridge.motion_sensors["001788010b000001"])
     assert offline_sensor.online is False and "Bewegungsmelder" in offline_sensor.status_detail, offline_sensor
-    for item in (bridge.apply_event(connectivity("device-3", "connected")),
-                 bridge.apply_event(connectivity("device-4", "connectivity_issue"))):
-        await plugin._on_bridge_change([item])
-    assert context.changes[-2:] == [("huebridge:motion:" + MOTION_ID, {"online": True}),
-                                    ("huebridge:switch:device-4", {"online": False})], context.changes[-2:]
-    assert bridge.apply_event(connectivity("device-unbekannt", "connected")) is None
+    for items in (bridge.apply_event(connectivity("device-3", "connected")),
+                  bridge.apply_event(connectivity("device-4", "connectivity_issue")),
+                  bridge.apply_event(connectivity("device-5", "disconnected"))):
+        await plugin._on_bridge_change(items)
+    assert context.changes[-3:] == [("huebridge:motion:" + MOTION_ID, {"online": True}),
+                                    ("huebridge:switch:device-4", {"online": False}),
+                                    ("huebridge:contact:contact-1", {"online": False})], context.changes[-3:]
+    offline_contact = plugin._contact_sensor_as_device(bridge.contact_sensors["001788010d000005"])
+    assert offline_contact.online is False and "Kontakt" in offline_contact.status_detail, offline_contact
+    assert bridge.apply_event(connectivity("device-unbekannt", "connected")) == []
     motion_event = bridge.apply_event({"type": "motion", "id": MOTION_ID, "motion": {"motion": True}})
-    await plugin._on_bridge_change([motion_event])
+    await plugin._on_bridge_change(motion_event)
     assert "online" not in context.changes[-1][1], "a motion event does not repeat the reachability"
     reloads = context.reloads
     await plugin._on_bridge_change(None)
@@ -378,7 +468,7 @@ async def plugin_against_fake_bridge() -> None:
             pass
     assert sum("nicht erreichbar" in line for line in context.events) == 1
     fake["down"] = False
-    assert len(await plugin.devices()) == 4 and context.events[-1] == "Hue Bridge wieder erreichbar"
+    assert len(await plugin.devices()) == 5 and context.events[-1] == "Hue Bridge wieder erreichbar"
 
     # forget: key and settings are gone
     await plugin.forget()
@@ -387,8 +477,8 @@ async def plugin_against_fake_bridge() -> None:
 
 
 asyncio.run(plugin_against_fake_bridge())
-print("5 plugin: pairing only in the home network, devices with link keys, sensor values and switches, commands, names, "
-      "live events and button presses, bridge down, forget")
+print("5 plugin: pairing only in the home network and the key never to a new address, devices with link keys, sensor values, "
+      "contacts and switches, commands, names, live events, button presses and dial turns, bridge down, forget")
 
 
 # ---------------------------------------------------------------------------
@@ -462,4 +552,62 @@ async def gentle_on_the_bridge() -> None:
 
 asyncio.run(gentle_on_the_bridge())
 print("6 gentle on the bridge: at most three requests at once, a busy answer tried once more, the live cache serves")
+
+
+# ---------------------------------------------------------------------------
+# 7) lights sharing one device, a press in the same batch as a reload (since 1.3.0)
+# ---------------------------------------------------------------------------
+class OneMessageStream:
+    """An event stream that delivers one message: a light was added and a button pressed in the same batch."""
+
+    async def aiter_lines(self):
+        """Yield the lines of one server-sent event."""
+        message = [{"type": "add", "data": [{"type": "light", "id": "light-9"}]},
+                   {"type": "update", "data": [{"type": "button", "id": "button-1",
+                                                "button": {"button_report": {"event": "short_release"}}}]}]
+        for line in ("data: " + json.dumps(message), ""):
+            yield line
+
+
+async def shared_devices_and_batched_presses() -> None:
+    """Two lights of one device: a zigbee event reaches both, the device name overwrites neither, each light is renamed
+    on its own light resource. A button press in the same event batch as an added light still reaches the flows."""
+    sent = []
+
+    async def fake_request(method, path, body=None):
+        """Record what would go to the bridge; every answer is an empty list."""
+        sent.append((method, path, body))
+        return []
+
+    client_bridge = hue_bridge.HueBridge(lambda **options: None, "192.0.2.1", "key", bridge_id="ecb5fafffeaabbcc")
+    client_bridge._request = fake_request
+    spots_id, centre_id = "00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006"
+    shared = clip.parse_lights([{**SPOTS, "id": spots_id}, {**CENTRE, "id": centre_id}], DEVICES, ZIGBEE, ROOMS)
+    client_bridge._lights_cache = (time.time(), shared)
+    changed = client_bridge.apply_event({"type": "zigbee_connectivity", "id": "zigbee-1", "owner": {"rid": "device-1"},
+                                         "status": "disconnected"})
+    assert {light.resource_id for light in changed} == {spots_id, centre_id}, changed
+    assert not any(light.reachable for light in shared), "only the first light of the device heard of the outage"
+    assert client_bridge.apply_event({"type": "device", "id": "device-1", "metadata": {"name": "Decke"}}) == []
+    assert [light.name for light in shared] == ["Spots", "Mitte"], "the device name overwrote the names of its lights"
+
+    plugin = hue.setup(FakeContext("hue", http_handler=fake_bridge, secrets=["app_key"]))
+    plugin.bridge = client_bridge
+    assert await plugin.rename("huebridge:" + centre_id, "Mitte  hell") == "Mitte hell"
+    assert sent[-1] == ("PUT", f"resource/light/{centre_id}", {"metadata": {"name": "Mitte hell"}}), sent[-1]
+    assert [light.name for light in shared] == ["Spots", "Mitte hell"]
+
+    client_bridge.switches = clip.parse_switches(BUTTONS, [SWITCH_DEVICE], [SWITCH_ZIGBEE], [])
+    calls = []
+
+    async def on_change(changes):
+        """Record what the plugin would be told."""
+        calls.append(changes)
+
+    await client_bridge._read_events(OneMessageStream(), on_change)
+    assert calls == [None, [clip.HueButtonPress("device-4", "1", "short")]], calls
+
+
+asyncio.run(shared_devices_and_batched_presses())
+print("7 lights sharing a device keep their own names and all hear a zigbee event; a press next to a reload is kept")
 print("ALL HUE PLUGIN TESTS OK")

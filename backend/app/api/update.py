@@ -53,14 +53,17 @@ async def update_upload(request: Request):
     package is deleted at once."""
     target = APP_ROOT.parent / f"comfyos-upload-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     size = 0
-    with open(target, "wb") as fh:
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > updater.MAX_ZIP_BYTES:
-                fh.close()
-                target.unlink(missing_ok=True)
-                raise HTTPException(413, "Datei zu groß.")
-            fh.write(chunk)
+    try:
+        with open(target, "wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > updater.MAX_ZIP_BYTES:
+                    raise HTTPException(413, "Datei zu groß.")
+                fh.write(chunk)
+    except BaseException:
+        # too big, connection dropped (tab closed, Wi-Fi gone), disk full: a partial package must not stay behind
+        target.unlink(missing_ok=True)
+        raise
     info = updater.inspect_zip(target)
     if not info.get("ok"):
         target.unlink(missing_ok=True)
@@ -83,13 +86,15 @@ async def update_github_check():
 @router.post("/api/update/github")
 async def update_github_install(body: UpdateGithub):
     """Download a version from GitHub, check it and – if wanted – install it; ComfyOS restarts afterwards."""
+    if updater.busy():
+        raise HTTPException(409, "Ein Update wird gerade installiert. Bitte warten, bis es fertig ist.")
     try:
         info = await asyncio.to_thread(updater.download_github, body.tag)
         if not body.install:
             return info
         result = await asyncio.to_thread(updater.apply, Path(info["path"]), body.force)
     except updater.UpdateError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(409 if isinstance(exc, updater.UpdateBusy) else 400, str(exc))
     core.restart_soon()
     return {**result, "release": info.get("tag"), "verified": info.get("verified"), "restarting": True}
 
@@ -101,6 +106,6 @@ async def update_apply(body: UpdateApply):
     try:
         result = await asyncio.to_thread(updater.apply, path, body.force)
     except updater.UpdateError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(409 if isinstance(exc, updater.UpdateBusy) else 400, str(exc))
     core.restart_soon()
     return {**result, "restarting": True}

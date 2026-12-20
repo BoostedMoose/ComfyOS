@@ -697,6 +697,10 @@ async def tick(now: float | None = None) -> None:
     if not key or provider_host() is None or DEV:
         return
     last = max(float((cache or {}).get("validated_at") or 0), 0.0)
+    if cache and cache.get("status") == "invalid":
+        # a rejected key keeps its old `validated_at`: count from its last check instead, so it too is asked about
+        # about once a day and not every RETRY_SECONDS
+        last = max(last, float(cache.get("last_seen") or 0))
     if now - last >= CHECK_SECONDS and now - _last_attempt >= RETRY_SECONDS:
         await validate()
 

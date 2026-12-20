@@ -16,13 +16,13 @@ Alle Plugins findest du unter *System → Plugins*. Jede Kachel zeigt Zustand, S
 
 ## Philips Hue
 
-Lampen mit Helligkeit, Weißton, Farbe, Verläufen und Effekten, Steckdosen, Bewegungsmelder mit Temperatur und Umgebungslicht, Schalter (Dimmschalter, Tap Dial, Smart Button, Wandschalter-Modul). Änderungen aus der Hue-App kommen sofort an.
+Lampen mit Helligkeit, Weißton, Farbe, Verläufen und Effekten, Steckdosen, Bewegungsmelder mit Temperatur und Umgebungslicht, Tür- und Fensterkontakte (Hue Secure) mit Batteriestand, Schalter (Dimmschalter, Tap Dial, Smart Button, Wandschalter-Modul). Das Drehen am Tap Dial startet Flows („Drehen nach rechts“ bzw. „Drehen nach links“). Änderungen aus der Hue-App kommen sofort an.
 
 1. In der Kachel **Philips Hue** die Adresse der Bridge eintragen (eine verbundene Home Base schlägt sie vor) und **Verbinden** tippen.
 2. Die runde Link-Taste oben auf der Bridge drücken, wenn die Kachel darum bittet.
 3. Neue Geräte unter „Neu auf der Bridge“ mit Raum übernehmen.
 
-**Gut zu wissen:** ComfyOS ist führend bei den Namen und überträgt sie auf die Bridge. Szenen der Bridge lassen sich unter *Szenen → Import* als Palette übernehmen. Die Hue-Cloud wird nie benutzt.
+**Gut zu wissen:** ComfyOS ist führend bei den Namen und überträgt sie auf die Bridge. Szenen der Bridge lassen sich unter *Szenen → Import* als Palette übernehmen. Die Hue-Cloud wird nie benutzt. Bekommt die Bridge eine neue Adresse, drückst du beim Verbinden die Link-Taste noch einmal – den Schlüssel bekommt nur die Adresse, an der gekoppelt wurde.
 
 ## FRITZ!Box
 
@@ -52,7 +52,7 @@ ComfyOS meldet sich als Client am Broker an und findet Geräte auf drei Wegen vo
 2. Bei Zigbee2MQTT mit anderem Basis-Topic als `zigbee2mqtt` dieses eintragen.
 3. Gefundene Geräte unter „Neu gefunden“ einzeln oder alle übernehmen.
 
-Geräte ohne Discovery (Shelly, eigene Skripte) legst du mit **Eigenes Gerät anlegen** über ihre Topics an.
+Geräte ohne Discovery (Shelly, eigene Skripte) legst du mit **Eigenes Gerät anlegen** über ihre Topics an. Meldet ein Gerät seinen Zustand mit anderen Werten, als es Befehle annimmt (z. B. Shelly Plus: „true“/„false“ statt „on“/„off“), trägst du diese unter „Gemeldet bei an / aus“ ein.
 
 **Gut zu wissen:** Fernbedienungen von Zigbee2MQTT sind Taster und starten Flows. Schlösser, Betriebsarten und einstellbare Zahlen stehen im Gerätedialog unter „Weitere Funktionen“ – bei Tasmota-Steckdosen mit Strommessung auch **Zählerstand zurücksetzen**, das den Zähler auf dem Gerät selbst auf null setzt. Vorlagen aus Discovery-Nachrichten werden nie ausgeführt – was ComfyOS nicht lesen kann, steht als „Nicht unterstützt“ in der Kachel.
 

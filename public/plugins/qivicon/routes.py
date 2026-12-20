@@ -73,6 +73,7 @@ def build_router(plugin: "QiviconPlugin") -> APIRouter:
     """Create the router for one plugin instance. Called once from ``QiviconPlugin.__init__``."""
     router = APIRouter()
     context = plugin.context
+    reconnect_from: dict[str, Any] = {}       # thing UID -> its status when "Wiederverbinden" started
 
     def connector() -> HomeBaseConnector:
         """The connected Home Base, or HTTP 400 with the "not connected" message."""
@@ -177,12 +178,6 @@ def build_router(plugin: "QiviconPlugin") -> APIRouter:
                     "message": "Home Base erreichbar." if info else "Keine Antwort auf /system/info."}
         finally:
             await probe.close()
-
-    @router.get("/explore")
-    async def explore() -> dict[str, Any]:
-        """Read-only tour of the Home Base's REST API (what may this session read?)."""
-        hub = connector()
-        return {"endpoint": hub.base_url, "results": await hub.explore()}
 
     # -- Magenta sync --------------------------------------------------------
 
@@ -411,6 +406,7 @@ def build_router(plugin: "QiviconPlugin") -> APIRouter:
         except PluginError as error:
             raise HTTPException(502, str(error))
         timeout = next((entry["timeout"] for entry in info["steps"] if entry["id"] == step), pairing.DEFAULT_STEP_TIMEOUT)
+        reconnect_from[thing_uid] = status.get("status")
         context.event(f"Wiederverbinden gestartet: {status.get('label') or thing_uid}")
         return {"ok": True, "flow_id": flow["id"], "timeout": timeout}
 
@@ -419,8 +415,9 @@ def build_router(plugin: "QiviconPlugin") -> APIRouter:
         """Current status of one device while the assistant waits for it to come back."""
         hub = connector()
         status = await thing_status(hub, thing_uid)
-        connected = pairing.reconnected(status)
+        connected = pairing.reconnected(status, reconnect_from.get(thing_uid))
         if connected:
+            reconnect_from.pop(thing_uid, None)
             hub.invalidate_devices()
             context.devices_changed()
         return {**status, "connected": connected}

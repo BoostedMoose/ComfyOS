@@ -66,12 +66,12 @@ Small plugins stay one file (`__init__.py`). Larger ones split by task as above 
 | `entry` | `module:function`, usually `__init__:setup` |
 | `id_prefixes` | every device id of the plugin starts with one of these prefixes; ComfyOS discards devices without a matching prefix. Only for hubs that carry devices of other systems under their own ids: `["*"]` (any id; the exact prefix of another plugin takes precedence) |
 | `egress` | everything the plugin talks to. `"scope": "lan"` = only addresses in the home network; otherwise fixed `hosts`. Without an entry the plugin cannot send anything. Targets on the internet are visible to the user under *System → Externe Verbindungen*. Only on a home-network target (revision 4): `"udp": true` allows UDP in the home network (`open_datagram`, `discover`); the tile names it |
-| `settings` | fields of the tile: `text`, `number` (`min`, `max`, `step`), `toggle`, `select` (`options`: `[[value, text], …]`), `password` |
+| `settings` | fields of the tile: `text`, `number` (`min`, `max`, `step`), `toggle`, `select` (`options`: `[[value, text], …]`), `password`; each optionally with `default` (start value) and `hint` (help text under the field) |
 | `secrets` | keys the plugin may put into the secret store; every `password` field is listed here |
 | `static` | subfolder with files for the interface (empty = none) |
-| `requires` | additional Python packages; if they are missing, the plugin does not start (ComfyOS installs nothing) |
+| `requires` | additional Python packages, each as the distribution name as for pip (e.g. `"PyYAML"`) or the import name (`"yaml"`); if one is missing, the plugin does not start (ComfyOS installs nothing) |
 | `helper` | optional (revision 3): `{"desc": "…"}` – the plugin starts a helper program (see "Helper programs"). Tile and approval prompt show the description; without the field nothing starts |
-| `access` | optional (revision 3): access to what ComfyOS controls as a whole – `"devices"` (see and switch all devices), `"rooms"` (light of whole rooms), `"scenes"` (house scenes), `"home"` (home/away). Tile and approval prompt name the rights in plain words; without permission the calls raise `PluginError` |
+| `access` | optional (revision 3): access to what ComfyOS controls as a whole – `"devices"` (see and switch all devices), `"rooms"` (light of whole rooms), `"scenes"` (house scenes), `"home"` (home/away), `"weather"` (revision 9: weather and sun times through `context.weather()`). Tile and approval prompt name the rights in plain words; without permission the calls raise `PluginError` |
 | `hub` | optional (revision 10): `{"name": "…"}` (at most 40 characters) – the box the devices of the plugin hang on (bridge, gateway, router). ComfyOS shows it as a marker the user places in the floor plan and runs the data lines of the view "Spatial" to it. A plugin without such a box leaves it out |
 
 Texts in the manifest (`name`, `description`, `desc`, `label`) are shown to the user and are German for now.
@@ -96,6 +96,8 @@ def setup(context: PluginContext) -> Plugin:
 
 What else there is (all optional, described in `plugin_api.py`): `routes()`, `rename()`/`clean_name()`, `scenes()`/`scene_image()`, `link_prefixes()`, `hints()`, `max_device_age` (set by ComfyOS before every `devices()`: how old a state from the cache may be) and the two roles for hubs further down.
 
+Time limits: `start()` may take at most 30 s, `stop()` 15 s and `command()` 60 s; start and stop of one plugin never overlap. A `command()` that takes longer ends with an error for the user.
+
 From the `context` the plugin gets: `settings`, `secrets`, `http(egress_key)`, `open_stream(egress_key, host, port)` (TCP, from revision 2), `data_dir`, `log`, `event(text)`, `device_changed(id, values)`, `devices_changed()`, `device_gone(id)` (device finally deleted at the source), `is_local_host(host)`, `hints(kind)`, `switch(id, state)`, `heating` (heating routines, only for syncing plugins), from revision 7 `button_pressed(id, button, press)`. From revision 4, only with `"udp": true` on the home-network target: `open_datagram(egress_key, port, multicast=…)` (UDP socket in the home network) and `discover(egress_key, "ssdp", search_target)` (searching for devices). From revision 3, each only with an entry in the manifest: `start_helper(program, arguments)` (helper program) and the access to everything ComfyOS controls – `all_devices()`, `on_change(callback)`, `command(id, state)`, `room_lights(room, on, brightness)`, `scenes()`, `house_scene(id, active)`, `home_state()`, `home(state)`.
 
 ### Devices
@@ -106,7 +108,7 @@ A `Device` needs `id`, `name`, `kind`. Everything else only if the device really
 - **`command()` returns what the device has afterwards** (e.g. `{"on": true}` or `{"target": 21.5}`) – ComfyOS shows it at once. A device without a switchable capability (`Capability(..., writable=True)`) never gets a command.
 - **Reachability (`online`):** report it for every device whose source knows it – `True`/`False`, and with `False` a `status_detail` that says why in German. That holds for battery devices too (sensors, remotes) when the hub keeps a status for them; one rule per plugin for all its kinds (example: `clip.is_connected` in `plugins/hue`). `None` only if the source really cannot tell – then a hub that relays the same device decides. Report a change at once with `context.device_changed(id, {"online": …})`, only when it really changes. With `link_keys` the direct plugin's `online` wins over the hub's.
 - **For the device list under System:** `type_name`, `low_battery`, `last_seen`, `problems` (messages for the user), `readings` (all readable values for "Alle Werte").
-- **Kinds** (`kind`): `light`, `switch`, `thermostat`, `sensor`, `contact`, `motion`, `smoke`, `cover`, `media`, `presence`, `unknown`.
+- **Kinds** (`kind`): `light`, `switch`, `thermostat`, `sensor`, `contact`, `motion`, `smoke`, `cover`, `media`, `presence`, `button` (from revision 7), `unknown`.
 - **Report the device list only when it is complete.** If the list arrives in pieces (as with MQTT after connecting), `devices()` raises `DeviceUnreachable` until then. To ComfyOS half a list would look as if the other devices no longer existed – names and rooms would be lost.
 - **Capabilities** (`capabilities`) say what is readable and what is switchable. Flows offer triggers and conditions from them.
 - **Live audio** (from revision 6): a speaker that can fetch an audio stream over HTTP may play the sound of the

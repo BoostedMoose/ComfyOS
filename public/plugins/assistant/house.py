@@ -20,6 +20,8 @@ from plugin_api import DeviceView, SceneView
 # What the model may see: device kind -> the word used for a stand-in name
 KIND_WORDS = {"light": "Lampe", "switch": "Steckdose", "thermostat": "Thermostat", "sensor": "Sensor", "contact": "Kontakt",
               "motion": "Bewegungsmelder", "smoke": "Rauchmelder", "cover": "Rollladen", "media": "Lautsprecher"}
+# Names that are plain words for a kind of device: nothing private, and replacing them would bend ordinary questions
+GENERIC_NAMES = {word.lower() for word in KIND_WORDS.values()} | {"licht", "gerät"}
 # State keys the model reads (never "present")
 READ_KEYS = ("on", "brightness", "target", "temperature", "humidity", "open", "motion", "alarm", "position", "playing",
              "volume", "muted", "power_w", "illuminance", "valve")
@@ -32,6 +34,7 @@ PERMISSION_DEFAULTS = {"allow_lights": True, "allow_switches": True, "allow_medi
                        "allow_covers": False, "allow_heating": False, "allow_home": False, "allow_flows": False}
 TARGET_MIN, TARGET_MAX = 5.0, 30.0
 MAX_DEVICES_IN_PROMPT = 150
+MAX_NAMED_TWINS = 4               # a name shared by more entries is replaced by the plain kind word
 
 
 @dataclass
@@ -82,17 +85,49 @@ class Snapshot:
 
     # -- translation ------------------------------------------------------------
     def _pairs(self) -> list[Entry]:
-        """All entries, longest real name first (so "Lampe 10" is replaced before "Lampe 1")."""
+        """All entries: devices, rooms, scenes."""
         return [*self.devices.values(), *self.rooms.values(), *self.scenes.values()]
 
+    def _stand_ins(self) -> dict[str, str]:
+        """Real name (lower case) -> what the model reads instead. A name only one entry carries becomes its stand-in. A
+        name several devices, rooms or scenes share must not point at one of them: it becomes all their stand-ins
+        ("Lampe 1 oder Lampe 4") – the room in the same sentence tells the model which one is meant – and for many
+        devices of one kind just the kind word ("Lampe")."""
+        groups: dict[str, list[tuple[Entry, str]]] = {}
+        for entries, word in ((self.devices.values(), ""), (self.rooms.values(), "Raum"), (self.scenes.values(), "Szene")):
+            for entry in entries:
+                if entry.real_name.strip():
+                    kind_word = word or (KIND_WORDS.get(entry.view.kind, "Gerät") if entry.view else "Gerät")
+                    groups.setdefault(entry.real_name.strip().lower(), []).append((entry, kind_word))
+        out: dict[str, str] = {}
+        for name, members in groups.items():
+            if len(members) == 1:
+                if name not in GENERIC_NAMES:     # "Licht" in a question means light, not the one device called so
+                    out[name] = members[0][0].shown_name
+            elif len(members) <= MAX_NAMED_TWINS:
+                out[name] = " oder ".join(entry.shown_name for entry, _ in members)
+            else:
+                words = {kind_word for _, kind_word in members}
+                out[name] = words.pop() if len(words) == 1 else "Gerät"
+        return out
+
     def to_model(self, text: str) -> str:
-        """The user's text as the model may see it: with names obfuscated, real names become stand-ins."""
+        """The user's text as the model may see it: with names obfuscated, real names become stand-ins – in one pass, so
+        a stand-in is never replaced again by a shorter name ("Lampe 1" when a device is called "Lampe")."""
         if not self.obfuscated:
             return text
-        for entry in sorted(self._pairs(), key=lambda item: -len(item.real_name)):
-            if entry.real_name.strip():
-                text = _replace_word(text, entry.real_name, entry.shown_name, ignore_case=True)
-        return text
+        stand_ins = self._stand_ins()
+        if not stand_ins:
+            return text
+        names = sorted(stand_ins, key=len, reverse=True)       # "Lampe 10" before "Lampe 1"
+        pattern = re.compile(r"(?<![\w])(?:" + "|".join(re.escape(name) for name in names) + r")(?![\w])", re.IGNORECASE)
+
+        def swap(match: re.Match) -> str:
+            """The stand-in of the name found (case-insensitive, like the pattern)."""
+            found = match.group(0)
+            return stand_ins.get(found.lower()) or next(stand_ins[name] for name in names
+                                                        if re.fullmatch(re.escape(name), found, re.IGNORECASE))
+        return pattern.sub(swap, text)
 
     def from_model(self, text: str) -> str:
         """The model's text as the user should read it: aliases and stand-ins become the real names again."""
@@ -103,6 +138,13 @@ class Snapshot:
             for entry in sorted(entries, key=lambda item: -len(item.shown_name)):
                 text = _replace_word(text, entry.shown_name, entry.real_name)
         return text
+
+    def device_label(self, entry: Entry) -> str:
+        """The real name of a device for the user – with its room when another device carries the same name."""
+        name = entry.real_name.strip().lower()
+        twin = any(other is not entry and other.real_name.strip().lower() == name for other in self.devices.values())
+        room = self.rooms.get(entry.room_alias or "")
+        return f"{entry.real_name} ({room.real_name})" if twin and room else entry.real_name
 
     def device(self, alias: Any) -> Entry:
         """Device by alias. Raises ValueError with a text for the model."""
@@ -153,9 +195,9 @@ class Snapshot:
         return out
 
 
-def _replace_word(text: str, old: str, new: str, ignore_case: bool = False) -> str:
+def _replace_word(text: str, old: str, new: str) -> str:
     """Replace ``old`` as a whole word (not inside "Lampe 10" when looking for "Lampe 1")."""
-    pattern = re.compile(r"(?<![\w])" + re.escape(old) + r"(?![\w])", re.IGNORECASE if ignore_case else 0)
+    pattern = re.compile(r"(?<![\w])" + re.escape(old) + r"(?![\w])")
     return pattern.sub(lambda match: new, text)
 
 
@@ -306,7 +348,7 @@ def plan_action(name: str, args: Mapping[str, Any], snap: Snapshot, permissions:
                 values[key] = round(number(args[key], 1 if key == "brightness" else 0, 100, key))
         if not values:
             raise ValueError("Nothing to set: give at least one key from can_set.")
-        return Action(name, view.id, values, f"{entry.real_name}: {describe(values)}")
+        return Action(name, view.id, values, f"{snap.device_label(entry)}: {describe(values)}")
     if name == "set_room_lights":
         if not isinstance(args.get("on"), bool):
             raise ValueError("on must be true or false.")

@@ -40,12 +40,14 @@ UNKNOWN_STATES = ("NULL", "UNDEF", "")
 MAX_READINGS = 20
 GONE_TEXT = "Von der Home Base getrennt – Wiederverbinden nötig"
 
-# Switch channels that only report and never switch anything. A channel listed here never becomes
-# the control channel – otherwise a button press or a tamper message would show up as a switch.
+# Switch channels that only report, or that do something other than switching the device on and off.
+# A channel listed here never becomes the control channel – otherwise a button press or a tamper
+# message would show up as a switch. "dark"/"daylight" are reports of the Hue light sensor, "effect"
+# starts the colour loop of a Hue lamp (its on/off goes through the colour or brightness channel).
 READ_ONLY_WORDS = ("alertstate", "batterylow", "lowbattery", "battery_low", "tamper", "sabotage", "presence", "motion",
                    "contact", "openclose", "smoke", "fire", "fault", "error", "reachable", "online", "unreach",
                    "button", "key", "rocker", "remote", "scene", "event", "trigger", "alarm", "leak", "water",
-                   "status", "heartbeat", "test")
+                   "status", "heartbeat", "test", "dark", "daylight", "effect")
 SWITCH_CHANNEL_NAMES = ("switch", "power", "onoff", "on_off", "state", "switchstate", "powerswitch", "relay", "relaystate")
 DIMMER_SKIP_WORDS = ("temperature", "colortemperature")
 COVER_WORDS = ("shutter", "rollershutter", "blind", "jalousie", "awning", "curtain", "rollo", "marki", "screen")
@@ -68,8 +70,14 @@ DETAIL_FIELDS = (("Seriennummer", ("serialNumber", "serial", "serial_number")),
 # relayed and carry the same link key as the device of the Hue plugin:
 #     hue:<type, 4 digits>:<bridge mac>:<number>          ->  hue:<bridge mac>:light:<number>
 #     hue:<type>:<bridge mac>:<zigbee address, 16 hex>    ->  zigbee:<address>     (motion sensors only)
-HUE_LIGHT_ID = re.compile(r"^hue:(\d{4}):([0-9a-fA-F]{12}):(\d+)$")
+# (the lamp number is short: a sensor's 16-digit ZigBee address made only of decimal digits is no lamp number)
+HUE_LIGHT_ID = re.compile(r"^hue:(\d{4}):([0-9a-fA-F]{12}):(\d{1,8})$")
 HUE_SENSOR_ID = re.compile(r"^hue:[A-Za-z0-9]+:([0-9a-fA-F]{12}):([0-9a-fA-F]{16})$")
+# Thing types of the openHAB Hue binding (v1). Sensors and switches share the leading "0" with the lamps:
+# 0106 light sensor, 0107 presence, 0302 temperature, 0820 dimmer switch, 0830 tap switch.
+HUE_LIGHT_TYPES = ("hue:0000", "hue:0100", "hue:0200", "hue:0210", "hue:0220")
+HUE_PLUG_TYPES = ("hue:0010", "hue:0110")
+HUE_BUTTON_TYPES = ("hue:0820", "hue:0830")       # the Home Base reports no presses: shown without controls
 # Sonos speakers come through the Home Base's Sonos binding. The thing UID ends with the id the
 # speaker has in its own system, and the Sonos plugin uses the same id as link key:
 #     sonos:<model>:RINCON_<id>                           ->  sonos:RINCON_<id>
@@ -224,7 +232,11 @@ def classify(thing_type: str, channels: list[Channel]) -> str:
         return "contact"
     if "motion" in type_name or "presence" in keys or "motion" in keys:
         return "motion"
-    if "Color" in item_types or type_name.startswith("hue:0") or any(word in type_name for word in LIGHT_WORDS):
+    if type_name in HUE_BUTTON_TYPES:
+        return "unknown"
+    if type_name in HUE_PLUG_TYPES:
+        return "switch"
+    if "Color" in item_types or type_name in HUE_LIGHT_TYPES or any(word in type_name for word in LIGHT_WORDS):
         return "light"
     if "Dimmer" in item_types and dim_channel(channels):
         return "light"

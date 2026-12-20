@@ -111,6 +111,21 @@ async def check_protocol() -> None:
             raise AssertionError("an oversized or malformed packet was read")
         except protocol.ProtocolError:
             pass
+    # the session reads past an oversized message: topic and packet id stay (to acknowledge it), the payload is gone
+    reader = asyncio.StreamReader()
+    reader.feed_data(protocol.build_publish(Message(topic="big", payload=b"x" * 20_000, qos=1, packet_id=9)) + protocol.build_pingresp())
+    reader.feed_eof()
+    skipped = await protocol.read_packet(reader, 1000, skip_oversized_publish=True)
+    assert skipped.oversized and protocol.parse_publish(skipped) == Message(topic="big", payload=b"", qos=1, packet_id=9)
+    assert (await protocol.read_packet(reader, 1000, skip_oversized_publish=True)).packet_type == protocol.PINGRESP
+    reader = asyncio.StreamReader()
+    reader.feed_data(protocol.build_suback(5, [0] * 2000))
+    reader.feed_eof()
+    try:
+        await protocol.read_packet(reader, 1000, skip_oversized_publish=True)
+        raise AssertionError("an oversized packet that is no message was read")
+    except protocol.ProtocolError:
+        pass
     try:
         await read_back(protocol.build_publish(plain)[:-2])
         raise AssertionError("a cut-off packet was read")
@@ -185,8 +200,13 @@ assert translate.parse_value_template("{{ value_json.state }}") == ("state",)
 assert translate.parse_value_template("{{value_json.a.b}}") == ("a", "b")
 assert translate.parse_value_template("{{ value_json['update']['state'] }}") == ("update", "state")
 assert translate.parse_value_template('{{ value_json["list"][1] }}') == ("list", 1)
+# Zigbee2MQTT's guard around the path (lib/extension/homeassistant.ts, stateValueTemplate)
+assert translate.parse_value_template('{% if "contact" in value_json %}{{ value_json["contact"] }}{% endif %}') == ("contact",)
+assert translate.parse_value_template("{%if 'a' in value_json%}{{ value_json.a.b }}{%endif%}") == ("a", "b")
 for unreadable in ("{{ value_json.a | float }}", "{% if value_json.a %}1{% endif %}", "{{ value_json.a + 1 }}", "{{ states('x') }}",
-                   "{{ value_json.__class__ }}x", 42):
+                   "{{ value_json.__class__ }}x", 42, '{% if "a" in value_json %}{{ value_json.b }}{% endif %}',
+                   '{% if "a" in value_json %}{{ value }}{% endif %}',
+                   '{% if "a" in value_json %}{{ value_json.a }}{% else %}{{ 0 }}{% endif %}'):
     try:
         translate.parse_value_template(unreadable)
         raise AssertionError(f"read the template {unreadable!r}")
@@ -202,7 +222,8 @@ assert translate.render_command_template("{{ value | int }}", "7") is None and t
 assert translate.same_payload(True, "true") and translate.same_payload("ON", "on") and translate.same_payload(False, False)
 assert not translate.same_payload("ON", "OFF") and translate.to_number("21.5") == 21.5
 assert translate.to_number(True) is None and translate.to_number("nan") is None and translate.to_number("abc") is None
-print("3 templates: only a path into the JSON message is read – filters, logic and function calls are refused, never evaluated")
+print("3 templates: only a path into the JSON message is read (also behind Zigbee2MQTT's guard) – filters, logic and "
+      "function calls are refused, never evaluated")
 
 # ---------------------------------------------------------------------------
 # 4) translate.py: lights
@@ -280,10 +301,17 @@ window = translate.translator_for(entity("binary_sensor", {"state_topic": "z/fen
                                                            "value_template": "{{ value_json.contact }}", "payload_on": False, "payload_off": True}))
 assert window.kind == "contact" and window.read("z/fenster", '{"contact": false}').state == {"open": True}
 assert window.read("z/fenster", '{"contact": true}').state == {"open": False} and window.read("z/fenster", '{"battery": 90}').state == {}
-for device_class, kind, key in (("occupancy", "motion", "motion"), ("smoke", "smoke", "alarm"), ("presence", "presence", "present")):
+for device_class, kind, key in (("occupancy", "motion", "motion"), ("smoke", "smoke", "alarm"), ("presence", "presence", "present"),
+                                ("moisture", "sensor", "alarm")):
     sensor = translate.translator_for(entity("binary_sensor", {"state_topic": "t", "device_class": device_class}))
     assert sensor.kind == kind and sensor.read("t", "ON").state == {key: True} and sensor.read("t", "OFF").state == {key: False}
-assert "moisture" in unsupported_reason("binary_sensor", {"state_topic": "t", "device_class": "moisture"})
+assert "vibration" in unsupported_reason("binary_sensor", {"state_topic": "t", "device_class": "vibration"})
+# a contact sensor as current Zigbee2MQTT announces it through Home Assistant discovery
+z2m_contact = translate.translator_for(entity("binary_sensor", {
+    "state_topic": "zigbee2mqtt/Fenster", "device_class": "door", "payload_on": False, "payload_off": True,
+    "value_template": '{% if "contact" in value_json %}{{ value_json["contact"] }}{% endif %}'}))
+assert z2m_contact.read("zigbee2mqtt/Fenster", '{"contact": false, "battery": 90}').state == {"open": True}
+assert z2m_contact.read("zigbee2mqtt/Fenster", '{"battery": 90}').state == {}
 assert unsupported_reason("binary_sensor", {"state_topic": "t", "device_class": "door", "value_template": "{{ value_json.a | int }}"}) == "Vorlage nicht lesbar"
 assert unsupported_reason("vacuum", {"state_topic": "t"}) == "Art „vacuum“"
 
@@ -346,6 +374,13 @@ for impossible in ({"position": 40}, {"cover": "stop"}, {"cover": "sideways"}):
         raise AssertionError(f"accepted {impossible}")
     except PluginError:
         pass
+# a curtain motor that reports "running": its state template is logic, the position alone still works
+MOTOR_STATE = '{% if "running" in value_json and value_json.running %}{{ "opening" }}{% else %}{{ "stopped" }}{% endif %}'
+curtain = translate.translator_for(entity("cover", {**SHUTTER, "value_template": MOTOR_STATE,
+                                                    "position_template": '{% if "position" in value_json %}{{ value_json["position"] }}{% endif %}'}))
+assert curtain.topics == ["z/rollo"] and curtain.read("z/rollo", '{"position": 25, "running": true}').state == {"position": 75}
+assert [(message.topic, message.payload) for message in curtain.commands({"position": 75})] == [("z/rollo/set", '{ "position": 25 }')]
+assert unsupported_reason("cover", {**SHUTTER, "value_template": MOTOR_STATE, "position_template": "{{ value_json.position | int }}"}) == "Vorlage nicht lesbar"
 print("5 switch (JSON value, read-only), contact with true/false payloads, sensors with unit conversion, thermostat, cover with turned scale")
 
 # ---------------------------------------------------------------------------
@@ -450,6 +485,14 @@ try:
 except PluginError:
     pass
 assert registry.notes == ["Saugroboter: vacuum – Art „vacuum“", "Wetterstation: Außen – Vorlage nicht lesbar"], registry.notes
+
+# after a reconnect, what was not announced again (removed while ComfyOS was away) is dropped
+registry.mark_unconfirmed()
+announce(registry, "switch", "strip_l1", {**STRIP, "uniq_id": "strip_l1", "stat_t": "z/strip", "cmd_t": "z/strip/l1/set", "val_tpl": "{{ value_json.state_l1 }}", "name": "L1"})
+announce(registry, "switch", "strip_l2", {**STRIP, "uniq_id": "strip_l2", "stat_t": "z/strip", "cmd_t": "z/strip/l2/set", "val_tpl": "{{ value_json.state_l2 }}", "name": "L2"})
+registry.drop_unconfirmed()
+assert registry.rebuild() is False and registry.notes == [] and set(device.id for device in registry.devices(True)) == set(strip)
+assert registry.find("mqtt:strip1").state == {"on": True}, "values of the devices that stay are kept"
 print("6 registry: one device per physical device, extra values (power, battery, readings), second switch = own device, "
       "availability, values survive a rebuild, notes for what is not supported")
 
@@ -462,6 +505,20 @@ assert shelly.name == "Shelly Küche" and manual.load(manual.dump([shelly])) == 
 shelly_switch = translate.translator_for(manual.to_entity(shelly))
 assert shelly_switch.read("shellies/kueche/relay/0", "on").state == {"on": True}
 assert shelly_switch.commands({"on": False})[0].payload == "off"
+# Shelly Plus: the status is JSON with "output": true/false, the command topic takes on/off
+shelly_plus = manual.checked("abcd5678", {"name": "Shelly Plus", "kind": "switch", "state_topic": "shellyplus/status/switch:0",
+                                          "command_topic": "shellyplus/command/switch:0", "payload_on": "on", "payload_off": "off",
+                                          "state_on": "true", "state_off": "false", "json_key": "output"})
+assert manual.load(manual.dump([shelly_plus])) == [shelly_plus]
+plus_switch = translate.translator_for(manual.to_entity(shelly_plus))
+assert plus_switch.read("shellyplus/status/switch:0", '{"id": 0, "output": true}').state == {"on": True}
+assert plus_switch.read("shellyplus/status/switch:0", '{"id": 0, "output": false}').state == {"on": False}
+assert plus_switch.commands({"on": True})[0].payload == "on"
+plus_lamp = translate.translator_for(manual.to_entity(manual.checked("abcd9999", {**manual.dump([shelly_plus])[0], "kind": "light"})))
+assert plus_lamp.read("shellyplus/status/switch:0", '{"output": true}').state == {"on": True}
+assert manual.checked("abcd0000", {"name": "T", "kind": "temperature", "state_topic": "t", "state_on": "x"}).state_on == "", \
+    "only switchable devices have own state values"
+assert manual.load([{"key": "old1", "name": "Alt", "kind": "switch", "state_topic": "a"}])[0].state_on == "", "older entries still load"
 thermometer = manual.checked("ffff0000", {"name": "Keller", "kind": "temperature", "state_topic": "keller/sensor", "json_key": "env.temperature",
                                           "command_topic": "ignored/for/sensors"})
 assert thermometer.command_topic == "" and manual.to_entity(thermometer).config["value_template"] == "{{ value_json.env.temperature }}"
@@ -518,6 +575,17 @@ assert sent(fan.commands({speed_key: 1})) == [("fan/speed/set", "1")]           
 assert sent(fan.commands({mode_key: "auto"})) == [("fan/mode/set", "auto")]
 assert refuses(fan, {mode_key: "turbo"}) and refuses(fan, {speed_key: 120})
 assert translate.translator_for(entity("fan", {"command_topic": "f/set"})).state_keys == ("on",)
+# Zigbee2MQTT maps fan modes to speeds with logic: the speed is left out, on/off and the mode stay
+emulated = translate.translator_for(entity("fan", {
+    "state_topic": "z/fan", "state_value_template": '{% if "fan_state" in value_json %}{{ value_json["fan_state"] }}{% endif %}',
+    "command_topic": "z/fan/set/fan_state", "percentage_state_topic": "z/fan",
+    "percentage_value_template": "{{ {'low': 33, 'high': 100}[value_json.fan_mode] | default('None') }}",
+    "percentage_command_topic": "z/fan/set/fan_mode", "percentage_command_template": "{{ {33: 'low', 100: 'high'}[value] }}",
+    "preset_modes": ["auto", "smart"], "preset_mode_state_topic": "z/fan", "preset_mode_value_template": "{{ value_json.fan_mode }}",
+    "preset_mode_command_topic": "z/fan/set/fan_mode"}))
+assert emulated.state_keys[0] == "on" and len(emulated.state_keys) == 2 and emulated.state_keys[1].startswith("mode_")
+assert emulated.read("z/fan", '{"fan_state": "ON", "fan_mode": "auto"}').state == {"on": True, emulated.state_keys[1]: "auto"}
+assert sent(emulated.commands({"on": False})) == [("z/fan/set/fan_state", "OFF")]
 
 lock = translate.translator_for(entity("lock", {"state_topic": "door", "command_topic": "door/set", "value_template": "{{ value_json.state }}"}))
 lock_key = lock.state_keys[0]
@@ -662,6 +730,16 @@ registry.rebuild()
 lamps = [device for device in registry.devices(broker_connected=True) if device.id == lamp.id]
 assert len(lamps) == 1 and lamps[0].light.capabilities.white_range == (150, 500) and len(registry.devices(broker_connected=True)) == 3
 assert lamps[0].state["on"] is True, "values survive the change of the source"
+# a Home Assistant description this plugin cannot read does not hide the device list's description of the same device
+announce(registry, "binary_sensor", "fenster", {"dev": {"ids": ["zigbee2mqtt_0x00124b0000000002"], "name": "Küche/Fenster"},
+                                                 "uniq_id": "fenster_contact", "stat_t": "zigbee2mqtt/Küche/Fenster", "dev_cla": "door",
+                                                 "val_tpl": "{{ value_json.contact | bool }}"})
+announce(registry, "sensor", "fenster_battery", {"dev": {"ids": ["zigbee2mqtt_0x00124b0000000002"], "name": "Küche/Fenster"},
+                                                  "uniq_id": "fenster_battery", "stat_t": "zigbee2mqtt/Küche/Fenster", "dev_cla": "battery",
+                                                  "val_tpl": "{{ value_json.battery }}"})
+registry.rebuild()
+window_again = next(device for device in registry.devices(broker_connected=True) if device.id == window.id)
+assert window_again.kind == "contact" and registry.notes == [], registry.notes
 print("9 Zigbee2MQTT device list: exposes become devices (light, contact, thermostat, select), settings and events left out, "
       "state requests once per silent device, availability as JSON or text, Home Assistant discovery wins")
 
@@ -737,9 +815,10 @@ assert found_devices.is_discovery_topic(TASMOTA_CONFIG_TOPIC) and not found_devi
 assert found_devices.handle_message(TASMOTA_SENSORS_TOPIC, json.dumps(TASMOTA_SENSORS).encode()).entities == ()    # sensors alone say nothing
 announced = found_devices.handle_message(TASMOTA_CONFIG_TOPIC, json.dumps(TASMOTA_CONFIG).encode())
 assert [(found.platform, found.name) for found in announced.entities] == [
-    ("tasmota_light", ""), ("tasmota_relay", "Abzug"), ("sensor", "AM2301 Temperature"), ("sensor", "AM2301 Humidity"),
-    ("sensor", "ENERGY Power"), ("tasmota_energy", "ENERGY Total")]
-assert announced.state_requests == (discovery.StateRequest("tasmota_AABBCCDDEEFF", "cmnd/kueche/STATE"),) and not announced.is_fallback
+    ("tasmota_light", ""), ("tasmota_relay", "Abzug"), ("tasmota_sensor", "AM2301 Temperature"), ("tasmota_sensor", "AM2301 Humidity"),
+    ("tasmota_sensor", "ENERGY Power"), ("tasmota_energy", "ENERGY Total")]
+assert announced.state_requests == (discovery.StateRequest("tasmota_AABBCCDDEEFF", "cmnd/kueche/STATE"),
+                                    discovery.StateRequest("tasmota_AABBCCDDEEFF", "cmnd/kueche/STATUS", "10")) and not announced.is_fallback
 assert found_devices.handle_message("homeassistant/switch/x/config", b"{}") is None
 assert found_devices.handle_message(TASMOTA_CONFIG_TOPIC, b"[1]") is None and found_devices.handle_message(TASMOTA_CONFIG_TOPIC, b"{nope") is None
 unusable = tasmota.TasmotaDiscovery().handle_message(TASMOTA_CONFIG_TOPIC, json.dumps({**TASMOTA_CONFIG, "t": "kueche/#"}).encode())
@@ -760,6 +839,10 @@ assert registry.handle_message("tele/kueche/STATE", '{"POWER2": "ON"}') == {hood
 assert registry.handle_message("tele/kueche/SENSOR", '{"AM2301": {"Temperature": 22.4, "Humidity": 51}, "ENERGY": {"Total": 3.25, "Power": 14}}') == {
     kitchen.id: {"temperature": 22.4, "humidity": 51.0, "power_w": 14.0}}
 assert next(device for device in registry.devices(broker_connected=True) if device.id == kitchen.id).energy_kwh == 3.25
+# the answer to "STATUS 10" carries the same readings, wrapped in StatusSNS
+assert registry.handle_message("stat/kueche/STATUS10", '{"StatusSNS": {"Time": "x", "AM2301": {"Temperature": 23.1, "Humidity": 50}}}') == {
+    kitchen.id: {"temperature": 23.1, "humidity": 50.0}}
+assert registry.handle_message("stat/kueche/STATUS10", '{"Status": {}}') == {}
 tracked_kitchen, tracked_hood = registry.find(kitchen.id), registry.find(hood.id)
 # the reset of the device's own energy counter (since 1.3.0): labelled action, command "EnergyTotal 0"
 reset_cap = next(c for c in registry._device(tracked_kitchen, True).capabilities if c.key == tasmota.ENERGY_RESET_KEY)
@@ -794,8 +877,13 @@ assert shutter.kind == "cover" and shutter.read("stat/rollo/RESULT", '{"Shutter1
 assert sent(shutter.commands({"cover": "up"})) == [("cmnd/rollo/ShutterOpen1", "")] and sent(shutter.commands({"cover": "stop"})) == [("cmnd/rollo/ShutterStop1", "")]
 assert sent(shutter.commands({"position": 25})) == [("cmnd/rollo/ShutterPosition1", "75")] and refuses(shutter, {"position": 140})
 assert found_devices.handle_message(TASMOTA_CONFIG_TOPIC, b"").entities == (), "an empty config message removes the device"
-print("10 Tasmota discovery: relays, light (dimmer, white tone, colour), shutter, sensors, energy reset on the device, "
-      "availability, state request, single relay without a number, unusable topics refused, removal")
+light_meter = tasmota.TasmotaDiscovery()
+light_meter.handle_message(TASMOTA_SENSORS_TOPIC, json.dumps({"sn": {"BH1750": {"Illuminance": 120}}}).encode())
+metered = light_meter.handle_message(TASMOTA_CONFIG_TOPIC, json.dumps({**TASMOTA_CONFIG, "rl": [0]}).encode())
+lux = translate.translator_for(metered.entities[0], tasmota.TRANSLATORS)
+assert lux.kind == "sensor" and lux.read("tele/kueche/SENSOR", '{"BH1750": {"Illuminance": 120}}').state == {"illuminance": 120.0}
+print("10 Tasmota discovery: relays, light (dimmer, white tone, colour), shutter, sensors (also from STATUS 10, ambient light), "
+      "energy reset on the device, availability, state requests, single relay without a number, unusable topics refused, removal")
 
 
 # ---------------------------------------------------------------------------
@@ -914,10 +1002,23 @@ async def check_plugin() -> None:
     broker.publish("z/wm", '{"state": "OFF"}')
     await wait_until(lambda: context.changes == [(washer_id, {"on": False})])
 
-    # a packet larger than the limit ends the session instead of filling the memory; the plugin recovers
+    # a message larger than the limit is read past without filling the memory; the session goes on
     connects_before = len(broker.connects)
     broker.publish("z/wm", "x" * (mqtt_client.MAX_PACKET_BYTES + 10))
-    await wait_until(lambda: len(broker.connects) > connects_before and plugin.is_connected)
+    broker.publish("z/wm", '{"state": "ON"}')
+    await wait_until(lambda: context.changes[-1] == (washer_id, {"on": True}))
+    assert len(broker.connects) == connects_before and plugin.is_connected
+
+    # a device removed while ComfyOS was not connected (its retained config is gone) disappears after the reconnect
+    broker.is_down = True
+    broker.drop_connections()
+    await wait_until(lambda: not plugin.is_connected)
+    del broker.retained["homeassistant/switch/plug/config"]                     # removed while nobody listens
+    broker.is_down = False
+    await wait_until(lambda: plugin.is_connected, 8.0)                          # short sessions back off further
+    await wait_until(lambda: washer_id not in [device.id for device in plugin.registry.devices(True)])
+    assert lamp_id in [device.id for device in await plugin.devices()]
+    assert sum("verbunden" in line for line in context.events) == 1, "a short session adds no second entry"
 
     # devices described by hand
     try:
@@ -1000,6 +1101,7 @@ async def check_plugin() -> None:
     assert set(devices) == {"Stehlampe", "Küche/Fenster", "Bad Thermostat", "Tasmota Küche", "Tasmota Küche Abzug"}, set(devices)
     await wait_until(lambda: native.published_to("zigbee2mqtt/Stehlampe/get") and native.published_to("cmnd/kueche/STATE"))
     assert json.loads(native.published_to("zigbee2mqtt/Stehlampe/get")[0])["state"] == "" and native.published_to("cmnd/kueche/STATE") == [""]
+    await wait_until(lambda: native.published_to("cmnd/kueche/STATUS") == ["10"])         # the sensor readings at once
     assert not native.published_to("zigbee2mqtt/Bad Thermostat/get"), "a device whose state is retained is not asked"
     await plugin.command(devices["Tasmota Küche Abzug"].id, {"on": True}, "test")
     await wait_until(lambda: native.published_to("cmnd/kueche/POWER2") == ["ON"])

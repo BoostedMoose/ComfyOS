@@ -33,7 +33,9 @@ ComfyOS loads images from the catalogue and passes them on – the browser never
 - The password of the Home Base only goes to addresses in the home network, even if the address comes from a backup. A
   stored password is never sent to a changed address – it has to be entered again then.
 - Logins never run in parallel. After a rejected login the plugin pauses (Home Base 5 minutes,
-  Telekom 30 minutes), so that neither the Home Base nor the Telekom account gets locked.
+  Telekom 30 minutes), so that neither the Home Base nor the Telekom account gets locked. A login that failed without a
+  rejection (network, server error) only pauses briefly. If the cloud relay refuses even a freshly renewed token, the
+  token is not renewed again for 30 minutes either.
 - A command is not lost after an expired session: sign in once more, then repeat.
 
 ## Files

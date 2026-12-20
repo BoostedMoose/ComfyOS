@@ -2,6 +2,286 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.41.0 – 2026-12-21
+
+Große Durchsicht: Alle Teile von ComfyOS und alle Plugins wurden systematisch auf Fehler geprüft – die Plugins gegen die öffentlichen Beschreibungen ihrer Geräte und Protokolle. Diese Version behebt, was dabei gefunden wurde.
+
+### Neu
+
+- **Stockwerke auseinanderziehen.** In „Spatial“ zieht der Knopf über der Stockwerksauswahl das Haus auseinander – ebenso weit herauszoomen oder zwei Finger zusammenführen. Jedes Stockwerk zeigt dann seine Räume, sein Licht, seine Geräte und Leitungen; mit Scrollen, Ziehen oder den Pfeiltasten wählst du eines, ein Tipp öffnet es, und das Haus schließt sich wieder um dieses Stockwerk. Wände, Licht und Leitungen wachsen dabei weich herein.
+- **Ein Rückgrat durchs Haus.** Stehen ein Gerät und sein Hub auf verschiedenen Stockwerken, laufen ihre Leitungen in „Spatial“ an einer Wand zusammen und von dort – eine Leitung je Hub – senkrecht durch die Stockwerke – auf dem Stockwerk des Hubs führen sie weiter zum Hub. Signale wandern sichtbar durch das ganze Haus.
+- **Der Tagesring zeigt den Tag.** Auf dem Ring um das Zuhause steht jetzt, was heute seine Zeit hat: Sonnenauf- und -untergang mit Uhrzeit, Wetterwarnungen als Bogen über ihre Stunden, die Schaltpunkte deines Heizplans als Striche – der nächste mit Uhrzeit und Temperatur.
+- **Ereignisse fliegen zum Ring.** Öffnet sich eine Tür, meldet sich ein Bewegungsmelder, drückt jemand einen Taster oder startet ein Flow, fliegt ein Lichtpunkt vom Gerät auf den Tagesring und verglüht dort zur aktuellen Uhrzeit. Zurück bleibt ein Funke, der über drei Stunden verblasst – so füllt sich der Ring mit dem Tag.
+- **Kennzahlen je Stockwerk.** Sind die Stockwerke auseinandergezogen, steht neben jedem, wie viele Lampen dort an und wie viele Fenster offen sind.
+- **Update als Satellit.** Wartet eine neue Version, kreist in „Spatial“ ein Knopf dafür mit; ein Tipp führt zum Update.
+- **Kennzahlen kreisen um das Zuhause.** Die Leiste am unteren Rand von „Spatial“ ist verschwunden: Licht, offene Fenster, Leistung, Wiedergabe und Hinweise ziehen als kleine Knöpfe auf dem Tagesring um das Zuhause. Ein Tipp auf einen Knopf zieht Linien zu den betroffenen Geräten, lässt ihre Leitungen leuchten und listet sie zum Schalten auf; „Alle anzeigen“ öffnet die gewohnte Liste. Das Haus-Symbol führt zur Schaltzentrale.
+- Die Demo-Wohnung ist jetzt ein Haus mit Keller, Erdgeschoss, Obergeschoss und Dachgeschoss.
+- Tür- und Fensterkontakte (Hue Secure) an der Hue Bridge erscheinen in ComfyOS und melden offen/geschlossen und den Batteriestand sofort.
+- Das Drehen am Hue Tap Dial löst in Flows „Drehen nach rechts“ bzw. „Drehen nach links“ aus.
+- Mit Pro zeigt der Temperatur- und Heizverlauf auch die letzten 31 Tage.
+- Rollläden an der FRITZ!Box lassen sich mit Auf, Zu und Stopp bedienen, und der Flow-Baustein „Temperatur“ stellt FRITZ!DECT-Heizkörperregler auch um einen Betrag wärmer oder kälter.
+- Matter-Geräte lassen sich mit dem Text des QR-Codes („MT:…“) koppeln; Matter-Wandschalter und -Wanddimmer erscheinen als Geräte.
+- Wassermelder über MQTT werden erkannt, und eigene MQTT-Geräte können ihren Zustand mit anderen Werten melden, als sie Befehle annehmen (z. B. Shelly Plus).
+- Neuer Wächter **„Heizungsabgleich gestört“**: Er meldet, wenn der Magenta-Sync der Home Base länger als 30 Minuten nicht klappt (anfangs ohne Push).
+
+### Verbessert
+
+- **Warnungen nur noch von den Wächtern.** „Handlungsbedarf“ und das Warnsymbol unter „Geräte online“ sind verschwunden – auf der klassischen Startseite, in der Leiste und der Schaltzentrale des Vollbilds und unter den Kennzahlen von „Spatial“. Was dort stand (Geräte ohne Kontakt, schwache Batterien, Fehler, Rauchmelder-Alarm, offene Fenster bei Abwesenheit), melden die Wächter in ihrer Kachel „Wächter“ – jeweils nach ihrer Wartezeit, die du unter *System → Wächter* einstellst (ein Gerät ohne Kontakt etwa nach einer Stunde). „Geräte online“ bleibt als einfache Zahl; in der Schaltzentrale listet sie alle Geräte.
+- Das Widget „Geräte und Probleme“ heißt jetzt **„Geräte und Wächter“** und zeigt neben den erreichbaren Geräten die Hinweise der Wächter; ein Tipp öffnet sie.
+- Ein offenes Fenster bei Abwesenheit erscheint jetzt auch als Hinweis am Fensterkontakt und im Grundriss.
+
+- **Aufgeräumte Leitungen in „Spatial“.** Alle Leitungen liegen jetzt auf einem gemeinsamen Raster und laufen nur noch waagerecht, senkrecht oder im 45°-Winkel. Leitungen mit demselben Weg liegen dicht nebeneinander als ein Band; wer weiter vorn nach links abbiegt, liegt links – so trennen sie sich, ohne sich zu kreuzen. In einer Tür rückt das Band zusammen.
+- **Leitungen halten Abstand zu Wänden.** Keine Leitung läuft mehr an einer Wand entlang. Die Leitung einer Deckenlampe oder eines Rauchmelders fährt gerade auf die Wand zu und steigt dort zur Decke.
+- **Licht wie im Grundriss.** In „Spatial“ fällt das Licht der Lampen jetzt wie im Grundriss: Wände werfen Schatten, durch offene Türen und Durchgänge fällt ein Lichtkegel in den nächsten Raum, durch Fenster dringt es gedämpft. Farben, Farbverläufe, Helligkeit und laufende Lichteffekte stimmen überein, und ein Wechsel blendet weich über.
+- **Licht im Raum.** Das Licht füllt in „Spatial“ auch die Luft zwischen Boden und Lampe und färbt die Wände, die die Lampe sieht.
+- Die Wände in „Spatial“ laufen nach oben weich aus.
+
+- Die Sperre nach mehreren falschen Anmeldungen lässt sich nicht mehr mit gleichzeitigen Anfragen umgehen.
+- Ein nachgerüstetes Plugin wird nur noch nach Eingabe des ComfyOS-Passworts freigegeben, auch wenn sein Manifest fehlerhaft war oder es vorher ausgeschaltet wurde.
+- Lehnt die Telekom-Cloud den Zugang dauerhaft ab, sendet der Magenta-Sync dein Telekom-Passwort nicht mehr bei jedem Abgleich erneut.
+- Die Anwesenheit über die FRITZ!Box meldet sich jetzt mit demselben Benutzer an wie das Smart Home und versucht es nach einer Ablehnung erst nach einer Pause wieder, statt die Box mit Fehlanmeldungen zu fluten.
+- Zieht die Hue Bridge auf eine neue Adresse um, musst du beim Übernehmen der Adresse die Link-Taste erneut drücken – der gespeicherte Schlüssel geht nie an eine andere Adresse.
+- Der KI-Assistent gibt den Ortsnamen deiner Adresse auch dann nicht an den KI-Anbieter weiter, wenn das Wetter nicht abrufbar ist.
+- Sonnenauf- und -untergang, die Plugins wie der KI-Assistent bekommen, verraten deinen Ort nicht mehr genauer als auf etwa 100 km.
+
+### Behoben
+
+**Plugins allgemein**
+
+- Ein fehlerhaftes Plugin-Manifest bringt die Plugin-Übersicht nicht mehr zum Absturz, sondern erscheint als Plugin mit Fehler.
+- Schnell hintereinander gespeicherte Plugin-Einstellungen lassen eine Verbindung (z. B. MQTT) nicht mehr getrennt zurück.
+- Während Matter neu startet, melden die Knöpfe der Matter-Kachel „läuft gerade nicht“ statt eines Serverfehlers.
+- Werden die Plugin-Einstellungen insgesamt zu groß, wird die neue Einstellung abgelehnt; die gespeicherten Einstellungen aller Plugins gehen nicht mehr verloren.
+- Ein hängendes Plugin hält den Start von ComfyOS, Szenen und Flows nicht mehr auf.
+- Nach dem Reparieren eines Plugin-Manifests genügt „Neu suchen“, ein Neustart ist nicht mehr nötig.
+- Ein Beiprogramm, das ständig Fehler ausgibt, füllt das Ereignisprotokoll nicht mehr im Sekundentakt.
+
+**Home Base und Magenta**
+
+- Lichtsensoren, Temperatursensoren und Schalter von Hue, die über die Home Base kommen, erscheinen nicht mehr als Lampen, und „Licht aus“ schaltet sie nicht mehr.
+- Hue-Farblampen an der Home Base zeigen ihren Zustand wieder richtig und starten beim Einschalten keine Farbschleife mehr.
+- Eine gelöschte Heizroutine kommt nicht mehr zurück, wenn die Telekom-Anmeldung gerade fehlschlägt.
+- Ist das Netz beim Start kurz weg, wartet der Magenta-Sync nicht mehr 30 Minuten und rät nicht mehr fälschlich, die Zugangsdaten zu prüfen.
+- „Wiederverbinden“ meldet bei Geräten im Zustand „unbekannt“ nicht mehr sofort Erfolg, bevor das Gerät zurückgesetzt wurde.
+- Die Kachel der Home Base zeigt nicht mehr „Online“, wenn die Home Base nicht mehr erreichbar ist.
+- Einzelne Hue-Bewegungsmelder an der Home Base werden wieder mit dem Hue-Plugin zu einem Gerät zusammengeführt, statt als „fehlt“ zu erscheinen.
+
+**FRITZ!Box**
+
+- Rollläden an der FRITZ!Box lassen sich jetzt auch mit Auf, Zu und Stopp (Kachel, Gerätefenster, Flow „Rollladen“) bedienen.
+- Der Flow-Baustein „Temperatur“ kann FRITZ!DECT-Heizkörperregler jetzt auch um einen Betrag wärmer oder kälter stellen.
+- Farbige FRITZ!DECT-Lampen bekommen nach dem Ende einer Szene und beim Wiederherstellen eines Raums wieder ihre vorherige Farbe.
+- Dimmbare FRITZ!-Lampen ohne Farbe schalten jetzt auch in Szenen und im Flow „Licht einstellen“, statt den ganzen Befehl abzulehnen.
+- FRITZ!-Lampen, die nur die Farbvorgaben der Box annehmen, bekommen jetzt die nächstliegende Vorgabefarbe, statt den Farbbefehl abzulehnen.
+- Ein Gerät, das du in der FRITZ!Box gelöscht hast, gilt nach der eingestellten Wartezeit als abwesend, statt für immer „zu Hause“ zu bleiben.
+- Ein in der FRITZ!Box ausgeschalteter Heizkörperregler bleibt aus, wenn du ihn weiter herunterregelst, und Ventil- oder Montagefehler des Reglers werden als Problem am Gerät angezeigt.
+- Geschaltete FRITZ!-Geräte springen in der Oberfläche nicht mehr kurz auf den alten Wert zurück, solange die Box den Befehl noch überträgt.
+- HAN-FUN-Bewegungsmelder an der FRITZ!Box erscheinen als Bewegungsmelder, Wasser-, Glasbruch- und Erschütterungsmelder als Sensoren mit Alarm, statt als offenes Fenster.
+
+**Hue**
+
+- Bei Hue-Leuchten mit mehreren Lichtteilen (z. B. Spots und Mittellicht) behält jedes Teil seinen eigenen Namen, und beide zeigen sofort, wenn die Bridge die Leuchte nicht mehr erreicht.
+- Ein Tastendruck an einem Hue-Schalter geht nicht mehr verloren, wenn die Bridge gleichzeitig ein neues Gerät meldet.
+- Eine Hue-Lampe auf kleinster Dimmstufe zeigt 1 % statt „an, 0 %“.
+
+**Sonos**
+
+- Ein ausgeschalteter oder schlafender Sonos-Lautsprecher verschwindet nicht mehr aus der Geräteliste, sondern bleibt als „antwortet nicht“ stehen, bis er wieder da ist.
+- „Mitspielen bei …“ in der Sonos-Kachel bietet keine Räume der eigenen Gruppe mehr an.
+- Ein Sonos-Subwoofer an einem Stereopaar oder einem einzelnen Lautsprecher heißt jetzt „(Subwoofer)“ statt „(Box 3)“.
+- Nach dem Ende von „Ton vom Browser“ steht der Sonos-Raum wieder auf der Musik von vorher (pausiert), statt auf der beendeten Übertragung zu bleiben.
+
+**MQTT**
+
+- Geräte aus Zigbee2MQTT mit eingeschalteter Home-Assistant-Anbindung (Kontakte, Bewegungsmelder, Thermostate, Steckdosen, Rollläden) erscheinen wieder, statt als „nicht unterstützt“ zu gelten.
+- Ein Zigbee2MQTT-Gerät, dessen Home-Assistant-Beschreibung ComfyOS nicht lesen kann, kommt jetzt aus der Geräteliste von Zigbee2MQTT, statt zu fehlen.
+- Rollläden mit Motorstatus und Lüfter mit Modus-Stufen aus Zigbee2MQTT lassen sich wieder steuern.
+- Ein MQTT-Broker, der die Verbindung immer wieder sofort trennt, füllt das Ereignisprotokoll nicht mehr, und sehr große Nachrichten (über 4 MiB) trennen die Verbindung nicht mehr.
+- Eigene MQTT-Geräte können ihren Zustand mit anderen Werten melden, als sie Befehle annehmen (z. B. Shelly Plus: „true“/„false“ melden, „on“/„off“ schalten).
+- Der Hinweis in der MQTT-Kachel erklärt jetzt richtig, dass Zigbee2MQTT und Tasmota von selbst gefunden werden.
+- Wassermelder (z. B. von Aqara, Tuya, IKEA) über MQTT werden erkannt und melden Alarm.
+- Tasmota-Sensoren zeigen ihre Werte direkt nach dem Start statt erst nach einigen Minuten, und die Helligkeit in Lux wird gelesen.
+- MQTT-Geräte, die entfernt wurden, während ComfyOS nicht verbunden war, verschwinden nach dem Wiederverbinden.
+
+**Matter**
+
+- Ein gesperrter oder abgelehnter Rollladen-Befehl über Matter legt die Matter-Funktion nicht mehr bis zum Neustart lahm, sondern wird dem Controller als Fehler gemeldet.
+- Matter-Geräte lassen sich jetzt auch mit dem Text des QR-Codes („MT:…“) koppeln.
+- Matter-Befehle, die kurz hintereinander an dasselbe Gerät gehen (etwa „Stopp“ direkt nach „Hoch“), erreichen jetzt alle das echte Gerät und beachten die Gerätesperre.
+- „Wärmer“, „kälter“ und schrittweise Farbänderungen aus Matter-Controllern schalten jetzt die echte Lampe und beachten die Gerätesperre.
+- Matter-Wandschalter und -Wanddimmer (Matter 1.4) erscheinen jetzt als Geräte in ComfyOS.
+- Das Koppeln eines Matter-Geräts meldet sein Ergebnis jetzt zuverlässig, auch wenn das Gerät erst spät gefunden wird.
+- Befehle an „Alle Lichter“, Raumlicht und Szenen über Matter melden auch bei vielen Lampen keine Zeitüberschreitung mehr.
+- Ist das Matter-Beiprogramm abgestürzt, zeigt die Kachel das jetzt an, statt die Geräte bis zum Neustart als erreichbar zu führen.
+- Scheitert das Entfernen eines Matter-Geräts, kommt die Meldung jetzt sofort statt nach 40 Sekunden.
+
+**KI-Assistent**
+
+- Haben mehrere Geräte denselben Namen (etwa „Deckenlampe“ in jedem Raum), schaltet der KI-Assistent bei verschleierten Namen nicht mehr versehentlich die falsche, und Rückfragen nennen den Raum.
+- Antworten von Claude und ChatGPT brechen bei längeren Fragen seltener leer oder gekürzt ab.
+- Ein Flow mit „KI fragen“ endet rechtzeitig mit einer verständlichen Meldung, die nennt, was schon geschaltet wurde, statt kommentarlos abgebrochen zu werden.
+- Eine sehr lange Antwort des KI-Assistenten blockiert die nächste Frage nicht mehr.
+- Eine falsch eingetragene Adresse des lokalen Modells führt jetzt zu einem Hinweis statt zu einem internen Fehler.
+
+**Anwesenheit im Netzwerk**
+
+- Ein neu eingetragenes Gerät in der Anwesenheit im Netzwerk gilt nicht mehr sofort als abwesend, wenn es beim ersten Versuch nicht antwortet – so lösen keine falschen „kommt nach Hause“-Abläufe mehr aus.
+
+**Startseite**
+
+- Wenn die Widget-Ansicht nicht geladen werden kann, erscheint jetzt ein Hinweis mit „Erneut versuchen“ statt der leeren Startansicht, über die man versehentlich alle gespeicherten Seiten überschreiben konnte.
+- Ein ausgeblendeter Gerätefehler bleibt jetzt ausgeblendet, solange das Gerät ihn meldet, statt nach spätestens 30 Sekunden wieder aufzutauchen.
+- Schlägt das Schalten oder Dimmen einzelner Lampen fehl, zeigt die Startseite sofort wieder ihren echten Zustand.
+- In der Ansicht „Spatial“ setzt „Ganz zeigen“ die Ansicht jetzt zurück, und „Ansicht“ zeigt nur noch, was dort wirkt.
+- In der Ansicht „Spatial“ erscheint das Wetter oben jetzt, sobald es geladen ist, und bleibt aktuell.
+- „Herauslösen“ erscheint im Gruppendialog nur noch dort, wo es wirkt, und funktioniert jetzt auch im Grundriss-Widget.
+- Der Lautsprecher im Gerätedialog zeigt Titel, Lautstärke und Wiedergabe jetzt live, auch wenn sie anderswo geändert werden.
+- Der Verlauf im Dialog „Stromverbrauch“ zeigt bei schnellem Umschalten immer den gewählten Zeitraum.
+- Filter und die Umschaltung Kacheln/Liste unter „Geräte“ lassen den Grundriss jetzt unverändert, statt ihn neu aufzubauen und den Zoom zurückzusetzen.
+- Geräte-Kacheln, Gerätezeilen und die Filter der Startseite lassen sich jetzt auch mit der Tastatur erreichen und öffnen.
+- Lehnt ein Gerät unter „Weitere Funktionen“ einen Wert ab, zeigt das Feld wieder den gültigen Wert.
+- In der Vollbild-Ansicht zählt ein Wächter-Hinweis nicht mehr zusätzlich als „Problem“.
+- Einheitliche Begriffe: „Kein Kontakt“ statt „Offline“, „Anhalten“ statt „Stop“; der Hinweis im leeren Raum nennt den Weg über System → Grundriss.
+
+**Widgets, Licht und Heizung**
+
+- Das Wetter-Widget sagt jetzt, warum es kein Wetter zeigt (ausgeschaltet, Ort nicht gefunden, Dienst nicht erreichbar), statt endlos „Wetter wird geladen …“ anzuzeigen.
+- Der Lichtdialog eines Raums baut sich bei Live-Meldungen nicht mehr ständig neu auf, behält den Tastaturfokus und zeichnet das Farbrad nicht mehr dauernd neu.
+- Schlägt das Starten oder Beenden einer Szene fehl, zeigt ComfyOS wieder die Szene an, die wirklich läuft; ein hängender Szenenbefehl gibt nach einer Minute auf.
+- „Duplizieren“ meldet jetzt, wenn eine Widget-Seite voll ist, statt die Kopie beim nächsten Laden still zu verlieren.
+- Das Pinnwand-Widget zählt Karten in der letzten Kanban-Spalte nicht mehr als offen.
+- Das Grundriss-Widget ohne Grundriss führt mit „Grundriss zeichnen“ direkt zum Editor.
+- Die Widgets für Ereignisse, Stromverlauf und Flows zeigen einen Ladefehler an, statt leer zu wirken.
+- Die Auswahl-Chips im Heizplan und die Raumauswahl im Szenen-Studio lassen sich jetzt per Tastatur bedienen.
+- Lampen, die sich nur schalten lassen, zeigen einen zutreffenden Hinweis statt eines Verweises auf die Hue Bridge.
+- Heizpläne lassen sich jetzt auch auf älteren iPads (Safari 13) aus einer Datei importieren.
+
+**Grundriss**
+
+- Mehrere Grundriss-Widgets auf einer Seite (eins je Stockwerk) zeichnen jetzt jeweils ihren eigenen Gebäudeschatten, ihre Geräteschatten und ihre Balkone, statt die des ersten Widgets zu übernehmen.
+- Ein angedocktes Gerät (Fensterkontakt, Thermostat), das du mit „Vom Plan nehmen“ oder „Löschen“ entfernst, landet wieder unter „Nicht platziert“ und beeinflusst Fenster und Heatmap nicht mehr.
+- Rückgängig nach zwei schnell aufeinanderfolgenden Verschiebungen im Grundriss-Editor stellt wieder einen sauberen Zustand her, statt das Gerät irgendwo auf dem halben Weg abzulegen.
+- Ein geschlossener Umriss mitten in einem Raum (Säule, Schacht, Raum im Raum) übernimmt nicht mehr Namen und Verknüpfung des umgebenden Raums und lässt sich antippen und auswählen.
+- Ein Doppeltipp auf die Startecke eines mit „Raum“ gezeichneten Raums löscht jetzt diese Ecke; der Raum bleibt geschlossen und behält Namen und Verknüpfung.
+- Der Schalter „Namen“ über dem Grundriss bleibt jetzt zuverlässig so, wie du ihn gestellt hast.
+- Beim Umbenennen eines verknüpften Raums im Grundriss-Editor springt der Cursor nicht mehr mitten im Wort aus dem Feld.
+- Im Grundriss-Editor platziert ein Rechtsklick kein Gerät mehr und beginnt keine Zeichnung mehr; langes Halten mit dem Finger beim Zeichnen verwirft die Wände nicht mehr.
+- Wenn du eine Wand löschst, verschwinden die Türen, Fenster und Heizkörper darauf mit ihr, statt frei im Plan stehen zu bleiben.
+- „Geräte verteilen“ meldet jetzt richtig, wenn schon alle Geräte platziert sind, statt pauschal auf fehlende Home-Base-Räume zu verweisen.
+
+**Spatial**
+
+- In der Ansicht „Spatial“ springt die Kamera nicht mehr alle 30 Sekunden auf die Startansicht zurück, und Punkte, die gerade unterwegs sind, verschwinden nicht mehr.
+- Raumnamen in „Spatial“ verlieren den Tastaturfokus nicht mehr, und ein Tippen darauf geht nicht mehr verloren, wenn gerade ein Gerät meldet.
+- Wenn du in „Spatial“ ein Gerät, eine Gruppe oder einen Hub antippst, bleiben Zoom und Ausschnitt erhalten, statt herauszuzoomen.
+- In „Spatial“ steigen die Datenleitungen zu einem Hub in einem anderen Stockwerk jetzt im Raum darunter auf, statt durch die Haustür und quer durchs Haus zu laufen.
+- Bei einer Gruppe, deren Geräte an verschiedenen Hubs hängen, laufen Meldungen in „Spatial“ jetzt zum richtigen Hub und werden dort unter „Netz“ gezählt.
+- Das Gruppensymbol in „Spatial“ wechselt seine Farbe jetzt zusammen mit dem Licht, sobald der Befehl angekommen ist.
+- Leitungen in „Spatial“ schneiden keine Wände mehr – auch keine schrägen: Sie laufen durch Türen und Durchgänge und queren eine Wand nur dort, wo gar keine Tür in den Raum führt.
+- Das Licht der Lampen scheint in „Spatial“ nicht mehr durch Wände, und das Dreieck unter jeder Lampe ist weg.
+- Die Ansicht „Spatial“ zuckt nicht mehr: Beim Antippen, Ziehen und Zoomen bleibt sie stehen, wo sie ist, statt zurückzuschwingen; beim Öffnen und nach einer Pause gibt es keinen Ruck mehr.
+- „Spatial“ ist auf dem Handy scharf gezeichnet – auch auf Geräten der Stufe „sparsam“.
+
+**Flow-Editor**
+
+- Schlägt das Speichern im Flow-Editor fehl, gehen deine Änderungen beim Verlassen nicht mehr still verloren: ComfyOS versucht es erneut und fragt nach, bevor es sie verwirft.
+- Escape im Flow-Editor hebt zuerst nur die Auswahl auf und schließt den Editor erst beim nächsten Druck.
+- Die Beschreibung eines Flows hat jetzt ein eigenes Textfeld mit bis zu 1000 Zeichen und lässt sich auch wieder ganz löschen.
+- Im Baustein „Gerätestatus“ bleibt die gewählte Eigenschaft samt Schwellwert erhalten, wenn du ein anderes Feld änderst.
+- Nach einer Unterbrechung der Verbindung (Handy im Ruhezustand, Neustart) zeigen Flow-Liste und Editor Wartezeiten und Zustände wieder aktuell an.
+- Der Flow-Import aus einer Datei funktioniert jetzt auch auf älteren iPads (iPadOS 13).
+- Die Flow-Benachrichtigung „Als Hinweis in der geöffneten App“ erscheint jetzt auf jeder Seite, nicht nur auf Startseite, Licht und Flow.
+- Kopieren mit Strg+C im Flow-Editor gibt jetzt gleich „Einfügen“ frei und meldet sich als normale Bestätigung statt als Warnung.
+- Bausteine aus der Palette und der ▶-Knopf auf einer Karte lassen sich jetzt auch per Tastatur (Enter/Leertaste) nutzen.
+- Der Baustein „Play“ als Bedingung zeigt keine überflüssige Beschriftung mehr und heißt auf der Karte „per Play gestartet“.
+- Ein fehlgeschlagener Testlauf über ▶ meldet seinen Fehler nur noch einmal.
+- Die Flow-Seite spricht jetzt durchgehend von „Flows“ statt von „Automatisierungen“.
+
+**Flows**
+
+- Eine langsame Aktion in einem Flow (etwa „KI fragen“ oder ein HTTP-Aufruf) hält die Auslöser der anderen Flows nicht mehr auf.
+- Der Flow-Baustein „HTTP-Aufruf“ bricht nach 15 Sekunden mit „Zeitüberschreitung“ ab, statt bei einem hängenden Ziel endlos zu warten.
+- Schaltet ein Flow einen Raum oder „Alle Lampen“ und ist keine Lampe erreichbar, meldet er jetzt einen Fehler (und löst „Flow-Fehler“ aus), statt still „0 Geräte an“ zu melden.
+- Zeitpunkt-Auslöser in der Stunde der Zeitumstellung (z. B. 02:30) feuern jetzt genau einmal: im Herbst nicht mehr doppelt, im Frühjahr nicht mehr gar nicht.
+- Ein Zeitpunkt-Auslöser geht nicht mehr verloren, wenn ComfyOS kurz vorher neu gestartet wurde.
+- Der Auslöser „Intervall“ hält seinen Takt: „alle 10 s“ wird nicht mehr zu etwa alle 12 s.
+- „Szene beenden“ mit nur einzelnen Lampen meldet jetzt „zum Beenden Räume oder Gruppen wählen“, statt still nichts zu tun.
+
+**Szenen und Heizpläne**
+
+- Eine Änderung am Heizplan oder an Zuhause/Abwesend, die du machst, während gerade ein Abgleich mit der Magenta-App läuft, geht nicht mehr verloren.
+- Eine dynamische Szene färbt nach dem Beenden oder nach einem Szenenwechsel keine Lampen mehr nach.
+- Eine Szene, die du auf eine einzelne Lampe legst, bleibt jetzt bestehen, auch wenn im Raum eine dynamische Szene läuft.
+- Wer einen Raum ausschaltet, beendet damit auch Gruppen-Szenen des Grundrisses in diesem Raum; sie schalten die Lampen beim späteren Beenden nicht wieder ein.
+- Ein Lichteffekt mit „Farbe der Szene“ nimmt jetzt für jede Lampe genau die Farbe, die sie in der Szene hat, auch mit gespeicherter Raumvariante.
+- Der Import von Heizplänen versteht jetzt auch Tagesbereiche mit Leerzeichen wie „Mo - Fr“.
+
+**Geräte und Live-Anzeige**
+
+- Entfernte Geräte lösen keine Live-Meldungen, Protokolleinträge oder Flow-Auslöser mehr aus.
+- Eine Seite, die mit den Live-Meldungen nicht mitkam, lädt jetzt sofort neu und nicht erst nach einer Pause.
+- Änderungen an Geräten, deren Plugin kurz nicht antwortete, erscheinen jetzt sofort, sobald es wieder antwortet.
+- Dynamische Szenen wie „Polarlicht“ und „Kerzenschein“ laufen jetzt auch in der Demo-Wohnung.
+- Bei verknüpften Geräten (z. B. ein Hue-Bewegungsmelder an der Home Base) zeigt ComfyOS jetzt Batterie, Leistung und Störungen des direkt angebundenen Geräts.
+- Die Liste der externen Verbindungen nennt jetzt auch die Push-Nachricht, wenn eine neue ComfyOS-Version gefunden wird.
+- Ein Gerät, das zusätzlich über einen Hub verknüpft ist, behält Übernahme, Raum und Namen, auch wenn die Verknüpfung später endet.
+- Die Demo-Wohnung wird wieder frisch angelegt und lässt sich starten, auch wenn frühere Demo-Sitzungen anderswo abgemeldet wurden oder abgelaufen sind.
+
+**Verläufe, Backup und Wetter**
+
+- Verlauf, Verbrauch und Ereignisprotokoll laden bei langen Aufzeichnungen deutlich schneller, und ComfyOS bleibt währenddessen bedienbar.
+- Bei sehr vielen Messwerten gehen die Aufzeichnungen des laufenden Monats nicht mehr verloren.
+- Schlägt das Wiederherstellen eines Backups mittendrin fehl (z. B. bei voller Speicherkarte), bleibt der bisherige Stand vollständig erhalten.
+- Nach dem Wiederherstellen eines Backups gelten die Flow-Variablen aus dem Backup und nicht mehr die alten.
+- Regen und Schnee auf dem Grundriss zeigen jetzt die tatsächliche Stärke; bisher wirkten sie etwa viermal zu schwach.
+- Der Stromverbrauch in kWh ist in der 7- und 31-Tage-Ansicht nicht mehr überhöht und passt zur 24-Stunden-Ansicht.
+
+**Update, Push und Wächter**
+
+- Abgelaufene Push-Anmeldungen von Browsern werden jetzt sofort entfernt und belegen keinen Platz mehr.
+- Bricht ein Update ab, entfernt ComfyOS auch die neu hinzugekommenen Dateien wieder und meldet verständlich, ob der alte Stand wiederhergestellt ist.
+- Ein zweites Update, das gestartet wird, während eines läuft, wird abgelehnt, statt die Installation zu stören.
+- Wächter-Benachrichtigungen lassen sich jetzt auch dann abschalten, wenn früher schon viele Browser sie abgeschaltet hatten.
+- Die Push-Nachricht eines Wächters nennt bei Geräten mit eigener Wartezeit jetzt die richtige Dauer.
+- Ein abgebrochener Upload eines Update-Pakets hinterlässt keine halbe Datei mehr in der Paketliste.
+
+**System und Einstellungen**
+
+- Nach dem Besuch des Grundriss-Editors unter System löschen Entf/Rücktaste und Strg+Z auf anderen Seiten nichts mehr im Grundriss, und der Reiter „Plugins“ aktualisiert sich wieder live.
+- Schalter, „Neu suchen“ und „Speichern“ in den Plugin-Kacheln funktionieren auch beim zweiten Besuch des Reiters „Plugins“ wieder, und Flow merkt sich wieder, welche Gruppen auf- oder zugeklappt sind.
+- Die Systemseite öffnet wieder, während das Serversetup läuft. „Dienst einrichten“ zeigt dabei Fortschritt und Protokoll bis zum Ende.
+- Nach „Zum Update“ springt die Systemseite nicht mehr bei jeder Einstellung zurück zur Update-Kachel.
+- Das Passwort des Umzugspakets wird verdeckt eingegeben, und nach dem Schließen des Dialogs lässt sich dasselbe Paket erneut wählen.
+- Die Pinnwand zeigt nach einem Neustart oder einer Verbindungslücke wieder alle Einträge, auch auf einem Wand-Tablet, das nie in den Hintergrund geht.
+- Lizenzdateien lassen sich auch auf älteren iPads (iPadOS 13) laden.
+- „Angaben kopieren“ auf der Diagnoseseite funktioniert auch über http://comfyos/.
+- Der Export des Umzugspakets lädt die Datei jetzt auch in Safari zuverlässig herunter.
+- Schlägt das Umschalten von HTTPS, der automatischen Update-Suche oder der Zuordnung Zuhause/Abwesend fehl, zeigt der Schalter wieder den gültigen Zustand.
+- Die Filter auf der Seite „Ereignisse“ reagieren sofort und lassen sich per Tastatur bedienen; ein fehlgeschlagenes Löschen eines Logs wird jetzt gemeldet.
+- Der Hinweis zu HTTPS empfiehlt jetzt eindeutig das Einschalten.
+
+**Bedienung**
+
+- Der Knopf „Automatisch“ erscheint nur noch beim Anordnen der Kacheln, ein versehentlicher Tipp löscht deine eigene Anordnung also nicht mehr.
+- Hinweise legen sich in der Ansicht „Grundriss“, im Vollbild-Grundriss und im Flow-Editor nicht mehr über die Kapsel und die Werkzeugknöpfe.
+- Der Knopf zum Ausblenden eines Hinweises im Geräte-Dialog ist leichter zu treffen und zeigt bei Tastaturbedienung einen Fokusrahmen.
+- Im Dialog „Schaltzentrale“ ragt die Beschriftung „Ganz zeigen“ auf schmalen Handys nicht mehr aus ihrem Knopf.
+- Die Rollladen-Knöpfe Öffnen, Anhalten und Schließen in einer Gerätekachel stehen etwas weiter auseinander und lassen sich sicherer treffen.
+
+**Anleitung**
+
+- Die Anleitung „Erste Schritte“ zeigt den richtigen Weg zum Grundriss-Editor (System → Grundriss).
+- README und Wiki sagen jetzt klar: Wetter und Warnungen laden aus dem Internet, sobald du eine Adresse einträgst, und lassen sich abschalten.
+
+### Hinweise
+
+- **Hue Bridge mit neuer Adresse:** Wenn du die Adresse der Bridge änderst, musst du die Link-Taste erneut drücken.
+- **Flows:** Der Baustein „HTTP-Aufruf“ bricht nach 15 Sekunden ab. Schaltet ein Flow einen Raum oder „Alle Lampen“ und ist keine Lampe erreichbar, gilt das jetzt als Fehler und löst „Flow-Fehler“ aus.
+- **Stromverbrauch:** Die kWh-Werte der 7- und 31-Tage-Ansicht fallen niedriger aus als bisher – die alten Werte waren zu hoch.
+- **Wettereffekte:** Regen und Schnee auf dem Grundriss wirken stärker als bisher.
+- **Für Plugin-Entwickler:** Die Plugin-API steht bei Revision 10. Ein Passwortfeld im Manifest muss auch unter `secrets` stehen.
+- Noch offen aus der Durchsicht, weil sie eine Entscheidung brauchen: Umbenennen von Geräten bis in die Home Base, zusätzliche Regler-Funktionen der FRITZ!Box (Aus/An, Boost, Fenster auf), weitere Matter-Gerätearten und ein stärkerer Schutz der PIN privater Notizen in Backups.
+
 ## 0.40.3 – 2026-12-20
 
 Feinschliff an „Spatial“ und am Grundriss-Editor.
@@ -31,7 +311,7 @@ ComfyOS sagt dir, wenn es eine neue Version gibt – und Gruppen sind in „Spat
 
 ### Hinweise
 
-- **Die automatische Suche ist aus, bis du sie einschaltest.** ComfyOS baut von sich aus weiterhin keine Verbindung ins Internet auf. Mit dem Schalter sieht GitHub einmal täglich deine IP-Adresse und die installierte Version – sonst nichts. Unter *System → Datenschutz* steht die Verbindung dann als „einmal täglich“.
+- **Die automatische Suche ist aus, bis du sie einschaltest.** ComfyOS baut von sich aus weiterhin keine Verbindung ins Internet auf. Mit dem Schalter sieht GitHub einmal täglich deine IP-Adresse und die installierte Version – sonst nichts. Unter *System → Externe Verbindungen* steht die Verbindung dann als „einmal täglich“.
 
 ## 0.40.1 – 2026-12-20
 
@@ -167,7 +447,7 @@ Eine Runde für Stabilität und Tempo – keine neuen Funktionen, dafür soll al
 
 ### Hinweise
 
-- Der KI-Assistent ist nach dem Update eingeschaltet, sendet aber nichts, solange kein Schlüssel (oder beim lokalen Modell keine Adresse) eingetragen ist. Unter *System → Datenschutz* siehst du, welcher Anbieter aktiv ist.
+- Der KI-Assistent ist nach dem Update eingeschaltet, sendet aber nichts, solange kein Schlüssel (oder beim lokalen Modell keine Adresse) eingetragen ist. Unter *System → Externe Verbindungen* siehst du, welcher Anbieter aktiv ist.
 - Eigene Plugins können ab jetzt Wetter und Sonnenzeiten lesen, einen Knopf in der oberen Leiste mitbringen und Flows Aktionen anbieten (Plugin-API Revision 9).
 
 ## 0.36.0 – 2026-12-08
@@ -195,7 +475,7 @@ Eine Runde für Stabilität und Tempo – keine neuen Funktionen, dafür soll al
 
 ### Verbessert
 
-- **Externe Verbindungen übersichtlicher.** Unter *System → Datenschutz* stehen die Verbindungen ins Internet jetzt in zwei Gruppen: „Aktiv“ und „Aus oder bei Bedarf“. Jede Gruppe lässt sich einklappen; der Punkt an ihrem Kopf zeigt auf einen Blick, ob gerade eine ihrer Verbindungen aktiv ist (grün) oder keine (grau), daneben die Anzahl. Die ruhenden Verbindungen sind anfangs eingeklappt.
+- **Externe Verbindungen übersichtlicher.** Unter *System → Externe Verbindungen* stehen die Verbindungen ins Internet jetzt in zwei Gruppen: „Aktiv“ und „Aus oder bei Bedarf“. Jede Gruppe lässt sich einklappen; der Punkt an ihrem Kopf zeigt auf einen Blick, ob gerade eine ihrer Verbindungen aktiv ist (grün) oder keine (grau), daneben die Anzahl. Die ruhenden Verbindungen sind anfangs eingeklappt.
 
 ## 0.35.2 – 2026-12-08
 

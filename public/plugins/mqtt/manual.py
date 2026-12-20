@@ -7,6 +7,9 @@ message would produce, so the rest of the plugin treats both alike.
 
 A manual device is deliberately simple: one state topic, optionally one command topic,
 two payloads for "on" and "off", and optionally the key of a JSON message that holds the value.
+A switchable device may report its state with other values than the commands it takes (Shelly
+Plus: ``"output": true`` on the status topic, ``on``/``off`` on the command topic); then the two
+state values are given as well.
 """
 from __future__ import annotations
 
@@ -54,6 +57,8 @@ class ManualDevice:
     payload_on: str = "ON"                  # also "open" for a contact and "motion" for a motion detector
     payload_off: str = "OFF"
     json_key: str = ""                      # the value is this key of a JSON message; empty = the whole payload
+    state_on: str = ""                      # value the state topic reports for "on"; empty = payload_on (switchable kinds)
+    state_off: str = ""
 
 
 def _checked_topic(topic: Any, what: str) -> str:
@@ -87,8 +92,12 @@ def checked(key: str, values: Mapping[str, Any]) -> ManualDevice:
         raise PluginError("JSON-Schlüssel: nur Buchstaben, Ziffern, _ und Punkte, z. B. „temperature“.")
     payload_on = str(values.get("payload_on") or "ON").strip()[:MAX_PAYLOAD_LENGTH]
     payload_off = str(values.get("payload_off") or "OFF").strip()[:MAX_PAYLOAD_LENGTH]
+    is_switchable = kind in SWITCHABLE_MANUAL_KINDS
+    state_on = str(values.get("state_on") or "").strip()[:MAX_PAYLOAD_LENGTH] if is_switchable else ""
+    state_off = str(values.get("state_off") or "").strip()[:MAX_PAYLOAD_LENGTH] if is_switchable else ""
     return ManualDevice(key=key, name=name, kind=kind, state_topic=state_topic, command_topic=command_topic,
-                        payload_on=payload_on, payload_off=payload_off, json_key=json_key)
+                        payload_on=payload_on, payload_off=payload_off, json_key=json_key, state_on=state_on,
+                        state_off=state_off)
 
 
 def to_entity(device: ManualDevice) -> Entity:
@@ -97,6 +106,10 @@ def to_entity(device: ManualDevice) -> Entity:
     identifier = IDENTIFIER_PREFIX + device.key
     value_template = "{{ value_json." + device.json_key + " }}" if device.json_key else None
     config: dict[str, Any] = {"payload_on": device.payload_on, "payload_off": device.payload_off}
+    if device.state_on:
+        config["state_on"] = device.state_on
+    if device.state_off:
+        config["state_off"] = device.state_off
     if device.state_topic:
         config["state_topic"] = device.state_topic
     if device.command_topic:

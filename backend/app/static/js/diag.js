@@ -172,10 +172,9 @@
           line.textContent = `${Math.round(1000 / mean)} Bilder je Sekunde · längster Abstand ${Math.round(worst)} ms · ${late} von ${gaps.length} Bildern verspätet`
         })
       } else if (act && act.act === 'copy') {
-        const text = summary()
-        const fallback = () => HO.toast('Kopieren nicht möglich – die Angaben stehen auf dieser Seite.', 'warn')
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => HO.toast('Angaben kopiert', 'ok'), fallback)
-        else fallback()
+        // HO.copy also works without HTTPS (through an invisible field) – the Clipboard API alone does not exist there
+        HO.copy(summary()).then(ok => ok ? HO.toast('Angaben kopiert', 'ok')
+          : HO.toast('Kopieren nicht möglich – die Angaben stehen auf dieser Seite.', 'warn'))
       }
     })
   }

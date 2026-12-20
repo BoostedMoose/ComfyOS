@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field
 from .. import core, demo, entitlements, events, flow_catalog, flow_engine, flow_import, flows_store, security
 
 router = APIRouter()
-OUTDATED = ("Diese Automatisierung stammt aus einer älteren ComfyOS-Version und kann nicht mehr genutzt werden – "
-            "bitte neu bauen und die alte löschen.")
+OUTDATED = ("Dieser Flow stammt aus einer älteren ComfyOS-Version und kann nicht mehr genutzt werden – "
+            "bitte neu bauen und den alten löschen.")
 
 
 class FlowName(BaseModel):
@@ -75,8 +75,8 @@ def _runnable_or_402(flow_id: str) -> None:
     reason = flow_engine.engine.paused.get(flow_id)
     if reason:
         raise entitlements.ProRequired("flow_pro_nodes" if reason == "pro" else "flows_active",
-                                       "Diese Automatisierung ist pausiert: " + (
-                                           "sie enthält Pro-Bausteine." if reason == "pro" else "über dem Limit aktiver Flows."))
+                                       "Dieser Flow ist pausiert: " + (
+                                           "er enthält Pro-Bausteine." if reason == "pro" else "über dem Limit aktiver Flows."))
 
 
 def _flow_or_404(flow_id: str, usable: bool = False) -> dict:
@@ -84,7 +84,7 @@ def _flow_or_404(flow_id: str, usable: bool = False) -> dict:
     or started."""
     f = flows_store.get(flow_id)
     if f is None:
-        raise HTTPException(404, "Automatisierung nicht gefunden")
+        raise HTTPException(404, "Flow nicht gefunden")
     if usable and flows_store.outdated(f):
         raise HTTPException(409, OUTDATED)
     return f
@@ -193,37 +193,47 @@ async def flows_import(request: Request, apply: bool = False):
         return result
     if not result["ok"]:
         raise HTTPException(400, "Die Datei enthält Fehler – bitte zuerst prüfen.")
-    done, switched = [], []
+    # Check the whole package first, then write – an error never leaves it half taken over
+    todo = []
     for e in result["flows"]:
         if not e.get("nodes"):
             continue
-        nodes, edges = e["nodes"], e["edges"]
-        fid = e["flow_id"]
-        old = flows_store.get(fid) if fid else None
-        entitlements.check_flow((old or {}).get("nodes") or [], nodes)
-        if old:
-            flows_store.save(fid, e["name"], nodes, edges, description=e["description"] or None)
-            action = "update"
-        else:
-            try:
-                fid = flows_store.create(e["name"], nodes, edges, enabled=False, description=e["description"] or None)["id"]
-            except ValueError as exc:
-                raise HTTPException(400, str(exc))
-            action = "create"
-        was = bool(old and old.get("enabled"))
-        if e["enabled"] and not was:   # switch on only if the plan allows it – otherwise the flow stays off
-            try:
-                entitlements.check_enable(flows_store.get(fid), [f for f in flows_store.all_flows() if not flows_store.outdated(f)])
-                flows_store.set_enabled(fid, True)
-                switched.append(fid)
-            except entitlements.ProRequired:
-                pass   # the plan does not allow it: the flow stays off
-        elif was and not e["enabled"]:
-            flows_store.set_enabled(fid, False)
-        done.append({"name": e["name"], "action": action, "nodes": e["node_count"]})
-    flow_engine.engine.reload()
-    for fid in switched:
-        flow_engine.engine.flow_enabled(fid)
+        old = flows_store.get(e["flow_id"]) if e["flow_id"] else None
+        entitlements.check_flow((old or {}).get("nodes") or [], e["nodes"])
+        todo.append((e, old))
+    new = sum(1 for _, old in todo if not old)
+    if new and len(flows_store.all_flows()) + new > flows_store.MAX_FLOWS:
+        raise HTTPException(400, f"Höchstens {flows_store.MAX_FLOWS} Flows.")
+    done, switched = [], []
+    try:
+        for e, _ in todo:
+            nodes, edges = e["nodes"], e["edges"]
+            fid = e["flow_id"]
+            old = flows_store.get(fid) if fid else None   # read anew: an earlier entry of the file may have changed it
+            if old:
+                flows_store.save(fid, e["name"], nodes, edges, description=e["description"] or None)
+                action = "update"
+            else:
+                try:
+                    fid = flows_store.create(e["name"], nodes, edges, enabled=False, description=e["description"] or None)["id"]
+                except ValueError as exc:
+                    raise HTTPException(400, str(exc))
+                action = "create"
+            was = bool(old and old.get("enabled"))
+            if e["enabled"] and not was:   # switch on only if the plan allows it – otherwise the flow stays off
+                try:
+                    entitlements.check_enable(flows_store.get(fid), [f for f in flows_store.all_flows() if not flows_store.outdated(f)])
+                    flows_store.set_enabled(fid, True)
+                    switched.append(fid)
+                except entitlements.ProRequired:
+                    pass   # the plan does not allow it: the flow stays off
+            elif was and not e["enabled"]:
+                flows_store.set_enabled(fid, False)
+            done.append({"name": e["name"], "action": action, "nodes": e["node_count"]})
+    finally:
+        flow_engine.engine.reload()   # also after an error on the way: the engine runs what is stored now
+        for fid in switched:
+            flow_engine.engine.flow_enabled(fid)
     events.log("flow", f"Flows importiert: {', '.join(d['name'] for d in done)}")
     return {"ok": True, "done": done}
 
@@ -299,7 +309,7 @@ async def flows_duplicate(flow_id: str):
     try:
         f = flows_store.duplicate(flow_id)
     except KeyError:
-        raise HTTPException(404, "Automatisierung nicht gefunden")
+        raise HTTPException(404, "Flow nicht gefunden")
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     flow_engine.engine.reload()
@@ -354,7 +364,7 @@ async def flows_play(flow_id: str, node_id: str):
     if n is None:
         raise HTTPException(404, "Play-Knopf nicht gefunden")
     if not f.get("enabled"):
-        raise HTTPException(409, "Diese Automatisierung ist ausgeschaltet.")
+        raise HTTPException(409, "Dieser Flow ist ausgeschaltet.")
     eng = _engine()
     if flow_id not in eng.flows:
         eng.reload()

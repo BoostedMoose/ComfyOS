@@ -19,11 +19,19 @@ when something was added.
   holds devices too – and the devices of a group are one diamond with their number (`drawGroup`; no ring of dots any
   more). A device knows the node its line ends at (`n.hubId`) and its hub (`n.via`); the readout of a stack lists
   every hub with its connection and its devices.
-  Since 0.40.3: a way never leads on through the outside (`waysTo`: a front door and a balcony door join no rooms);
+  Since 0.40.3: a way never leads on through the outside (then `waysTo`, since 0.41.0 the cost of the grid outside the home: a front door and a balcony door join no rooms);
   every way laid inside a room stays inside it (`keepIn` → `around`: around the inner corners of a room that is not
   convex); `rgbOf` reads `hsl(…)` too (an own accent colour); signals travel faster (`send`), and a lamp shows its
   light only when the dot of its command has arrived (`lampOn`, `arrive`, `hold`). Editor: the plan fills the width of
   its frame up to 0.8 of the screen height (`size`).
+  Since 0.41.0: walls block ways – all lines are routed on one grid against `M.solid`, the walls without doors and
+  passages (`HO.floorplan.castSegments`, the function `castNow` uses too; `dev/docs/interface.md`, "Routing like a
+  circuit board"); a wall is crossed only where no door leads into the room at all (`WALL` = 1e4). The light of the
+  lamps is thrown as in the plan (`HO.weatherFx.cast`). The scene element counts
+  the pieces of line that still cross a wall in `data-sp-cuts` (aim 0, for tests). The canvas draws at up to three
+  device pixels per CSS pixel, two on the economical tier (it saves frames, not sharpness). The slow drift of the idle
+  camera counts its own time (`driftT`, starts at 0, stands still while the tab is hidden), and a touch takes the drift
+  over into the goal (`holdView`) – the view no longer swings back.
 - **`tethers`** (new optional field of the plan, additive): `{device id: "hub:<id>"}` – the hub a device hangs on when
   it is not the one of its plugin. `floorplan_store._tethers` takes hub ids only (`HUB_ID`), at most `MAX_TETHERS`, and
   the field is only stored when there is one (an old plan reads and writes unchanged; `core/test_stores` 9). Whether the
@@ -40,10 +48,20 @@ when something was added.
   - **plan-wide settings** (name, address, weather, warnings, shadow, north, heat map, size of the drawing area):
     `planSettingsSheet()` behind "Einstellungen"; the handlers are the editor's own (`onChange`, `onInput`, `onAct`).
   - **rooms:** tool "Raum" drags a rectangle (four walls, then "Raum benennen"); a chosen room has "Löschen"
-    (`deleteRoom`: walls that border only this room go with their openings, shared walls stay).
+    (`deleteRoom`: walls that border only this room go with their openings, shared walls stay). Deleting walls (one,
+    several, or a room) takes the openings on them along, unless a wall that stays runs there too (`dropOpeningsOn`).
 - **Context menu:** `contextmenu` in the editor selects what lies under the pointer and opens `HO.contextMenu` with
   `menuItems()` – per kind of element, on empty space undo/redo, tools, "Objekt hier aufstellen", "Alles auswählen",
-  grid, settings. A draft is still cancelled by the right button. Every entry is also reachable without the menu.
+  grid, settings. A draft is still cancelled by the right button. Every entry is also reachable without the menu. Only
+  the main mouse button edits (pointerdown ignores the others); a `contextmenu` that follows a finger or pen press
+  (Android long press) keeps the draft.
+- **SVG ids per mount:** every id the plan's SVG defines carries the prefix `ns` of its mount (`uid('fp')`), because
+  `url(#…)` resolves in the whole document and two plan widgets (one per floor) sit on one page. This includes the
+  soft device shadow of `HO.perf.low` (`${ns}devsoft`) and the device-shadow clips (`${ns}clip<k>`).
+- **Rooms inside rooms:** a closed run of walls standing free inside a room is a face of its own; `computeFaces` gives
+  the enclosing face `holes` (label, anchors, hit area via evenodd and device-shadow clip leave them out) and `spot`
+  (its label without holes – `assign` gives the enclosing room back the anchor that still lies there, so drawing a
+  column inside a linked room keeps the room's name and link).
 - Lamp light stays in the editor (0.33); weather effects were never mounted there.
 
 ## Since 0.35.1 – "Objekt" instead of "Verbraucher"; boards are dragged onto Objekte
@@ -808,7 +826,7 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 - **Cold-air pulse in its own rhythm (`pulse`):** the SMIL animation at open windows is paused and advanced 8 times per
   second (low power: 4); during gestures and with a hidden tab it stands still.
 - **Economical shadows:** with `HO.perf.low` the floor plan draws shadows without SVG filters (halo from three borders,
-  device shadow as the gradient `#fpdevsoft`).
+  device shadow as the gradient `#<ns>devsoft`).
 - **Weather effects regulate themselves (`weather_fx.js`, `STEPS`):** every view measures delay and drawing time and takes
   back one step if needed (pixel density, frame rate, amount); from step 2 on the device remembers "low power" (`HO.perf.learnLow`).
   `stats.step` names the step (test, diagnosis).
@@ -824,7 +842,7 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   - **Layers (since 0.17.1, as of 0.26.1, from bottom to top):** daylight (even, by day) · snow cover/frost base tone and hoarfrost patches · puddles in rain · sunlight as a gentle gradient from the sun side (fades in at dusk, a low sun reaches further, heat intensifies it) · clouds (pre-drawn patches `blob()`: dark shadows in the sunlight by day, light veils at night) · fog banks · sun rays with the shadow shaft of the house · stars, rarely a shooting star · wind as a flow around the house (from 10 km/h) · rain in two depths, every drop ends in a drop ring (drizzle finer) · hail · snow in two depths · leaves from 15 km/h · frost glitter · thunderstorm. **Day and night blend smoothly:** `dark` = 0…1 from the sun elevation of `getSun()` (0° … −6°), at night everything is muted (`pk`). Every kind of weather shows something outside – also at night and also without particles (`ui_home` checks that).
   - **Margin around the house (since 0.18, since 0.19 not for clouds and fog):** precipitation, wind lines, sunshine, stars and lightning leave a narrow margin free around the building (`MARGIN`, soft transition `FEATHER`) – no drop and no glow sticks to the wall. **Clouds and fog reach up to the wall** (wish of the operator): they are drawn onto the main picture, everything with a margin onto a second picture in memory (`edgeCanvas`) that is punched out with the margin and laid on top (`onEdge`/`flushEdge`/`punch`).
   - **Wind (since 0.19):** clouds **and fog banks** move in wind direction (`windVec`: `wind_dir` + north of the plan). Precipitation always falls from top to bottom and only leans with the wind. **Wind lines from 10 km/h** (`WIND_FX_MIN` = 10/80, because `fx.wind` = km/h ÷ `weather.WIND_MAX_KMH`), few and delicate in light wind; leaves since 0.20.1 from 15 km/h (`LEAF_MIN`).
-  - **Layout of the home page (since 0.19.2, `overview.js`, title "ComfyOS" – since 0.19.3 only on the phone; on the desktop the bar at the top shows greeting and date (`setTitle`, `.pt-short`/`.pt-long`) and `#heroBox` is hidden because the sidebar already names "ComfyOS"; logo and name lead to the home page, `[data-home-link]`):** header line **without a tile** `#heroBox` (`heroHTML`: greeting and date, `.section-head` as for Flow/Heizplan/Szenen) → `#warnBox` → **one** main tile (`section.card.home-card`) with the floor plan (`.card-head` with `.fp-tools`, `#fpHost`, `#fpFoot`) and below it home/away including the heating routine (`homeHTML`, `#homeBox`) → `#infoBox` (`infoHTML` = `houseLightHTML`: tile "Licht & Szenen" with house scene and all lights on/off + `statsHTML`: key figures on their own). The overall state ("Alles OK"/"Handlungsbedarf" including reasons from `issuesOf`) is in the tile "Geräte online" (`button.stat.stat-status`, `data-act="issues"` → filter "Probleme"). `partial()` redraws `#heroBox`, `#homeBox` and `#infoBox`. That way the floor plan is visible as completely as possible on opening; new content belongs below the floor plan, not into the main tile.
+  - **Layout of the home page (since 0.19.2, `overview.js`, title "ComfyOS" – since 0.19.3 only on the phone; on the desktop the bar at the top shows greeting and date (`setTitle`, `.pt-short`/`.pt-long`) and `#heroBox` is hidden because the sidebar already names "ComfyOS"; logo and name lead to the home page, `[data-home-link]`):** header line **without a tile** `#heroBox` (`heroHTML`: greeting and date, `.section-head` as for Flow/Heizplan/Szenen) → `#warnBox` → **one** main tile (`section.card.home-card`) with the floor plan (`.card-head` with `.fp-tools`, `#fpHost`, `#fpFoot`) and below it home/away including the heating routine (`homeHTML`, `#homeBox`) → `#infoBox` (`infoHTML` = `houseLightHTML`: tile "Licht & Szenen" with house scene and all lights on/off + `statsHTML`: key figures on their own). Until 0.41.0 the overall state ("Alles OK"/"Handlungsbedarf" including reasons from `issuesOf`) was in the tile "Geräte online"; since then that tile is a plain count (`div.stat.stat-online`) and the watchers alone warn (key figure "Wächter", `interface.md` "Since 0.36"). `partial()` redraws `#heroBox`, `#homeBox` and `#infoBox`. That way the floor plan is visible as completely as possible on opening; new content belongs below the floor plan, not into the main tile.
   - **On the phone (≤ 560 px, since 0.19.2):** tools above the floor plan only as symbols (`.fp-tool .lbl` hidden, name in `title`/`aria-label`); below the floor plan the address stands alone in the first line, below it weather and warning sign in **one** line (`.fp-loc` → `.fp-addr` + `.fp-wxrow`; `ui_home` checks both).
   - **Frame across the whole tile width (since 0.19.1, home page only, view only):** `#fpHost .fp-wrap.view:not(.cam)` has negative side margins the size of the inner padding of the tile (`--card-pad` on `.card`), `floorplan.js` `size()` sets the width of the SVG to the whole width. If the height limits the plan, it stays the same size in the middle and the section becomes wider (`st.viewW` in plan units, `applyZoomBox` works with it) – the weather effects get the space in addition (`fxMask().box` = rectangle of the SVG). In the editor the frame stays exactly the plan; the full screen (`cam`) is untouched. `ui_home` checks margin and centre.
   - **Wind as a flow around the house (since 0.19.1, replaces the short straight strokes – they looked like rain falling upwards):**

@@ -31,6 +31,8 @@ class ManualDeviceRequest(BaseModel):
     payload_on: str = Field("ON", max_length=manual.MAX_PAYLOAD_LENGTH)
     payload_off: str = Field("OFF", max_length=manual.MAX_PAYLOAD_LENGTH)
     json_key: str = Field("", max_length=170)
+    state_on: str = Field("", max_length=manual.MAX_PAYLOAD_LENGTH)
+    state_off: str = Field("", max_length=manual.MAX_PAYLOAD_LENGTH)
 
 
 def build_router(plugin: "MqttPlugin") -> APIRouter:

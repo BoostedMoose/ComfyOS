@@ -20,6 +20,9 @@ Verified against a capture of the Magenta SmartHome app (iOS 6.7.12):
 
 Safety: after the Telekom rejected the password it is not sent again for LOGIN_BACKOFF_SECONDS.
 Otherwise it would go out with every sync round, and repeated failures can lock the account.
+A login that failed for another reason (network, server error) only pauses for LOGIN_RETRY_SECONDS.
+If the relay still refuses a freshly renewed token, the token is not renewed again for
+LOGIN_BACKOFF_SECONDS either – a new token does not help there, and the password would go out every round.
 """
 from __future__ import annotations
 
@@ -37,16 +40,29 @@ BACKEND_URL = "https://backend-prod.cloud.qivicon.com"
 RELAY_RPC_URL = "https://ris-prod.cloud.qivicon.com/gateway/json-rpc"    # from the app's configuration (endpoint.rpc, prod)
 CLIENT_ID = "m2Zm6rGPAc"
 SCOPE = "TB4DAJ7S"
-LOGIN_BACKOFF_SECONDS = 1800             # after a rejected password login
+LOGIN_BACKOFF_SECONDS = 1800             # after a rejected password login, or a relay that refuses a fresh token
+LOGIN_RETRY_SECONDS = 60                 # after a login that failed without a rejection (network, server error)
 DEFAULT_TOKEN_SECONDS = 28800
 RENEW_BEFORE_SECONDS = 600
-READ_ONLY_COMMANDS = ("getHeatingModes", "getHeatingTriggers", "listRooms", "listAutomations")
 
 ClientFactory = Callable[..., Any]       # returns an httpx.AsyncClient (PluginContext.http with the egress key bound)
 
 
 class TelekomError(PluginError):
     """The Telekom cloud or the heating plugin refused something (message for the user)."""
+
+
+class LoginRefused(TelekomError):
+    """The token endpoint rejected the credentials or the refresh token (HTTP 400/401/403)."""
+
+
+class RelayRefused(TelekomError):
+    """The cloud relay refused the app token (HTTP 401/403)."""
+
+
+class PluginRefused(TelekomError):
+    """The command reached the relay and came back as an error (JSON-RPC error or a state other than "ok") – not a
+    login or network failure."""
 
 
 def token_claims(token: str) -> dict[str, Any]:
@@ -84,6 +100,8 @@ class TelekomCloud:
         self.customer: dict[str, Any] = {}
         self._login_blocked_until = 0.0
         self._login_error = ""
+        self._login_refused = False              # was the last failed login a rejection of the password?
+        self._renew_blocked_until = 0.0          # relay refused a fresh token: no renewal on 401/403 until then
 
     async def close(self) -> None:
         """Close the HTTP client."""
@@ -118,7 +136,7 @@ class TelekomCloud:
                 detail = str(response.json().get("error_description") or response.json().get("error") or "")
             except Exception:
                 pass
-            raise TelekomError(f"Telekom-Anmeldung abgelehnt (HTTP {response.status_code})"
+            raise LoginRefused(f"Telekom-Anmeldung abgelehnt (HTTP {response.status_code})"
                                + (f": {detail}" if detail else ". Zugangsdaten prüfen."))
         if response.status_code >= 400:
             raise TelekomError(f"Telekom-Anmeldung antwortet mit HTTP {response.status_code}.")
@@ -135,7 +153,8 @@ class TelekomCloud:
         return body
 
     async def login(self) -> dict[str, Any]:
-        """Sign in with the password – at most once per LOGIN_BACKOFF_SECONDS after a rejection.
+        """Sign in with the password – at most once per LOGIN_BACKOFF_SECONDS after a rejection, at most once per
+        LOGIN_RETRY_SECONDS after a failure that was no rejection (network, server error).
 
         New credentials mean a new object, so a corrected password is tried at once.
         """
@@ -143,6 +162,8 @@ class TelekomCloud:
             raise TelekomError("Telekom-Benutzername und -Passwort erforderlich.")
         wait_seconds = self._login_blocked_until - time.time()
         if wait_seconds > 0:
+            if not self._login_refused:
+                raise TelekomError(f"{self._login_error} Nächster Anmeldeversuch in {int(wait_seconds) + 1} s.")
             raise TelekomError(f"{self._login_error} Nächster Anmeldeversuch in {int(wait_seconds // 60) + 1} Min. "
                                "(Schutz vor Sperre des Telekom-Kontos) – Zugangsdaten unter System prüfen.")
         try:
@@ -150,17 +171,20 @@ class TelekomCloud:
                                               "client_id": CLIENT_ID, "scope": SCOPE, "grant_type": "password"})
         except TelekomError as error:
             self._login_error = str(error)
-            self._login_blocked_until = time.time() + LOGIN_BACKOFF_SECONDS
+            self._login_refused = isinstance(error, LoginRefused)
+            self._login_blocked_until = time.time() + (LOGIN_BACKOFF_SECONDS if self._login_refused else LOGIN_RETRY_SECONDS)
             raise
 
     async def refresh(self) -> dict[str, Any]:
-        """Renew the token with the refresh token; fall back to the password login."""
+        """Renew the token with the refresh token; fall back to the password login only if the refresh token is
+        missing or rejected (a network failure is passed on – a password login would not get through either)."""
         if not self.refresh_token:
             return await self.login()
         try:
             return await self._token_request({"refresh_token": self.refresh_token, "client_id": CLIENT_ID,
                                               "scope": SCOPE, "grant_type": "refresh_token"})
-        except TelekomError:
+        except LoginRefused:
+            self.refresh_token = None             # spent or revoked: the next renewal signs in with the password
             return await self.login()
 
     async def token(self) -> str:
@@ -210,11 +234,16 @@ class TelekomCloud:
                                              "Accept": "application/json, text/plain, */*",
                                              "QIVICON-ServiceGatewayId": gateway_id})
         if response.status_code in (401, 403):
-            if retry:                     # the server may have dropped the token: sign in once more
-                self.access_token = None
-                await self.login()
-                return await self.plugin_call(command, gateway_id, params, retry=False)
-            raise TelekomError(f"Relay weist den App-Token ab (HTTP {response.status_code}).")
+            if retry and time.time() >= self._renew_blocked_until:   # the server may have dropped the token: renew it once
+                await self.refresh()
+                try:
+                    return await self.plugin_call(command, gateway_id, params, retry=False)
+                except RelayRefused:
+                    # a fresh token is refused too (e.g. a gateway not linked to the account): renewing again
+                    # in every round would only send the password over and over
+                    self._renew_blocked_until = time.time() + LOGIN_BACKOFF_SECONDS
+                    raise
+            raise RelayRefused(f"Relay weist den App-Token ab (HTTP {response.status_code}).")
         if response.status_code == 404:
             raise TelekomError("Relay kennt das Gateway nicht (404) – Gateway-ID prüfen.")
         if response.status_code >= 400:
@@ -223,13 +252,13 @@ class TelekomCloud:
         entry = data[0] if isinstance(data, list) and data else data
         if isinstance(entry, dict) and entry.get("error"):
             error = entry["error"]
-            raise TelekomError(f"Plugin-Fehler {error.get('code', '')}: {error.get('message', error)}")
+            raise PluginRefused(f"Plugin-Fehler {error.get('code', '')}: {error.get('message', error)}")
         result = entry.get("result", entry) if isinstance(entry, dict) else entry
         if isinstance(result, dict) and result.get("state") not in (None, "ok"):
             detail = result.get("result")
             if isinstance(detail, list):
                 detail = "; ".join(str(part) for part in detail)
-            raise TelekomError(f"Plugin meldet '{result.get('state')}' bei {command}: {detail}")
+            raise PluginRefused(f"Plugin meldet '{result.get('state')}' bei {command}: {detail}")
         return result
 
     # -- heating plans through the plugin ------------------------------------
@@ -268,21 +297,3 @@ class TelekomCloud:
     async def rename_heating_mode(self, gateway_id: str, mode_key: str, name: str) -> Any:
         """Rename a heating mode."""
         return await self.plugin_call("changeNameOfHeatingMode", gateway_id, {"heatingMode": mode_key, "heatingModeName": name})
-
-    async def explore_plugin(self, gateway_id: str) -> list[dict[str, Any]]:
-        """Run the read-only commands of the heating plugin, for diagnostics."""
-        report = []
-        for command in READ_ONLY_COMMANDS:
-            entry: dict[str, Any] = {"command": command}
-            try:
-                entry.update(ok=True, sample=await self.plugin_call(command, gateway_id))
-            except Exception as error:
-                entry.update(ok=False, error=str(error) if isinstance(error, PluginError) else type(error).__name__)
-            report.append(entry)
-        return report
-
-    def summary(self) -> dict[str, Any]:
-        """Technical facts only – no names, addresses or customer numbers."""
-        claims = token_claims(self.access_token or "")
-        return {"application_id": application_id(self.access_token or ""), "audience": claims.get("aud"),
-                "expires_in_h": round(max(0.0, self.expires_at - time.time()) / 3600, 1), "gateways": self.gateway_ids()}

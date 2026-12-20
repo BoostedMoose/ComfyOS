@@ -2,7 +2,7 @@
 
 Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst – die lokale Smart-Home-Zentrale für Philips Hue, FRITZ!Box, Magenta SmartHome Home Base, Zigbee2MQTT, Matter und Sonos. Jede Seite steht für sich. Du musst nichts von vorne nach hinten lesen.
 
-> Die Installation fehlt hier noch mit Absicht: Sie wird mit dem Docker-Image (Version 0.26) neu beschrieben. Die Seiten setzen voraus, dass ComfyOS bereits läuft.
+> Die Installation steht im [README unter „Installation“](../../README.md#installation). Die Seiten setzen voraus, dass ComfyOS bereits läuft.
 
 ## Nutzen
 
@@ -11,7 +11,7 @@ Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst – die lokale Smar
 | [Erste Schritte](01-erste-schritte.md) | Passwort festlegen, erstes Plugin, Grundriss, Räume – in dieser Reihenfolge |
 | [Grundbegriffe](02-grundbegriffe.md) | Plugin, Raum, Szene, Flow, Heizroutine … kurz erklärt |
 | [Plugins einrichten](03-plugins.md) | Home Base, FRITZ!Box, Hue, MQTT, Matter, Sonos, Netzwerk |
-| [Startseite und Widgets](04-startseite-und-widgets.md) | Home (Grundriss als Schaltzentrale), Details, Widget-Ansicht, Raumkarten |
+| [Startseite und Widgets](04-startseite-und-widgets.md) | Spatial (Grundriss als Schaltzentrale), Klassisch, Widgets, Raumkarten |
 | [Grundriss](05-grundriss.md) | Wände zeichnen, Geräte platzieren, Heatmap, Wetter |
 | [Licht und Szenen](06-licht-und-szenen.md) | Lampen, Szenen, Raumvarianten, Effekte, Gerätesperre |
 | [Flow](07-flow.md) | Automationen bauen, testen und verstehen |
@@ -34,4 +34,4 @@ Hier steht, wie du ComfyOS einrichtest, nutzt und erweiterst – die lokale Smar
 
 ## Ausprobieren ohne eigene Geräte
 
-Unter *System → Einstellungen → Demo-Wohnung ansehen* öffnet ComfyOS eine Beispielwohnung mit sieben Räumen, rund 40 Geräten, Szenen, Heizplan und Flows. Nur deine Sitzung wechselt in die Demo. Deine Wohnung und deine Automationen laufen unverändert weiter, und was du in der Demo änderst, bleibt dort. Alle Bilder in diesem Wiki stammen aus der Demo-Wohnung.
+Unter *System → Einstellungen → Demo-Wohnung ansehen* öffnet ComfyOS ein Beispielhaus mit vier Stockwerken, 13 Räumen, über 50 Geräten, Szenen, Heizplan und Flows. Nur deine Sitzung wechselt in die Demo. Deine Wohnung und deine Flows laufen unverändert weiter, und was du in der Demo änderst, bleibt dort. Alle Bilder in diesem Wiki stammen aus der Demo-Wohnung.

@@ -130,6 +130,8 @@ JS_FORBIDDEN = {
     "Promise.any (from Safari 14)": r"Promise\.any\(",
     "WeakRef (from Safari 14.1)": r"\bWeakRef\b",
     "Intl.RelativeTimeFormat/ListFormat (from Safari 14/14.1)": r"Intl\.(RelativeTimeFormat|ListFormat|Segmenter|DisplayNames)",
+    # a chosen file (heating.js `f`, settings.js `t.files[0]`); Response.text() (`r`, `res`) stays allowed
+    "Blob.text() (from Safari 14)– use HO.readText or FileReader": r"\b(f|file|blob)\.text\(\)|\bfiles\[\w+\]\.text\(\)",
 }
 found = hits(JS_FILES, JS_FORBIDDEN)
 assert not found, "script that does not run in Safari 13:\n  " + "\n  ".join(found)

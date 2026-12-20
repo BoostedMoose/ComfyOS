@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Mapping, Sequence
 
 from . import tasks
+from .plugin_api import PluginError
 
 MAX_LINE_BYTES = 1024 * 1024      # one line in either direction
 MAX_LINES_PER_SECOND = 1000       # from the helper program; above this it is terminated
@@ -53,8 +54,9 @@ FIXED_ENV = ("HOME", "LANG")      # set by the core itself; a plugin cannot over
 _helpers: dict[str, "Helper"] = {}     # at most one helper program per plugin
 
 
-class HelperError(Exception):
-    """A helper program cannot be started or was terminated – the text is written for the user."""
+class HelperError(PluginError):
+    """A helper program cannot be started, is not running right now or was terminated – the text is written for the
+    user. A PluginError, as `plugin_api.Helper.send` promises the plugin."""
 
 
 def task_name(plugin_id: str) -> str:
@@ -228,10 +230,11 @@ class Helper:
             self._note_error()
 
     def _note_error(self) -> None:
-        """Count an error line and report it now and then – without its content."""
+        """Count an error line and report it now and then – without its content. The reason stays the same, so the
+        event log takes it at most every `tasks.REPORT_EVERY` seconds; the counter goes into the text."""
         self.errors += 1
         if self.errors == 1 or self.errors % REPORT_ERRORS_EVERY == 0:
-            tasks.report(task_name(self.plugin_id), f"{self.errors} Zeilen", "Beiprogramm meldet Fehler")
+            tasks.report(task_name(self.plugin_id), "Fehlerzeilen", f"Beiprogramm meldet Fehler – {self.errors} Zeilen seit dem Start")
 
 
 async def _end(process: asyncio.subprocess.Process) -> None:

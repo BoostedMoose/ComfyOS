@@ -6,9 +6,9 @@
    plugin, and everything it wants kept goes back to the plugin:
 
      stdin   one JSON object per line from the plugin  (storage, start, endpoints, update, commissioning,
-             remove_fabric, pair, unpair, invoke, reply)
+             remove_fabric, pair, unpair, invoke, reply, shutdown)
      stdout  one JSON object per line to the plugin    (ready, storage, started, pairing, fabrics, command,
-             node, node_removed, attribute, result, error)
+             node, node_removed, attribute, result, stopped, error)
      stderr  silent (ComfyOS discards it). Set COMFYOS_MATTER_LOG=notice when running by hand to see the log.
 
    Two Matter nodes live in this process:
@@ -29,8 +29,8 @@ import './setup.mjs'
 import { createInterface } from 'node:readline'
 
 import {
-  ControllerBehavior, Endpoint, Environment, Logger, MemoryStorageDriver, ServerNode, StorageService, VendorId, fromJson,
-  toJson
+  ControllerBehavior, Endpoint, Environment, Logger, MemoryStorageDriver, Seconds, ServerNode, StorageService, VendorId,
+  fromJson, toJson
 } from '@matter/main'
 import {
   BridgedDeviceBasicInformationServer, OccupancySensingServer, SmokeCoAlarmServer, ThermostatServer, WindowCoveringServer
@@ -42,7 +42,7 @@ import {
 } from '@matter/main/devices'
 import { AggregatorEndpoint } from '@matter/main/endpoints'
 import { DeviceCommissioner, FabricManager } from '@matter/main/protocol'
-import { FabricIndex, QrCode, StatusCode, StatusResponseError } from '@matter/main/types'
+import { FabricIndex, QrCode, QrPairingCodeCodec, StatusCode, StatusResponseError } from '@matter/main/types'
 
 // ---------------------------------------------------------------------------------------------------------
 // Limits and constants
@@ -53,11 +53,14 @@ const MAX_LINE = 1024 * 1024             // bytes; ComfyOS ends a helper that pr
 const STORAGE_CHUNK = 200 * 1024         // bytes of storage operations per `storage` message
 const STORAGE_FLUSH_MS = 25              // collect storage writes this long before sending them
 const REPLY_TIMEOUT_MS = 8000            // how long a controller's command waits for the plugin's answer
+const PAIR_DISCOVERY = Seconds(90)       // how long `pair` looks for the device; the plugin waits longer (PAIR_TIMEOUT_SECONDS)
 const NODE_REPORT_MS = 150               // collect attribute changes of a controller device this long
 const SHUTDOWN_LIMIT_MS = 3000           // after stdin closed, exit at the latest after this time
 const AGGREGATOR_NUMBER = 1
 const COLOR_MODE_XY = 1                  // ColorControl.ColorMode.CurrentXAndCurrentY
 const COLOR_MODE_TEMPERATURE = 2         // ColorControl.ColorMode.ColorTemperatureMireds
+const COLOR_UP = 1                       // ColorControl.MoveMode.Up and ColorControl.StepMode.Up
+const MAX_XY = 0xFEFF                    // highest value of ColorControl currentX/currentY
 const SYSTEM_MODE_HEAT = 4               // Thermostat.SystemMode.Heat
 const HEATING_ONLY = 2                   // Thermostat.ControlSequenceOfOperation.HeatingOnly
 const SMOKE_NORMAL = 0
@@ -186,7 +189,7 @@ let bridge = null                        // the bridge ServerNode
 let aggregator = null
 const shared = new Map()                 // endpoint number -> { endpoint, kind, signature }
 const waiting = new Map()                // command id -> resolve function, until the plugin's `reply` arrives
-const asking = new Set()                 // endpoint numbers with a command on its way (suppresses nested asks)
+const acceptedContexts = new WeakSet()   // action contexts of commands the plugin accepted (suppresses nested asks)
 const applying = new Set()               // endpoint numbers the helper is writing plugin values to right now
 const lockedNumbers = new Set()          // endpoint numbers of devices the user locked in ComfyOS
 let commandSeq = 0
@@ -194,40 +197,42 @@ let commandSeq = 0
 /* Ask the plugin to carry out what a controller wants and wait for its answer. Throws a Matter status error
    unless the plugin says "ok" – then the controller sees a failure and nothing changes here.
 
-   Behaviors call each other (a level command also switches on); only the outermost call of an endpoint asks. */
+   Behaviors call each other (a level command also switches on); only the outermost call of one command asks.
+   That is tracked per command (its action context), not per endpoint: a second command to the same endpoint –
+   "stop" while "up" still waits for the plugin, or two commands of one scene – asks on its own. Only the helper's
+   own writes of plugin values (offline, see applyShared) are never sent back to the plugin. */
 async function ask (behavior, state) {
-  const fabric = behavior.context && behavior.context.fabric !== undefined ? Number(behavior.context.fabric) : null
-  return askPlugin(behavior.endpoint.number, fabric, state)
+  const context = behavior.context
+  const number = behavior.endpoint.number
+  if (context && acceptedContexts.has(context)) return
+  if ((!context || context.offline) && applying.has(number)) return
+  const fabric = context && context.fabric !== undefined ? Number(context.fabric) : null
+  return askPlugin(number, fabric, state)
 }
 
 /* The same for a known endpoint number and fabric (used where no behavior is at hand any more). */
 async function askPlugin (number, fabric, state) {
-  if (asking.has(number) || applying.has(number)) return
   const id = ++commandSeq
-  asking.add(number)
-  try {
-    const answer = await new Promise(resolve => {
-      const timer = setTimeout(() => { waiting.delete(id); resolve('timeout') }, REPLY_TIMEOUT_MS)
-      waiting.set(id, status => { clearTimeout(timer); resolve(status) })
-      send({ type: 'command', id, number, state, fabric })
-    })
-    if (answer !== 'ok') {
-      throw new StatusResponseError('refused', answer === 'timeout' ? StatusCode.Timeout : StatusCode.Failure)
-    }
-  } finally {
-    asking.delete(number)
+  const answer = await new Promise(resolve => {
+    const timer = setTimeout(() => { waiting.delete(id); resolve('timeout') }, REPLY_TIMEOUT_MS)
+    waiting.set(id, status => { clearTimeout(timer); resolve(status) })
+    send({ type: 'command', id, number, state, fabric })
+  })
+  if (answer !== 'ok') {
+    throw new StatusResponseError('refused', answer === 'timeout' ? StatusCode.Timeout : StatusCode.Failure)
   }
 }
 
 /* Run the default logic of matter.js for an accepted command without asking again. */
 async function accepted (behavior, run) {
-  const number = behavior.endpoint.number
-  const nested = asking.has(number)
-  asking.add(number)
+  const context = behavior.context
+  if (!context) return run()
+  const nested = acceptedContexts.has(context)
+  acceptedContexts.add(context)
   try {
     return await run()
   } finally {
-    if (!nested) asking.delete(number)
+    if (!nested) acceptedContexts.delete(context)
   }
 }
 
@@ -277,7 +282,8 @@ function bridgedLevel (Base) {
   }
 }
 
-/* Color Control: white tone in mireds and colour as xy; nothing moves gradually. */
+/* Color Control: white tone in mireds and colour as xy; nothing moves gradually. Move and Step commands become one
+   target value like the level commands, so they too reach the plugin (matter.js would change only the bridge). */
 function bridgedColor (Base) {
   return class BridgedColorControlServer extends Base {
     async moveToColorTemperatureLogic (targetMireds, transitionTime) {
@@ -289,23 +295,59 @@ function bridgedColor (Base) {
       await ask(this, { x: targetX, y: targetY })
       return accepted(this, () => super.moveToColorLogic(targetX, targetY, 0))
     }
+
+    async moveColorTemperatureLogic (moveMode, rate, minimumMireds, maximumMireds) {
+      return this.moveToColorTemperatureLogic(moveMode === COLOR_UP ? maximumMireds : minimumMireds, 0)
+    }
+
+    /* One step warmer or cooler, within the limits the command names. */
+    async stepColorTemperatureLogic (stepMode, stepSize, transitionTime, minimumMireds, maximumMireds) {
+      const current = this.state.colorTemperatureMireds
+      const wanted = stepMode === COLOR_UP ? current + stepSize : current - stepSize
+      return this.moveToColorTemperatureLogic(Math.max(minimumMireds, Math.min(maximumMireds, wanted)), 0)
+    }
+
+    /* One step in x and y (signed step sizes). */
+    async stepColorLogic (stepX, stepY, transitionTime) {
+      const x = Math.max(0, Math.min(MAX_XY, this.state.currentX + stepX))
+      const y = Math.max(0, Math.min(MAX_XY, this.state.currentY + stepY))
+      return this.moveToColorLogic(x, y, 0)
+    }
+
+    // A colour that drifts until "stop" has no target to pass on; refused rather than changed in the bridge alone.
+    moveColorLogic (rateX, rateY) {
+      throw new StatusResponseError('no colour drift', StatusCode.Failure)
+    }
   }
 }
 
-/* Window Covering: a target position, or just a direction, or stop. */
+/* Window Covering: open, close and go-to become a target position for the plugin, stop is passed on as it is.
+   The commands themselves wait for the plugin, like on/off: matter.js runs a movement as a worker of its runtime,
+   and a refusal there would stop the whole runtime – bridge and controller – instead of failing the command. */
 function bridgedCovering (Base) {
   return class BridgedWindowCoveringServer extends Base {
-    async handleMovement (type, reversed, direction, targetPercent100ths) {
-      if (targetPercent100ths !== undefined && targetPercent100ths !== null) {
-        await ask(this, { position: targetPercent100ths })
-      } else {
-        await ask(this, { cover: direction === 1 ? 'up' : 'down' })     // MovementDirection.Open = 1
-      }
+    async upOrOpen () {
+      await ask(this, { position: 0 })
+      return accepted(this, () => super.upOrOpen())
     }
 
-    async handleStopMovement () {
-      await ask(this, { cover: 'stop' })
+    async downOrClose () {
+      await ask(this, { position: 10000 })
+      return accepted(this, () => super.downOrClose())
     }
+
+    async goToLiftPercentage (request) {
+      await ask(this, { position: request.liftPercent100thsValue })
+      return accepted(this, () => super.goToLiftPercentage(request))
+    }
+
+    async stopMotion () {
+      await ask(this, { cover: 'stop' })
+      return accepted(this, () => super.stopMotion())
+    }
+
+    // Nothing moves here: the plugin moves the device and reports where it is.
+    handleMovement (type, reversed, direction, targetPercent100ths) {}
   }
 }
 
@@ -834,13 +876,23 @@ async function startController (options) {
   }
 }
 
+/* What names the device to commission: the manual code as matter.js reads it, or the text of a QR code ("MT:…")
+   decoded into passcode and discriminator – matter.js itself only reads the manual code. */
+function pairingTarget (code) {
+  if (!code.startsWith('MT:')) return { pairingCode: code }
+  const payload = QrPairingCodeCodec.decode(code)[0]
+  return { passcode: payload.passcode, discriminator: payload.discriminator }
+}
+
 /* Commission a device with the code another controller's "share" function shows. Attestation that cannot be
-   verified offline is accepted and reported, never looked up on the internet. */
+   verified offline is accepted and reported, never looked up on the internet. The search ends after
+   PAIR_DISCOVERY, so the result always reaches the plugin while it still waits. */
 async function pair (message) {
   const findings = []
   try {
     const node = await controller.peers.commission({
-      pairingCode: String(message.code),
+      ...pairingTarget(String(message.code)),
+      timeout: PAIR_DISCOVERY,
       onAttestationFailure: found => {
         for (const finding of found || []) {
           const level = finding && typeof finding.level === 'string' ? finding.level : 'info'
@@ -867,7 +919,12 @@ async function unpair (message) {
     await node.decommission()
   } catch (error) {
     clean = false
-    await node.delete()
+    try {
+      await node.delete()
+    } catch (failure) {
+      if (debugLog) process.stderr.write(`unpair: ${failure && failure.stack}\n`)
+      return send({ type: 'result', id: message.id, ok: false, error: errorCode(failure) })
+    }
   }
   watched.delete(String(message.node))
   send({ type: 'node_removed', node: String(message.node) })
@@ -947,6 +1004,10 @@ function handle (message) {
     return
   }
   if (message.type === 'storage' && !started) return loadStorage(message)
+  if (message.type === 'shutdown') {
+    closeNodes().then(() => send({ type: 'stopped' }))
+    return
+  }
   if (message.type === 'pair' || message.type === 'invoke' || message.type === 'unpair') {
     if (!controller) return send({ type: 'result', id: message.id, ok: false, error: 'no_controller' })
     const run = message.type === 'pair' ? pair : message.type === 'invoke' ? invoke : unpair
@@ -964,17 +1025,30 @@ function handle (message) {
   queue = queue.then(task).catch(error => sendError(`${message.type}_failed`, error))
 }
 
-/* Close both nodes, send what storage still holds back, and exit. */
+let closing = null                      // closing both nodes, once: on `shutdown` from the plugin or when stdin closes
+
+/* Close both nodes and send what storage still holds back. The plugin asks for this with `shutdown` before it
+   stops, so it still receives the storage matter.js writes while closing; `stopped` tells it that all of it came. */
+function closeNodes () {
+  if (closing === null) {
+    closing = (async () => {
+      try {
+        if (controller) await controller.close()
+        if (bridge) await bridge.close()
+      } catch (error) {
+        sendError('shutdown_failed', error)
+      }
+      if (flushTimer !== null) clearTimeout(flushTimer)
+      flushStorage()
+    })()
+  }
+  return closing
+}
+
+/* Close both nodes (unless the plugin already had them closed) and exit. */
 async function shutdown () {
   setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref()     // never outlive ComfyOS, even if closing hangs
-  try {
-    if (controller) await controller.close()
-    if (bridge) await bridge.close()
-  } catch (error) {
-    sendError('shutdown_failed', error)
-  }
-  if (flushTimer !== null) clearTimeout(flushTimer)
-  flushStorage()
+  await closeNodes()
   process.stdout.write('', () => process.exit(0))
 }
 

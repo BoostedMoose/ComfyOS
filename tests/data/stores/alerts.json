@@ -191,6 +191,18 @@
    "exceptions": {}
   },
   {
+   "id": "sync",
+   "type": "sync",
+   "name": "",
+   "on": true,
+   "push": false,
+   "hold": 30,
+   "prop": null,
+   "kinds": [],
+   "devices": [],
+   "exceptions": {}
+  },
+  {
    "id": "c0000000007",
    "type": "range",
    "name": "Gefrierschrank zu warm",

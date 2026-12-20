@@ -1,6 +1,7 @@
 """History, event log and logs (statistics, export, deleting)."""
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime
 
@@ -16,20 +17,22 @@ router = APIRouter()
 
 @router.get("/api/history")
 async def api_history(device_id: str | None = None, hours: int = 24):
-    """Heating history of a device. The period is limited to 31 days and to what the plan allows."""
-    return history.series(device_id, entitlements.cap("history_hours", max(1, min(hours, 24 * 31))))
+    """Heating history of a device. The period is limited to 31 days and to what the plan allows. Reading the log
+    runs in a thread – it must not hold up the server."""
+    return await asyncio.to_thread(history.series, device_id,
+                                   entitlements.cap("history_hours", max(1, min(hours, 24 * 31))))
 
 
 @router.get("/api/history/rooms")
 async def api_history_rooms(hours: int = 24):
     """Heating history per room, with the same limits for the period."""
-    return history.room_series(entitlements.cap("history_hours", max(1, min(hours, 24 * 31))))
+    return await asyncio.to_thread(history.room_series, entitlements.cap("history_hours", max(1, min(hours, 24 * 31))))
 
 
 @router.get("/api/history/devices")
 async def api_history_devices():
     """Devices for which there is a heating history."""
-    return history.devices_with_history()
+    return await asyncio.to_thread(history.devices_with_history)
 
 
 @router.get("/api/power")
@@ -55,7 +58,8 @@ async def api_power_series(hours: int = 24, device_id: list[str] | None = Query(
     series per device (`series`). The series add up exactly to the sum per time bucket."""
     hours = entitlements.cap("history_hours", max(1, min(hours, 24 * 31)))
     ids = list(dict.fromkeys(str(i)[:160] for i in (device_id or []) if i))[:history.MAX_SERIES] or None
-    return {**history.power_series(hours, ids), "devices": history.power_devices()}
+    return {**await asyncio.to_thread(history.power_series, hours, ids),
+            "devices": await asyncio.to_thread(history.power_devices)}
 
 
 @router.get("/api/power/export", response_class=PlainTextResponse,
@@ -63,7 +67,7 @@ async def api_power_series(hours: int = 24, device_id: list[str] | None = Query(
 async def api_power_export(hours: int = 168):
     """Consumption history as CSV (time, watts) – for a spreadsheet."""
     hours = entitlements.cap("history_hours", max(1, min(hours, 24 * 31)))
-    data = history.power_series(hours)
+    data = await asyncio.to_thread(history.power_series, hours)
     lines = ["zeit;watt"]
     for p in data["points"]:
         lines.append(f"{datetime.fromtimestamp(p['t']).isoformat(timespec='minutes')};{p['w']:.1f}".replace(".", ","))
@@ -75,7 +79,7 @@ async def api_power_export(hours: int = 168):
 async def api_log_stats(category: str):
     """Size of a log category (400 for an unknown one)."""
     try:
-        return logstore.stats(category)
+        return await asyncio.to_thread(logstore.stats, category)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 
@@ -85,8 +89,8 @@ async def api_log_settings_get():
     """Sampling rate and retention period of the logs."""
     cfg = load_settings()
     return {
-        "sample_seconds": cfg.get("log_sample_seconds") or 300,
-        "retention_months": cfg.get("log_retention_months") or 13,
+        "sample_seconds": cfg.get("log_sample_seconds") or history._DEFAULT_SAMPLE,
+        "retention_months": cfg.get("log_retention_months") or logstore._DEFAULT_RETENTION,
     }
 
 
@@ -112,7 +116,7 @@ async def api_log_settings_put(body: LogSettings):
 async def api_log_export(category: str):
     """Eine Log-Kategorie als JSONL-Datei herunterladen."""
     try:
-        text = logstore.export_text(category)
+        text = await asyncio.to_thread(logstore.export_text, category)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return PlainTextResponse(text, headers={

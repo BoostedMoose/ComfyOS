@@ -89,6 +89,41 @@
     out.push(w.pts[w.pts.length - 1])
     return out
   }
+  /* The walls as what stands in the way – of light (castNow) and, in the view "Spatial", of a data line: segments
+     [ax, ay, bx, by] without the stretches the openings `cuts` ([{a, b, glass}]) take out of them. `solid` = what is
+     left of the walls, `glass` = the stretches of the cuts marked `glass`. An opening lies on its wall: at most 0.2
+     cells from it. (Up to 0.40.3 a part of castNow; a function of its own since 0.41.0, HO.floorplan.castSegments.) */
+  function castSegments(walls, cuts) {
+    // where c0 + c1·s lies between lo and hi on the stretch s = 0…1, or null
+    const range = (c0, c1, lo, hi) => {
+      if (Math.abs(c1) < 1e-9) return c0 >= lo && c0 <= hi ? [0, 1] : null
+      const s0 = (lo - c0) / c1, s1 = (hi - c0) / c1, from = Math.max(0, Math.min(s0, s1)), to = Math.min(1, Math.max(s0, s1))
+      return to - from > 1e-6 ? [from, to] : null
+    }
+    const solid = [], glass = [], near = 0.2
+    for (const w of walls) {
+      const f = flatten(w)
+      for (let i = 0; i < f.length - 1; i++) {
+        const p = f[i], q = f[i + 1], ex = q[0] - p[0], ey = q[1] - p[1]
+        if (Math.abs(ex) + Math.abs(ey) < 1e-6) continue
+        let keep = [[0, 1]]
+        for (const o of cuts) {
+          // the stretch of this piece of wall that lies within the opening: along it (strictly between its ends –
+          // a wall that only meets the jamb stays whole) and close to it
+          const ax = o.b[0] - o.a[0], ay = o.b[1] - o.a[1], L = Math.hypot(ax, ay), wx = p[0] - o.a[0], wy = p[1] - o.a[1]
+          const along = range((wx * ax + wy * ay) / (L * L), (ex * ax + ey * ay) / (L * L), 0.01 / L, 1 - 0.01 / L)
+          const off = along && range((ax * wy - ay * wx) / L, (ax * ey - ay * ex) / L, -near, near)
+          if (!off) continue
+          const from = Math.max(along[0], off[0]), to = Math.min(along[1], off[1])
+          if (to - from < 1e-6) continue
+          if (o.glass) glass.push([p[0] + ex * from, p[1] + ey * from, p[0] + ex * to, p[1] + ey * to])
+          keep = [].concat.apply([], keep.map(k => [[k[0], Math.min(k[1], from)], [Math.max(k[0], to), k[1]]].filter(part => part[1] - part[0] > 1e-6)))
+        }
+        for (const k of keep) solid.push([p[0] + ex * k[0], p[1] + ey * k[0], p[0] + ex * k[1], p[1] + ey * k[1]])
+      }
+    }
+    return { solid, glass }
+  }
   // Liegt der Punkt im Vieleck? (Strahl-Verfahren)
   function inside(poly, p) {
     let ins = false
@@ -127,29 +162,34 @@
     const q = [a[0] + dx * t, a[1] + dy * t]
     return { t, q, d: dist(p, q) }
   }
-  // free width of an area at the height of p (for the label)
-  function chord(poly, p) {
+  // free width of an area at the height of p (for the label); `holes` = rooms lying inside it
+  function chord(poly, p, holes) {
     let l = -Infinity, r = Infinity
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [xi, yi] = poly[i], [xj, yj] = poly[j]
-      if ((yi > p[1]) === (yj > p[1])) continue
-      const x = xi + (p[1] - yi) * (xj - xi) / (yj - yi)
-      if (x <= p[0]) l = Math.max(l, x); else r = Math.min(r, x)
+    for (const ring of [poly].concat(holes || [])) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j]
+        if ((yi > p[1]) === (yj > p[1])) continue
+        const x = xi + (p[1] - yi) * (xj - xi) / (yj - yi)
+        if (x <= p[0]) l = Math.max(l, x); else r = Math.min(r, x)
+      }
     }
     return isFinite(l) && isFinite(r) ? r - l : 2
   }
   const edgeDist = (poly, p) => Math.min(...poly.map((a, i) => project(p, a, poly[(i + 1) % poly.length]).d))
-  // label point: centroid, unless it lies outside or close to a wall (L shape, arcs)
-  function labelPoint(poly) {
-    const c = centroid(poly), bb = bbox(poly)
+  // Does the point lie in the area of a room – inside its outline, but not in a room that lies inside it (`holes`)?
+  const inArea = (poly, holes, p) => inside(poly, p) && !(holes || []).some(h => inside(h, p))
+  // label point: centroid, unless it lies outside, in a room inside this one (`holes`) or close to a wall (L shape, arcs)
+  function labelPoint(poly, holes) {
+    const c = centroid(poly), bb = bbox(poly), hs = holes || []
+    const gap = q => Math.min(edgeDist(poly, q), ...hs.map(h => edgeDist(h, q)))
     let best = null, bd = -1
     for (let i = 1; i < 24; i++) for (let j = 1; j < 24; j++) {
       const q = [bb.x + bb.w * i / 24, bb.y + bb.h * j / 24]
-      if (!inside(poly, q)) continue
-      const d = edgeDist(poly, q)
+      if (!inArea(poly, hs, q)) continue
+      const d = gap(q)
       if (d > bd) { bd = d; best = q }
     }
-    if (inside(poly, c) && edgeDist(poly, c) >= bd * 0.7) return c
+    if (inArea(poly, hs, c) && gap(c) >= bd * 0.7) return c
     return best || c
   }
 
@@ -232,17 +272,39 @@
       if (A > 0.05 && poly.length >= 3) faces.push({ poly, area: A })   // inner areas; the outer border has a negative area
     }
     faces.sort((a, b) => a.area - b.area)
-    for (const f of faces) f.label = labelPoint(f.poly)
+    // A closed run of walls that stands free inside a room (a column, a shaft, a room in a hall) is an area of its own;
+    // the room around it keeps its whole outline and gets it as a hole (`holes`): its label and its anchor stay outside
+    // of it. `spot` = where the label lay without the holes – the anchor a room had before the inner one was drawn.
+    for (const f of faces) {
+      // only the areas directly inside: one nested deeper is the hole of the area around it, not of this one
+      const inner = faces.filter(g => g.area < f.area && g.label && inside(f.poly, g.label))
+      const holes = inner.filter(g => !inner.some(h => h !== g && h.area > g.area && inside(h.poly, g.label))).map(g => g.poly)
+      f.holes = holes
+      f.label = labelPoint(f.poly, holes)
+      f.spot = holes.length ? labelPoint(f.poly) : f.label
+    }
     return faces
   }
-  // assign the room entries (name, link) to the areas – through their anchor point
+  // assign the room entries (name, link) to the areas – through their anchor point. An area with a room inside it first
+  // takes back the anchor that still lies where its label was before that room was drawn (`spot`), then every area –
+  // the smallest first – takes an anchor in its own area, not in the holes.
   function assign(faces, rooms) {
-    const used = new Set()
+    const used = new Set(), own = new Map()
+    const pick = cand => cand.sort((a, b) => (!!b.room_id - !!a.room_id))[0] || null
+    for (const f of faces) {
+      if (!(f.holes || []).length || rooms.some(r => inArea(f.poly, f.holes, [r.x, r.y]))) continue
+      const cand = rooms.filter(r => !used.has(r.id) && dist([r.x, r.y], f.spot) < 0.01)
+      // an older plan kept the anchor of a centred inner room at this very point: that room keeps the linked one
+      const shared = cand.length > 1 && faces.some(h => f.holes.indexOf(h.poly) >= 0 && dist(h.label, f.spot) < 0.01)
+      const room = shared ? cand.sort((a, b) => (!!a.room_id - !!b.room_id))[0] : pick(cand)
+      if (room) { used.add(room.id); own.set(f, room) }
+    }
     return faces.map(f => {
-      const cand = rooms.filter(r => !used.has(r.id) && inside(f.poly, [r.x, r.y]))
-        .sort((a, b) => (!!b.room_id - !!a.room_id))
-      const room = cand[0] || null
-      if (room) used.add(room.id)
+      let room = own.get(f) || null
+      if (!room) {
+        room = pick(rooms.filter(r => !used.has(r.id) && inArea(f.poly, f.holes, [r.x, r.y])))
+        if (room) used.add(room.id)
+      }
       return { face: f, room }
     })
   }
@@ -519,7 +581,7 @@
   const withHubs = list => (list || []).filter(d => !d.hub).concat(HO.hubs ? HO.hubs.rows() : [])
 
   HO.floorplan = {
-    computeFaces, assign, heatScale, floorsOf, turnPlan, flatten,
+    computeFaces, assign, heatScale, floorsOf, turnPlan, flatten, castSegments,
     // Are the effects of the devices (lamp light, sound waves – button "Effekte") switched on in this browser?
     effectsOn: () => readPref(EFFECTS_PREF, true),
     // Is anything drawn on any floor of this stored plan?
@@ -590,6 +652,9 @@
       // further down read and set both uniformly – gestures and buttons only know this form.
       const cam = opts.camera ? { cx: 0, cy: 0, s: 0, fit: 0, cw: 0, ch: 0 } : null
       const born = performance.now()     // when this plan was mounted (ms): effects that start with it do not fade in (syncFx)
+      // prefix of every id the SVG of this mount defines: url(#…) and href="#…" resolve in the whole document, so two
+      // plans on one page (a widget per floor) must not share ids
+      const ns = uid('fp')
       st.floorId = st.plan.floor.id
       // Floor plan as a widget (since 0.24): `embed` = the camera view inside a tile (labels sit at its edge, not below a
       // top bar), `still` = the section stays as it is – no panning, no zooming, the page scrolls over it; taps still count.
@@ -602,7 +667,12 @@
       // the plan as it is stored and handed out: a turned view turns it back first (since 0.31); and a plan that comes in
       const planOut = () => st.turn ? turnPlan(st.plan, -st.turn) : st.plan
       const turnIn = stored => st.turn ? turnPlan(stored, st.turn) : stored
-      const _flush = HO.debounce(() => { lastSnap = clone(st.plan); snapped = true; opts.onSave && opts.onSave(planOut()) }, 500)
+      // Save the plan 500 ms after the last change. Not in the middle of a drag in the editor: the undo base and the
+      // stored plan would be a half-dragged state – it waits until the drag is over (its end saves anyway).
+      const _flush = HO.debounce(() => {
+        if (st.drag) return _flush()
+        lastSnap = clone(st.plan); snapped = true; opts.onSave && opts.onSave(planOut())
+      }, 500)
       const save = () => {
         if (snapped) { undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift(); redoStack.length = 0; snapped = false }
         _flush()
@@ -1127,6 +1197,7 @@
         const button = e.target.closest('[data-floorstep]')
         if (button && !button.disabled) stepFloor(+button.dataset.floorstep)
       })
+      let downType = 'mouse'   // pointer of the last press on the plan in the editor: a long press of a finger is no right click
       // Right-click in the editor: while drawing it cancels the draft (since 0.30, wish of the operator) – a wall, a
       // stair, an opening or a deck in the making disappears. Otherwise it opens the menu of what lies under the
       // pointer (since 0.40): the element is selected and its actions stand right there; on the free area the menu
@@ -1134,7 +1205,10 @@
       wrap.addEventListener('contextmenu', e => {
         if (!st.editing) return
         e.preventDefault()
-        if (st.draft) { st.draft = null; return render() }
+        if (st.draft) {
+          if (downType !== 'mouse') return   // Android: holding a finger still while drawing keeps the draft
+          st.draft = null; st.drag = null; return render()
+        }
         const target = e.target.closest('[data-kind]'), kind = target && target.dataset.kind, id = target && target.dataset.id
         if (['dev', 'load', 'open', 'group', 'room', 'wall', 'deck', 'stair'].includes(kind) && id) { st.tool = 'select'; st.msel = []; st.armed = null; st.sel = { type: kind, id }; render() }
         else { st.sel = null; render() }
@@ -1490,18 +1564,20 @@
       function roomSVG({ face, room }, rb, u) {
         const info = room ? rb[roomKey(room)] : null, t = info ? info.temperature : null
         const fill = 'rgba(255,255,255,.035)'   // the temperature is shown by the heat map, not the room area
-        const d = 'M' + face.poly.map(p => p.join(' ')).join('L') + 'Z'
+        // a room inside this one is cut out (evenodd): it is neither filled twice nor hidden under this room's hit area
+        const ring = poly => 'M' + poly.map(p => p.join(' ')).join('L') + 'Z', holes = face.holes || []
+        const d = ring(face.poly) + holes.map(ring).join(''), rule = holes.length ? ' fill-rule="evenodd"' : ''
         const sel = room && isSel('room', room.id)
         // the highlight (pointing, tapping) is set by markRooms() – it is deliberately not in the markup, see renderSVG
         // under the camera the plan lies on the dotted ground of its frame (no sheet since 0.33): the floor of a room
         // covers it, the dots show only around the house – not in the editor, whose grid is needed inside the rooms
         const floor = cam && !st.editing ? `<path class="floor" d="${d}"/>` : ''
-        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}">${floor}<path class="body" d="${d}" fill="${fill}"/></g>`
+        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}"${rule}>${floor}<path class="body" d="${d}" fill="${fill}"/></g>`
       }
       // Label of a room in the editor: name and – if there is room – temperature, in a size fitting the scale.
       function roomTextSVG({ face, room }, rb, u) {
         const info = room ? rb[roomKey(room)] : null, t = info ? info.temperature : null
-        const [cx, cy] = face.label, room_w = chord(face.poly, face.label)
+        const [cx, cy] = face.label, room_w = chord(face.poly, face.label, face.holes)
         // the font grows with the scale (small screen = daintier) but stays legible
         const fpx = clamp(st.ppu * 0.42, 8.5, 11.5), tpx = clamp(st.ppu * 0.48, 9.5, 13.5), fs = fpx * u, tfs = tpx * u
         const showTemp = t != null && edgeDist(face.poly, face.label) * st.ppu > 18
@@ -1697,16 +1773,16 @@
         let copies = ''
         for (let i = N; i >= 0; i--) {
           const t = i / N, g = Math.round(255 * Math.min(1, 1 - t + 0.5 / N)), c = `rgb(${g},${g},${g})`
-          copies += `<use href="#fpshB" transform="translate(${r3(v[0] * t)} ${r3(v[1] * t)})" fill="${c}" stroke="${c}"/>`
+          copies += `<use href="#${ns}shB" transform="translate(${r3(v[0] * t)} ${r3(v[1] * t)})" fill="${c}" stroke="${c}"/>`
         }
         const box = `x="${r3(x0)}" y="${r3(y0)}" width="${r3(x1 - x0)}" height="${r3(y1 - y0)}"`
         // weather effects (Pro): clouds make the shadow weaker and softer – without the feature it stays as before
         const fx = st.editing ? null : fxNow(), cloud = fx ? clamp(+fx.cloud || 0, 0, 1) : 0
         // economical devices (HO.perf): the shadow stays, only without blur
-        const blur = cloud > 0.05 && !HO.perf.low ? `<filter id="fpshblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${r3(0.05 + cloud * 0.45)}"/></filter>` : ''
-        return `<defs><g id="fpshB" stroke-width="${r3(sw)}" stroke-linejoin="round" stroke-linecap="round">${body}</g>
-          <mask id="fpshmask" maskUnits="userSpaceOnUse" ${box}>${copies}</mask>${blur}</defs>
-          <g class="fp-shadow" opacity="${(SHADOW_DAY * Math.min(1, sun.el / 12) * (1 - 0.6 * cloud)).toFixed(2)}"${blur ? ' filter="url(#fpshblur)"' : ''}><rect ${box} mask="url(#fpshmask)"/></g>`
+        const blur = cloud > 0.05 && !HO.perf.low ? `<filter id="${ns}shblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${r3(0.05 + cloud * 0.45)}"/></filter>` : ''
+        return `<defs><g id="${ns}shB" stroke-width="${r3(sw)}" stroke-linejoin="round" stroke-linecap="round">${body}</g>
+          <mask id="${ns}shmask" maskUnits="userSpaceOnUse" ${box}>${copies}</mask>${blur}</defs>
+          <g class="fp-shadow" opacity="${(SHADOW_DAY * Math.min(1, sun.el / 12) * (1 - 0.6 * cloud)).toFixed(2)}"${blur ? ` filter="url(#${ns}shblur)"` : ''}><rect ${box} mask="url(#${ns}shmask)"/></g>`
       }
 
       /* Night: no cast shadow (no sun), but a soft, even halo around the building – it still stands out
@@ -1725,8 +1801,8 @@
           return `<g class="fp-shadow night" opacity="${(SHADOW_NIGHT * k).toFixed(2)}" fill="black" stroke="black"
             stroke-linejoin="round" stroke-linecap="round">${ring(1.5, 0.22)}${ring(1.0, 0.3)}${ring(0.5, 0.5)}</g>`
         }
-        return `<defs><filter id="fpshblur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="0.4"/></filter></defs>
-          <g class="fp-shadow night" opacity="${(SHADOW_NIGHT * k).toFixed(2)}" filter="url(#fpshblur)" fill="black" stroke="black"
+        return `<defs><filter id="${ns}shblur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="0.4"/></filter></defs>
+          <g class="fp-shadow night" opacity="${(SHADOW_NIGHT * k).toFixed(2)}" filter="url(#${ns}shblur)" fill="black" stroke="black"
             stroke-width="0.6" stroke-linejoin="round" stroke-linecap="round">${body}</g>`
       }
 
@@ -1742,25 +1818,27 @@
         for (const x of list) {
           const k = lay.findIndex(it => inside(it.face.poly, x.p))
           if (k < 0) continue
-          clips.set(k, lay[k].face.poly)
+          clips.set(k, lay[k].face)
           if (x.sym && x.sym.parts) {
             const body = x.sym.parts.map(part => `<path${part.cls === 'l' ? ' class="l"' : ''} d="${part.d}"/>`).join('')
             const turned = `<g transform="translate(${r3(x.p[0])} ${r3(x.p[1])}) rotate(${x.sym.rot}) scale(${x.sym.m.toFixed(5)}) translate(-24 -24)">${body}</g>`
-            out += `<g class="sym"${low ? '' : ' filter="url(#fpdevblur)"'} clip-path="url(#fpclip${k})">${turned}</g>`
+            out += `<g class="sym"${low ? '' : ` filter="url(#${ns}devblur)"`} clip-path="url(#${ns}clip${k})">${turned}</g>`
             continue
           }
           // economical devices (HO.perf): a soft gradient instead of a blur per symbol – looks almost the same
-          out += low ? `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2 + R * 0.9).toFixed(3)}" fill="url(#fpdevsoft)" clip-path="url(#fpclip${k})"/>`
-            : `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2).toFixed(3)}" filter="url(#fpdevblur)" clip-path="url(#fpclip${k})"/>`
+          out += low ? `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2 + R * 0.9).toFixed(3)}" fill="url(#${ns}devsoft)" clip-path="url(#${ns}clip${k})"/>`
+            : `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2).toFixed(3)}" filter="url(#${ns}devblur)" clip-path="url(#${ns}clip${k})"/>`
         }
         if (!out) return ''
-        const defs = [...clips].map(([k, poly]) => `<clipPath id="fpclip${k}"><path d="M${poly.map(p => p.join(' ')).join('L')}Z"/></clipPath>`).join('')
+        // the area of the room without the rooms inside it (`holes`, cut out by evenodd)
+        const ring = poly => `M${poly.map(p => p.join(' ')).join('L')}Z`
+        const defs = [...clips].map(([k, face]) => `<clipPath id="${ns}clip${k}"><path clip-rule="evenodd" d="${[face.poly].concat(face.holes || []).map(ring).join('')}"/></clipPath>`).join('')
         if (low) {
-          return `<defs>${defs}<radialGradient id="fpdevsoft"><stop offset="0" stop-color="black" stop-opacity=".75"/><stop offset=".45" stop-color="black" stop-opacity=".6"/>
+          return `<defs>${defs}<radialGradient id="${ns}devsoft"><stop offset="0" stop-color="black" stop-opacity=".75"/><stop offset=".45" stop-color="black" stop-opacity=".6"/>
             <stop offset=".75" stop-color="black" stop-opacity=".2"/><stop offset="1" stop-color="black" stop-opacity="0"/></radialGradient></defs>
             <g class="fp-devshadow soft">${out}</g>`
         }
-        return `<defs>${defs}<filter id="fpdevblur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="${(R * 0.45).toFixed(3)}"/></filter></defs>
+        return `<defs>${defs}<filter id="${ns}devblur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="${(R * 0.45).toFixed(3)}"/></filter></defs>
           <g class="fp-devshadow">${out}</g>`
       }
 
@@ -1798,10 +1876,10 @@
           treads += `<path class="tread" opacity="${(0.35 + 0.55 * t).toFixed(2)}" d="${shape.line([shape.point(t, -k), shape.point(t, k)])}"/>`
         }
         const side = sign => `<path class="side" d="${shape.line([shape.point(1, sign), shape.point(0, sign), shape.point(0, sign * (1 - narrow))])}Z"/>`
-        return `<defs><linearGradient id="fpwell${index}" gradientUnits="userSpaceOnUse" x1="${stair.b[0]}" y1="${stair.b[1]}" x2="${stair.a[0]}" y2="${stair.a[1]}">
+        return `<defs><linearGradient id="${ns}well${index}" gradientUnits="userSpaceOnUse" x1="${stair.b[0]}" y1="${stair.b[1]}" x2="${stair.a[0]}" y2="${stair.a[1]}">
             <stop offset="0" stop-color="black" stop-opacity="0"/><stop offset=".45" stop-color="black" stop-opacity=".35"/><stop offset="1" stop-color="black" stop-opacity=".92"/></linearGradient></defs>
           <g class="fp-stair well" data-kind="stairwell" data-id="${HO.esc(stair.id)}"><path class="hit" d="${shape.outline}"/><path class="pit" d="${shape.outline}"/>${side(-1)}${side(1)}${treads}
-            <path class="shade" d="${shape.outline}" fill="url(#fpwell${index})"/><path class="rim" d="${shape.outline}"/></g>`
+            <path class="shade" d="${shape.outline}" fill="url(#${ns}well${index})"/><path class="rim" d="${shape.outline}"/></g>`
       }
       // Run of a staircase as a unit vector, and whether a point lies on the staircase.
       const stairDir = stair => { const L = dist(stair.a, stair.b) || 1; return [(stair.b[0] - stair.a[0]) / L, (stair.b[1] - stair.a[1]) / L] }
@@ -1840,16 +1918,16 @@
           const path = pathOf(d) + 'Z', sel = isSel('deck', d.id)
           // the floor: planks of wood (long boards with staggered joints), square tiles, or plain without a pattern
           const lines = d.surface === 'plain' ? '' : d.surface === 'tiles' ? ['1', '1', 'M0 0H1M0 0V1'] : ['7', '1', 'M0 0H7M0 .5H7M2 0V.5M5.5 .5V1']
-          if (lines) defs += `<pattern id="fpplank${i}" width="${lines[0]}" height="${lines[1]}" patternUnits="userSpaceOnUse" patternTransform="rotate(${r3(turn)})"><path class="fp-plank" d="${lines[2]}"/></pattern>`
-          body += `<g class="fp-deck ${sel ? 'sel' : ''}" data-kind="deck" data-id="${HO.esc(d.id)}"><path class="floor" d="${path}"/>${lines ? `<path class="planks" d="${path}" fill="url(#fpplank${i})"/>` : ''}<path class="rail" d="${path}"/></g>`
+          if (lines) defs += `<pattern id="${ns}plank${i}" width="${lines[0]}" height="${lines[1]}" patternUnits="userSpaceOnUse" patternTransform="rotate(${r3(turn)})"><path class="fp-plank" d="${lines[2]}"/></pattern>`
+          body += `<g class="fp-deck ${sel ? 'sel' : ''}" data-kind="deck" data-id="${HO.esc(d.id)}"><path class="floor" d="${path}"/>${lines ? `<path class="planks" d="${path}" fill="url(#${ns}plank${i})"/>` : ''}<path class="rail" d="${path}"/></g>`
         })
         // economical devices (HO.perf) save the mask: there a deck drawn across a room shows through its floor
         const cut = lay.length > 0 && !HO.perf.low
         if (cut) {
-          defs += `<mask id="fpdeckcut" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" fill="white"/>${
+          defs += `<mask id="${ns}deckcut" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" fill="white"/>${
             lay.map(it => `<path d="M${it.face.poly.map(p => p.join(' ')).join('L')}Z" fill="black"/>`).join('')}</mask>`
         }
-        return `<defs>${defs}</defs><g class="fp-decks"${cut ? ' mask="url(#fpdeckcut)"' : ''}>${body}</g>`
+        return `<defs>${defs}</defs><g class="fp-decks"${cut ? ` mask="url(#${ns}deckcut)"` : ''}>${body}</g>`
       }
       // Editor: walls and decks of the neighbouring floor shine through faintly for orientation (can be switched off).
       function underlaySVG() {
@@ -1871,8 +1949,8 @@
         // the sheet of the plan: since 0.33 not drawn any more (the plan lies on the ground of its frame, without a
         // frame of its own) – it stays as the measure of the area for whoever asks where the plan lies
         let s = cam ? `<rect class="fp-plane" x="0" y="0" width="${W}" height="${H}"/>` : ''
-        s += `<defs><pattern id="fpdots" width="1" height="1" patternUnits="userSpaceOnUse"><circle class="fp-grid-dot" cx="0" cy="0" r="${1.3 * u}"/></pattern></defs>`
-        if (st.editing) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#fpdots)"/>`
+        s += `<defs><pattern id="${ns}dots" width="1" height="1" patternUnits="userSpaceOnUse"><circle class="fp-grid-dot" cx="0" cy="0" r="${1.3 * u}"/></pattern></defs>`
+        if (st.editing) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#${ns}dots)"/>`
         s += shadowSVG(lay) + underlaySVG() + decksSVG(lay)
         for (const it of lay) s += roomSVG(it, rb, u)
         if (heatOn()) {
@@ -1881,15 +1959,15 @@
           const cold = openWindows().map(o => {
             const sd = baseSide(o), L = dist(o.a, o.b) || 1, n = [-(o.b[1] - o.a[1]) / L * sd, (o.b[0] - o.a[0]) / L * sd], m = midOf(o.a, o.b)
             const r = clamp(L * 0.75, 1.2, 2.4)
-            return `<circle cx="${r3(m[0] + n[0] * 0.15)}" cy="${r3(m[1] + n[1] * 0.15)}" r="${r3(r)}" fill="url(#fpcold)">${REDUCED ? ''
+            return `<circle cx="${r3(m[0] + n[0] * 0.15)}" cy="${r3(m[1] + n[1] * 0.15)}" r="${r3(r)}" fill="url(#${ns}cold)">${REDUCED ? ''
               : `<animate attributeName="r" values="${r3(r * 0.7)};${r3(r * 1.15)};${r3(r * 0.7)}" dur="3.2s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`}</circle>`
           })
           if (cold.length) {
-            s += `<defs><radialGradient id="fpcold"><stop offset="0" stop-color="black"/><stop offset=".45" stop-color="black" stop-opacity=".85"/>
+            s += `<defs><radialGradient id="${ns}cold"><stop offset="0" stop-color="black"/><stop offset=".45" stop-color="black" stop-opacity=".85"/>
                 <stop offset="1" stop-color="black" stop-opacity="0"/></radialGradient>
-              <mask id="fpheatmask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" fill="white"/>${cold.join('')}</mask></defs>`
+              <mask id="${ns}heatmask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" fill="white"/>${cold.join('')}</mask></defs>`
           }
-          s += `<image class="fp-heat" href="${heatmapURL(lay)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"${cold.length ? ' mask="url(#fpheatmask)"' : ''}/>`
+          s += `<image class="fp-heat" href="${heatmapURL(lay)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"${cold.length ? ` mask="url(#${ns}heatmask)"` : ''}/>`
         }
         s += stairsSVG()
         s += '<!--fp-devshadow-->'   // device shadows: before the walls, so that those cover their edge
@@ -2260,34 +2338,7 @@
         }
         const key = JSON.stringify([st.floorId, st.plan.walls, cuts])
         if (castCache.key === key) return castCache.val
-        // where c0 + c1·s lies between lo and hi on the stretch s = 0…1, or null
-        const range = (c0, c1, lo, hi) => {
-          if (Math.abs(c1) < 1e-9) return c0 >= lo && c0 <= hi ? [0, 1] : null
-          const s0 = (lo - c0) / c1, s1 = (hi - c0) / c1, from = Math.max(0, Math.min(s0, s1)), to = Math.min(1, Math.max(s0, s1))
-          return to - from > 1e-6 ? [from, to] : null
-        }
-        const solid = [], glass = [], near = 0.2      // an opening lies on its wall: at most this far from it (cells)
-        for (const w of st.plan.walls) {
-          const f = flatten(w)
-          for (let i = 0; i < f.length - 1; i++) {
-            const p = f[i], q = f[i + 1], ex = q[0] - p[0], ey = q[1] - p[1]
-            if (Math.abs(ex) + Math.abs(ey) < 1e-6) continue
-            let keep = [[0, 1]]
-            for (const o of cuts) {
-              // the stretch of this piece of wall that lies within the opening: along it (strictly between its ends –
-              // a wall that only meets the jamb stays whole) and close to it
-              const ax = o.b[0] - o.a[0], ay = o.b[1] - o.a[1], L = Math.hypot(ax, ay), wx = p[0] - o.a[0], wy = p[1] - o.a[1]
-              const along = range((wx * ax + wy * ay) / (L * L), (ex * ax + ey * ay) / (L * L), 0.01 / L, 1 - 0.01 / L)
-              const off = along && range((ax * wy - ay * wx) / L, (ax * ey - ay * ex) / L, -near, near)
-              if (!off) continue
-              const from = Math.max(along[0], off[0]), to = Math.min(along[1], off[1])
-              if (to - from < 1e-6) continue
-              if (o.glass) glass.push([p[0] + ex * from, p[1] + ey * from, p[0] + ex * to, p[1] + ey * to])
-              keep = [].concat.apply([], keep.map(k => [[k[0], Math.min(k[1], from)], [Math.max(k[0], to), k[1]]].filter(part => part[1] - part[0] > 1e-6)))
-            }
-            for (const k of keep) solid.push([p[0] + ex * k[0], p[1] + ey * k[0], p[0] + ex * k[1], p[1] + ey * k[1]])
-          }
-        }
+        const { solid, glass } = castSegments(st.plan.walls, cuts)
         const val = { rev: castCache.rev + 1, solid, glass, rooms: fs.map(f => f.poly), leaky: cuts.some(o => !o.glass && o.out) }
         castCache = { key, val, rev: val.rev }
         return val
@@ -2598,7 +2649,7 @@
             <label class="field mt12"><span>Name des Zuhauses</span><input type="text" data-f="home_name" maxlength="40" placeholder="${HOME_DEFAULT}" value="${HO.esc(st.plan.home_name)}">
               <span class="hint">Steht oben links im Grundriss, daneben die Durchschnittstemperatur.</span></label>
               <label class="field mt12"><span>Adresse</span><input type="text" data-f="address" maxlength="120" placeholder="Straße, Ort" value="${HO.esc(st.plan.address)}">
-              <span class="hint">Wird auf der Startseite unter dem Grundriss angezeigt.</span></label>
+              <span class="hint">Steht auf der Startseite unter dem Grundriss. Wetter und Warnungen (unten, abschaltbar) nutzen davon nur PLZ bzw. Ort.</span></label>
               <label class="check mt10"><input type="checkbox" data-f="weather" ${st.plan.weather !== false ? 'checked' : ''}>
                 <span>Außentemperatur und Wetter anzeigen <span class="muted small">(lädt aus dem Internet von Open-Meteo; übertragen wird nur PLZ/Ort, nie die Straße. Der gefundene Ort dient auch für Sonnenzeiten in Flows)</span></span></label>
               <label class="check mt10"><input type="checkbox" data-f="warnings" ${st.plan.warnings !== false ? 'checked' : ''} ${st.plan.weather === false ? 'disabled' : ''}>
@@ -2776,11 +2827,14 @@
               ${dockTypes(d).length ? (d.kind === 'thermostat' ? ' Auf einen Heizkörper ziehen = andocken, der Heizkörper strahlt dann in der Heatmap.' : ' Auf ein Fenster oder eine Tür ziehen = andocken – auch neben ein Gerät, das dort schon sitzt.') : ''}
               ${dockedTo(d.id) ? ' <b>Angedockt</b> – das Gerät sitzt als Punkt am Element. Entlang des Elements ziehen = verschieben, er rastet an den Enden und in der Mitte ein (Umschalttaste = frei); zum Lösen den Punkt wegziehen.' : ' Auf ein anderes Gerät ziehen = Gruppe bilden.'}</p></div>`
         }
-        side.innerHTML = panel
+        // the panel of the same selection is not rebuilt while somebody types in one of its text fields: fresh data
+        // (a linked room renamed a moment ago comes back from the server) would take the caret away mid-word
+        const key = st.sel ? st.sel.type + ':' + st.sel.id : '', at = document.activeElement
+        const typing = key === panelFor && at && side.contains(at) && at.matches('input[type=text], textarea')
+        if (!typing) side.innerHTML = panel
         side.classList.toggle('empty', !panel)
         // the panel floats over the plan (wide screen): on the side away from the last press, decided once per
         // selection so that it does not jump while something is dragged; never taller than the plan
-        const key = st.sel ? st.sel.type + ':' + st.sel.id : ''
         if (key !== panelFor) { panelFor = key; side.classList.toggle('left', pressAt > 0.55) }
         side.style.maxHeight = Math.max(200, wrap.clientHeight - 24) + 'px'
         // the hint of the tool in use: one quiet line right below the plan, always in the same place
@@ -2801,10 +2855,10 @@
         const armedBoard = !!(st.armed && st.armed.board)
         trayBox.innerHTML = `<div class="row between fp-tray-head"><h4>Nicht platziert (${unplaced.length})</h4>
           ${st.armed && !armedBoard ? `<span class="badge accent">Jetzt auf den Plan tippen</span>` : unplaced.length ? `<span class="small muted">antippen oder auf den Plan ziehen</span>` : ''}</div>
-          <div class="chips scroll">${unplaced.map(d => `<span class="chip ${st.armed === d.id ? 'armed' : ''}" data-arm="${HO.esc(d.id)}">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)} <span class="muted">· ${HO.esc(d.room)}</span></span>`).join('') || '<span class="muted small">Alle Geräte sind platziert.</span>'}</div>
+          <div class="chips scroll">${unplaced.map(d => `<button type="button" class="chip ${st.armed === d.id ? 'armed' : ''}" data-arm="${HO.esc(d.id)}" aria-pressed="${st.armed === d.id}">${HO.icon(d.kind, 'sm')}${HO.esc(d.name)} <span class="muted">· ${HO.esc(d.room)}</span></button>`).join('') || '<span class="muted small">Alle Geräte sind platziert.</span>'}</div>
           ${boards.length ? `<div class="row between fp-tray-head mt10"><h4>Nicht verknüpft (${boards.length})</h4>
             ${armedBoard ? `<span class="badge accent">Jetzt ein Objekt antippen</span>` : `<span class="small muted">auf ein Objekt ziehen</span>`}</div>
-          <div class="chips scroll">${boards.map(b => `<span class="chip ${armedBoard && st.armed.board === b.id ? 'armed' : ''}" data-arm-board="${HO.esc(b.id)}">${HO.icon(HO.memos.icon(b), 'sm')}${HO.esc(b.name)}</span>`).join('')}</div>` : ''}`
+          <div class="chips scroll">${boards.map(b => `<button type="button" class="chip ${armedBoard && st.armed.board === b.id ? 'armed' : ''}" data-arm-board="${HO.esc(b.id)}" aria-pressed="${armedBoard && st.armed.board === b.id}">${HO.icon(HO.memos.icon(b), 'sm')}${HO.esc(b.name)}</button>`).join('')}</div>` : ''}`
         trayBox.querySelectorAll('.chips').forEach((row, i) => { if (scrolled[i]) row.scrollLeft = scrolled[i]; HO.fadeEdges(row) })
       }
       const render = () => { renderSVG(); renderTools() }
@@ -2942,14 +2996,25 @@
         d.pts.push(q); d.cur = null; d.lastAt = now
         render()
       }
-      // Delete a corner point of a wall; if less than a segment is left, the whole wall goes.
+      // Delete a corner point of a wall; if less than a segment is left, the whole wall goes. A closed wall (a room drawn
+      // with "Raum", a run closed with "Fertig": the last point repeats the first) stays closed – its first corner goes
+      // with the closing point, like a corner of a deck; of a triangle the side away from the corner stays as a wall.
       function deleteVertex(w, i) {
         if (w.pts.length <= 2) return deleteSelection()
-        const n = w.pts.length
+        const n = w.pts.length, closed = n >= 4 && dist(w.pts[0], w.pts[n - 1]) < EPS
+        if (closed && (i === 0 || i === n - 1)) {
+          w.pts.pop(); w.bend.pop()
+          w.pts.shift(); w.bend.shift()
+          if (w.pts.length >= 3) { w.pts.push([...w.pts[0]]); w.bend.push(null) }
+          return changed()
+        }
         w.pts.splice(i, 1)
         if (i === 0) w.bend.splice(0, 1)
         else if (i === n - 1) w.bend.splice(n - 2, 1)
         else { w.bend.splice(i, 1); w.bend[i - 1] = null }
+        if (closed && w.pts.length === 3) {   // a triangle lost a corner: the two copies of its first point would remain
+          if (i === 1) { w.pts.shift(); w.bend.shift() } else { w.pts.pop(); w.bend.pop() }
+        }
         changed()
       }
       // The points of a deck at corner i: the corner itself, and for the first corner the closing point at the end too.
@@ -3112,10 +3177,18 @@
         mselApply(d, o => [o[0] + dx, o[1] + dy])
         d.moved = d.moved || dx !== 0 || dy !== 0
       }
+      // Before walls are deleted: the doors, windows and radiators on them go too – unless a wall that stays runs there
+      // as well (two rooms drawn side by side each have their own wall on the shared side).
+      function dropOpeningsOn(gone) {
+        const on = (walls, p) => walls.some(w => { const pts = flatten(w); return pts.some((a, i) => i < pts.length - 1 && dist(a, p) + dist(p, pts[i + 1]) - dist(a, pts[i + 1]) < 0.05) })
+        const rest = st.plan.walls.filter(w => gone.indexOf(w) < 0)
+        st.plan.openings = st.plan.openings.filter(o => { const m = midOf(o.a, o.b); return !on(gone, m) || on(rest, m) })
+      }
       // Delete everything selected; groups are dissolved.
       function deleteMulti() {
         const has = t => new Set(st.msel.filter(x => x.type === t).map(x => x.id))
         const ws = has('wall'), os = has('open'), ds = has('dev'), gs = has('group'), ks = has('deck')
+        dropOpeningsOn(st.plan.walls.filter(w => ws.has(w.id)))
         st.plan.walls = st.plan.walls.filter(w => !ws.has(w.id))
         st.plan.decks = st.plan.decks.filter(d => !ks.has(d.id))
         const gone = has('stair')
@@ -3123,7 +3196,7 @@
         st.plan.openings = st.plan.openings.filter(o => !os.has(o.id))
         const ls = has('load')
         st.plan.loads = st.plan.loads.filter(l => !ls.has(l.id))
-        for (const id of ds) delete st.plan.devices[id]
+        for (const id of ds) removeFrom(st.plan.floor, id)   // a docked device lets go of its element too
         for (const id of gs) dissolve(id)
         st.msel = []; st.sel = null
         changed()
@@ -3150,9 +3223,8 @@
         const others = lay.filter(x => x !== mine).map(x => x.face.poly)
         const gone = st.plan.walls.filter(w => borders(w, [mine.face.poly]) && !borders(w, others))
         if (!gone.length) return HO.toast('Dieser Raum teilt alle Wände mit seinen Nachbarn – lösche die Wand, die ihn abtrennt.', 'warn', 5000)
-        const onGone = p => gone.some(w => { const pts = flatten(w); return pts.some((a, i) => i < pts.length - 1 && dist(a, p) + dist(p, pts[i + 1]) - dist(a, pts[i + 1]) < 0.05) })
+        dropOpeningsOn(gone)
         st.plan.walls = st.plan.walls.filter(w => gone.indexOf(w) < 0)
-        st.plan.openings = st.plan.openings.filter(o => !onGone(midOf(o.a, o.b)))
         st.sel = null
         changed()
       }
@@ -3160,12 +3232,13 @@
       function deleteSelection() {
         if (st.msel.length) return deleteMulti()
         if (!st.sel) return
-        if (st.sel.type === 'dev') delete st.plan.devices[st.sel.id]
+        if (st.sel.type === 'dev') removeFrom(st.plan.floor, st.sel.id)
         else if (st.sel.type === 'group') { dissolve(st.sel.id); save(); return render() }
         else if (st.sel.type === 'room') return deleteRoom(selItem())
         else {
           const key = st.sel.type === 'wall' ? 'walls' : st.sel.type === 'deck' ? 'decks' : st.sel.type === 'stair' ? 'stairs'
             : st.sel.type === 'load' ? 'loads' : 'openings'
+          if (key === 'walls') dropOpeningsOn(st.plan.walls.filter(x => x.id === st.sel.id))
           st.plan[key] = st.plan[key].filter(x => x.id !== st.sel.id)
         }
         st.sel = null
@@ -3184,6 +3257,10 @@
           st.tap = multi ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: now, target }
           return   // panning and zooming: camera gestures at the frame (further down)
         }
+        downType = e.pointerType
+        // only the main button edits: the right one opens the context menu (it must neither place an armed device nor
+        // start a draft), the middle one does nothing
+        if (e.pointerType === 'mouse' && e.button !== 0) return
         e.preventDefault()
         if (st.armed) { const arm = st.armed; st.armed = null; return placeArm(arm, p) }
         const tool = st.tool
@@ -3496,6 +3573,7 @@
         if (d.mode === 'room-new') {
           const dr = st.draft
           st.draft = null
+          if (!dr) return render()                              // the draft was cancelled meanwhile
           const x0 = Math.min(dr.a[0], dr.b[0]), x1 = Math.max(dr.a[0], dr.b[0]), y0 = Math.min(dr.a[1], dr.b[1]), y1 = Math.max(dr.a[1], dr.b[1])
           if (x1 - x0 < 1 || y1 - y0 < 1) return render()      // too small for a room: nothing happens
           st.plan.walls.push({ id: uid('w'), pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], bend: [null, null, null, null] })
@@ -3516,7 +3594,7 @@
         if (d.mode === 'open-new') {
           const dr = st.draft
           st.draft = null
-          if (dist(dr.a, dr.b) >= 0.3) {
+          if (dr && dist(dr.a, dr.b) >= 0.3) {
             const o = { id: uid('o'), type: dr.type, a: dr.a, b: dr.b, side: roomSide(dr.a, dr.b), device_id: null }
             st.plan.openings.push(o); st.sel = { type: 'open', id: o.id }; save()
           }
@@ -3667,7 +3745,7 @@
         else if (act === 'unlinkBoard' && st.sel && st.sel.type === 'load') {   // the board goes back to "Nicht verknüpft"
           const l = loadById(st.sel.id); if (l) { delete l.board; save(); render() }
         }
-        else if (act === 'unplace') { delete st.plan.devices[st.sel.id]; st.sel = null; save(); render() }
+        else if (act === 'unplace') { removeFrom(st.plan.floor, st.sel.id); st.sel = null; save(); render() }
         else if (act === 'sym') {
           // symbol picker: plan symbol of the selected device (empty = standard bubble) or symbol of the selected group
           const key = t.dataset.v || '', entry = st.sel && symEntryOf(st.sel), load = st.sel && st.sel.type === 'load'
@@ -3719,8 +3797,11 @@
           autoRooms(); autoPlace(); save(); render()
           HO.toast('Räume angelegt – Wände antippen und ziehen zum Anpassen.')
         } else if (act === 'autoplace') {
-          const n = autoPlace(); save(); render()
-          HO.toast(n ? `${n} Geräte in ihre Räume gesetzt.` : 'Keine passenden Geräte: Räume erst mit Home-Base-Räumen verknüpfen.', n ? 'ok' : 'warn')
+          const n = autoPlace()
+          if (n) { save(); render(); return HO.toast(`${n} Geräte in ihre Räume gesetzt.`, 'ok') }
+          // nothing to place: everything stands already, or the remaining devices belong to no room linked in the plan
+          if (!st.devices.some(d => !isPlaced(d.id))) return HO.toast('Alle Geräte sind platziert.')
+          HO.toast('Die übrigen Geräte gehören zu keinem Raum im Plan – Raum antippen und unter „Verknüpfter Raum“ auswählen oder die Geräte auf den Plan ziehen.', 'warn', 5000)
         }
       }
       // A field of the editor was changed (a panel or the dialog "Einstellungen"): take the value over and save.
@@ -3898,7 +3979,7 @@
           const cols = Math.max(1, Math.floor((bb.w - 0.4) / cell))
           devs.forEach((d, i) => {
             let q = [snap(bb.x + 0.2 + cell / 2 + (i % cols) * cell), snap(bb.y + bb.h - 0.75 - Math.floor(i / cols) * cell)]
-            if (!inside(poly, q) || dist(q, c) < 1) q = [snap(c[0] + (i % 3 - 1) * cell), snap(c[1] + 1.2 + Math.floor(i / 3) * cell * 0.8)]
+            if (!inArea(poly, face.holes, q) || dist(q, c) < 1) q = [snap(c[0] + (i % 3 - 1) * cell), snap(c[1] + 1.2 + Math.floor(i / 3) * cell * 0.8)]
             st.plan.devices[d.id] = { x: q[0], y: q[1] }
             n++
           })
@@ -4000,7 +4081,9 @@
         // drawn room removes it again – the step that created it is taken back)
         undo() { doUndo() },
         get camera() { return cam ? { s: cam.s, fit: cam.fit, cx: cam.cx, cy: cam.cy } : null },
-        toggleNames() { st.plan.show_names = !st.plan.show_names; save(); render() },
+        // device names on/off (button "Namen") – saved at once like toggleFx, so that live data arriving before a
+        // delayed save does not put back the old plan
+        toggleNames() { st.plan.show_names = !st.plan.show_names; render(); if (opts.onSave) opts.onSave(planOut()) },
         // weather effects on/off (button "Wetter" above the floor plan) – the same setting as in the editor; saved at once,
         // so that a reload does not overwrite the change
         toggleFx() { st.plan.fx = st.plan.fx === false; render(); if (opts.onSave) opts.onSave(planOut()); return st.plan.fx },
@@ -4009,7 +4092,6 @@
         get effects() { return st.effects },
         toggleEffects() { st.effects = !st.effects; writePref(EFFECTS_PREF, st.effects); renderEffectsBtn(); syncFx(); return st.effects },
         resize() { frame = null; place = null; render() },
-        startWithAutoRooms() { st.editing = true; autoRooms(); autoPlace(); save(); render() },
         // weather of the home page (fx from /api/weather) – weather effects and building shadows follow
         setWeather(fx) {
           st.wx = fx || null
@@ -4024,6 +4106,7 @@
           if (ro) ro.disconnect(); document.removeEventListener('keydown', onKey)
           document.removeEventListener('pointermove', trayMove); document.removeEventListener('pointerup', trayUp); document.removeEventListener('pointercancel', trayUp)
           if (memoOff) memoOff()
+          st.drag = null   // a save still due goes through instead of waiting for a drag that never ends (_flush)
         }
       }
     }

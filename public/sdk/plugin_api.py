@@ -1,4 +1,4 @@
-"""ComfyOS plugin API, version 1 (revision 9).
+"""ComfyOS plugin API, version 1 (revision 10).
 
 This module is the only part of ComfyOS a plugin may import. It contains types and
 base classes, no behaviour of the core. A copy is published as ``public/sdk/plugin_api.py``.
@@ -544,7 +544,8 @@ class KeyValueStore(Protocol):
         ...
 
     def set(self, key: str, value: Any) -> None:
-        """Store ``value`` under ``key``."""
+        """Store ``value`` under ``key``. Settings raise ``ValueError`` for a value that is not simple or too
+        large – on its own or together with the settings of all plugins."""
         ...
 
     def delete(self, key: str) -> None:

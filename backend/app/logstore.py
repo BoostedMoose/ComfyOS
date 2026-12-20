@@ -31,7 +31,6 @@ def _retention_months() -> int:
     return int(v) if v else _DEFAULT_RETENTION
 
 
-RETENTION_MONTHS = _DEFAULT_RETENTION
 # Upper limits per category as an additional safeguard for the SD card.
 MAX_BYTES = {"heating": 256 * 1024 * 1024, "power": 256 * 1024 * 1024, "events": 64 * 1024 * 1024,
              "messages": 32 * 1024 * 1024}
@@ -73,8 +72,9 @@ def prune(now: float | None = None) -> dict[str, int]:
             files = _iter_files(category)
             total = sum(p.stat().st_size for p in files if p.exists())
             # With an extremely high volume remove the oldest months first. Normally
-            # this limit does not apply, so that at least 12 months are kept.
-            for path in files:
+            # this limit does not apply, so that at least 12 months are kept. The newest file (the one being
+            # written) is never removed here – deleting it would drop everything of this month.
+            for path in files[:-1]:
                 if total <= MAX_BYTES[category]:
                     break
                 try:
@@ -136,32 +136,73 @@ def _iter_files(category: str) -> list[Path]:
     return sorted(d.glob(f"{category}-*.jsonl")) if d.exists() else []
 
 
+_TS_HEAD = '{"ts": "'   # every line starts like this (append puts the time first)
+
+
+def _before(line: str, cutoff: str) -> bool:
+    """Whether a line lies before `cutoff`, read from its time at the start without parsing the line. False when
+    the start does not look as expected – then the parsed entry decides."""
+    if not line.startswith(_TS_HEAD):
+        return False
+    end = line.find('"', len(_TS_HEAD))
+    ts = line[len(_TS_HEAD):end] if end > 0 else ""
+    return bool(ts) and "\\" not in ts and ts < cutoff
+
+
 def read(category: str, since: float | None = None, limit: int | None = None) -> list[dict[str, Any]]:
     """Entries of a category in chronological order: from `since` (Unix time) and/or only the last `limit`. The demo
-    (demo.py) has no history: it reads nothing of the real logs."""
+    (demo.py) has no history: it reads nothing of the real logs.
+
+    A month file holds only entries of its (UTC) month, so files before the month of `since` are not opened, and
+    with only a `limit` the newest files are read first until there are enough. The lock is held only while a file
+    is copied into memory, not while it is parsed – writing a log line never waits for a long read."""
     if demo.active():
         return []
     cutoff = None if since is None else datetime.fromtimestamp(since, timezone.utc).isoformat()
-    out: list[dict[str, Any]] = []
     with _lock:
-        for path in _iter_files(category):
+        files = _iter_files(category)
+    if cutoff:
+        files = [p for p in files if p.stem[-7:] >= cutoff[:7]]
+    newest_first = bool(limit) and cutoff is None
+    out: list[dict[str, Any]] = []
+    for path in (list(reversed(files)) if newest_first else files):
+        try:
+            with _lock:
+                text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue   # file unreadable right now
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            if cutoff and _before(line, cutoff):
+                continue
             try:
-                for line in path.read_text(encoding="utf-8").splitlines():
-                    if not line.strip():
-                        continue
-                    try:
-                        rec = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue   # damaged line (e.g. power failure while writing)
-                    if cutoff and rec.get("ts", "") < cutoff:
-                        continue
-                    out.append(rec)
-            except OSError:
-                continue   # file unreadable right now
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue   # damaged line (e.g. power failure while writing)
+            if cutoff and rec.get("ts", "") < cutoff:
+                continue
+            out.append(rec)
+        if newest_first and len(out) >= limit:
+            break   # the older months hold only older entries
     out.sort(key=lambda r: r.get("ts", ""))
     if limit:
         out = out[-limit:]
     return out
+
+
+def _count_lines(path: Path) -> int:
+    """Number of entries in a log file, counted from its bytes in pieces – nothing is decoded or parsed."""
+    count = 0
+    last = b"\n"
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            count += chunk.count(b"\n")
+            last = chunk[-1:]
+    return count + (0 if last == b"\n" else 1)   # a last line without line break (cut off while writing)
 
 
 def stats(category: str) -> dict[str, Any]:
@@ -172,7 +213,7 @@ def stats(category: str) -> dict[str, Any]:
     for p in files:
         try:
             size += p.stat().st_size
-            count += sum(1 for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip())
+            count += _count_lines(p)
         except OSError:
             continue   # file unreadable right now
     return {"category": category, "files": len(files), "entries": count, "bytes": size,

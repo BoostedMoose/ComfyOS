@@ -11,6 +11,7 @@ sync.
 from __future__ import annotations
 
 import asyncio
+import copy
 from typing import Any, Mapping, Sequence
 
 from . import home_store, plugins, routines_store, tasks
@@ -23,7 +24,17 @@ _DONE_FLAGS = {"deleted": "delete", "updated": "dirty", "renamed": "pending_rena
 
 
 class Plans:
-    """The heating routines as a syncing plugin sees them (plugin_api.HeatingPlans)."""
+    """The heating routines as a syncing plugin sees them (plugin_api.HeatingPlans).
+
+    A push reads a value (`schedule`, `routine_name`, `home`), awaits the other side and only then ticks it off
+    (`done`, `created`, `home_done`). What was read is remembered, so that a change the user makes while the call is
+    running keeps its mark instead of being ticked off with the older value – otherwise the next pull would overwrite it."""
+
+    def __init__(self) -> None:
+        """Nothing read yet."""
+        self._schedules: dict[str, Any] = {}     # routine key -> schedule in write form, as last handed out
+        self._names: dict[str, Any] = {}         # routine key -> name, as last handed out
+        self._home: dict[str, Any] | None = None  # home/away as last handed out
 
     def changes(self) -> HeatingChanges:
         """What still has to be transferred: deleted, new, changed, renamed routines and the switch."""
@@ -34,11 +45,15 @@ class Plans:
     def routine_name(self, key: str) -> str | None:
         """Name of a routine, or None."""
         r = routines_store.get(key)
-        return r.get("name") if r else None
+        name = r.get("name") if r else None
+        self._names[key] = name
+        return name
 
     def schedule(self, key: str) -> dict[str, Any] | None:
         """Weekly schedule of a routine in write form, or None."""
-        return routines_store.write_payload(key)
+        payload = routines_store.write_payload(key)
+        self._schedules[key] = copy.deepcopy(payload)
+        return payload
 
     def is_local(self, key: str) -> bool:
         """Does the routine exist only in ComfyOS, not transferred yet?"""
@@ -49,11 +64,21 @@ class Plans:
         flag = _DONE_FLAGS.get(change)
         if flag is None:
             raise ValueError("Unbekannte Änderung.")
-        routines_store.clear_flag(key, flag)
+        sent = {"dirty": self._schedules, "pending_rename": self._names}.get(flag)
+        if sent is not None and key in sent:
+            routines_store.clear_flag(key, flag, sent.pop(key))   # if it changed meanwhile, the mark stays
+        else:
+            routines_store.clear_flag(key, flag)
 
     def created(self, local_key: str, remote_key: str) -> None:
-        """A newly created routine has got its final key – replace it everywhere."""
-        routines_store.rekey(local_key, remote_key)
+        """A newly created routine has got its final key – replace it everywhere. A schedule or name changed while
+        the creation was running is marked for the next push."""
+        kw: dict[str, Any] = {}
+        if local_key in self._schedules:
+            kw["sent_schedule"] = self._schedules.pop(local_key)
+        if local_key in self._names:
+            kw["sent_name"] = self._names.pop(local_key)
+        routines_store.rekey(local_key, remote_key, **kw)
         home_store.rekey(local_key, remote_key)
 
     def merge(self, routines: Sequence[RemoteRoutine], active_key: str | None, levels: Mapping[str, float],
@@ -68,13 +93,16 @@ class Plans:
     def home(self) -> HomeMode:
         """Home/away with the assignment of the routines and the flags for what of it still has to be transferred."""
         h = home_store.get()
+        self._home = home_store.snapshot(h)
         return HomeMode(state=h.get("state") or "PRESENT", state_changed=bool(h.get("pending")),
                         present_routine=h.get("present_routine"), away_routine=h.get("away_routine"),
                         mapping_changed=bool(h.get("mapping_pending")))
 
     def home_done(self, state: bool = True, mapping: bool = False) -> None:
-        """Tick off state and/or assignment as transferred."""
-        home_store.mark_synced(state=bool(state), mapping=bool(mapping))
+        """Tick off state and/or assignment as transferred – each only if it has not changed since `home()` read
+        it (e.g. "Abwesend" and right after "Zuhause": the second state still has to go out)."""
+        if state or mapping:
+            home_store.mark_synced(state=bool(state), mapping=bool(mapping), seen=self._home)
 
     def merge_home(self, state: str | None, present_routine: str | None, away_routine: str | None) -> None:
         """Take over home/away and the assignment from the synced system."""

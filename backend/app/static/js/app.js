@@ -177,8 +177,11 @@
     document.documentElement.classList.toggle('chromeless', !!p.chromeless)   // locks scrolling of the window (app.css)
     document.getElementById('pageTitle').innerHTML = HO.esc(p.title) + HO.demoTitle()
     document.title = (p.title === 'ComfyOS' ? 'ComfyOS' : 'ComfyOS · ' + p.title) + HO.demoTitle(true)
-    // fresh element: old event handlers (onclick, onchange …) of the previous page drop away
-    const old = document.getElementById('page'), page = old.cloneNode(false)
+    // fresh element: old event handlers (onclick, onchange …) of the previous page drop away – and so do the marks a
+    // page leaves on it (data-plugins-bound, data-flow-groups-bound); a clone would carry them over, and the next page
+    // would then never bind its listeners
+    const old = document.getElementById('page'), page = document.createElement('div')
+    page.id = 'page'; page.className = 'page'
     old.replaceWith(page)
     if (!force) window.scrollTo(0, 0)
     try { await p.render(page) } catch (e) {

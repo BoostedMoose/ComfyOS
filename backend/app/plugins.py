@@ -12,7 +12,8 @@ Where plugins come from:
 
 Principles:
   * **A plugin takes nothing down with it:** every exception from manifest, import, `setup`, `start`, `devices`,
-    `command` stays with the plugin (state "error" or source unreachable); the core keeps running.
+    `command` stays with the plugin (state "error" or source unreachable); the core keeps running. `start`, `stop`,
+    `devices` and `command` also have a time limit, and start and stop of one plugin never overlap (`_lock`).
   * **Device lock:** `command()` checks `device_store` before every command – also for commands a plugin
     sends through `context.switch` from routes of its own.
   * **Egress:** `context.http(key)` and `context.open_stream(key, …)` (TCP, since API revision 2) only reach
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import importlib.metadata
 import importlib.util
 import json
 import logging
@@ -42,12 +44,12 @@ from typing import Any, Awaitable, Callable, Mapping
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import demo, device_store, egress, events, helpers, live_audio, plugin_api
-from .device_merge import Source, plain
+from .device_merge import BUTTON_ID, Source, plain
 from .paths import APP_ROOT, DATA_DIR
 from .plugin_api import (ACCESS_DEVICES, ACCESS_HOME, ACCESS_KINDS, ACCESS_ROOMS, ACCESS_SCENES, ACCESS_WEATHER, API_REVISION,
                          API_VERSION, DEVICE_KINDS, Capability, Device, DeviceView, FlowAction, LightCapabilities, LightState,
                          MediaState, Plugin, PluginError, SceneView, SsdpAnswer, WeatherHour, WeatherView)
-from .settings_store import delete_secret, get_secret, load_settings, save_settings, set_secret
+from .settings_store import MAX_PLUGINS_BYTES, delete_secret, get_secret, load_settings, save_settings, set_secret
 
 BUILTIN_DIR = APP_ROOT / "public" / "plugins"
 USER_DIR = DATA_DIR / "plugins"
@@ -56,13 +58,16 @@ ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 ENTRY_RE = re.compile(r"^(__init__|[a-z_][a-z0-9_]{0,40}):([a-z_][a-z0-9_]{0,40})$")
-BUTTON_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")     # form of a Button.id (since API revision 7)
+BUTTON_ID_RE = re.compile(BUTTON_ID)                       # form of a Button.id (since API revision 7)
 RESERVED_IDS = ("demo", "comfyos")                                   # the plugin of the demo home (demo_world.py) – never a real one
 WIDGETS = ("text", "number", "toggle", "select", "password")
 MAX_MANIFEST_BYTES = 64_000
 MAX_DEVICES = 2000
 MAX_SETTING_BYTES = 64_000    # per value; enough for lists such as own MQTT devices or the shares of the Matter plugin
 DEVICES_TIMEOUT = 20.0      # s – a hanging plugin does not hold up the device list
+START_TIMEOUT = 30.0        # s – a hanging start() does not keep ComfyOS from coming up
+STOP_TIMEOUT = 15.0         # s – nor a hanging stop() from shutting down
+COMMAND_TIMEOUT = 60.0      # s – a hanging command() does not block scenes and flows
 # What a plugin may do with a permission from "access" – shown like this in the tile and in the approval dialog
 ACCESS_TEXT = {ACCESS_DEVICES: "alle Geräte sehen und schalten", ACCESS_ROOMS: "das Licht ganzer Räume schalten",
                ACCESS_SCENES: "Hausszenen starten und beenden", ACCESS_HOME: "Zuhause/Abwesend lesen und umschalten",
@@ -240,6 +245,10 @@ def read_manifest(path: Path) -> Manifest:
         if "default" in s and isinstance(s["default"], (str, int, float, bool)):
             entry_s["default"] = s["default"]
         settings.append(entry_s)
+    secrets = strings("secrets", 41, KEY_RE)
+    for s in settings:
+        if s["widget"] == "password" and s["key"] not in secrets:
+            raise ManifestError(f"„settings“ → {s['key']}: ein Passwortfeld muss auch unter „secrets“ stehen.")
     helper = raw.get("helper")
     if helper is not None and not isinstance(helper, dict):
         raise ManifestError("„helper“ muss ein Objekt mit „desc“ sein.")
@@ -268,7 +277,7 @@ def read_manifest(path: Path) -> Manifest:
     return Manifest(id=pid, name=_str(raw.get("name"), 60, "name"), version=version, api=api, entry=entry,
                     api_revision=revision,
                     description=_str(raw.get("description"), 300, "description", required=False), id_prefixes=prefixes,
-                    egress=egress_entries, settings=settings, secrets=strings("secrets", 41, KEY_RE),
+                    egress=egress_entries, settings=settings, secrets=secrets,
                     static=static, requires=strings("requires", 60, re.compile(r"^[A-Za-z0-9_.-]+$")),
                     helper=helper_desc, access=access, panel=panel, hub=hub)
 
@@ -308,14 +317,19 @@ class _Settings:
         return self._all().get(key, default)
 
     def set(self, key: str, value: Any) -> None:
-        """Store a setting. The key must match the pattern, the value must be simple and small –
-        otherwise ValueError."""
+        """Store a setting. The key must match the pattern, the value must be simple and small – and the settings of
+        all plugins together must stay within MAX_PLUGINS_BYTES (beyond that the store refuses the write) – otherwise
+        ValueError."""
         if not KEY_RE.match(str(key)):
             raise ValueError("Ungültiger Schlüssel.")
         if not isinstance(value, (str, int, float, bool, list, dict)) or len(json.dumps(value)) > MAX_SETTING_BYTES:
             raise ValueError("Wert zu groß oder nicht speicherbar.")
         cfg = _config()
+        before = len(json.dumps(cfg))
         cfg["settings"].setdefault(self._id, {})[key] = value
+        size = len(json.dumps(cfg))
+        if size > MAX_PLUGINS_BYTES and size > before:     # a section that is already too large may still shrink
+            raise ValueError("Die Einstellungen aller Plugins zusammen wären zu groß.")
         _save_config(cfg)
 
     def delete(self, key: str) -> None:
@@ -758,8 +772,8 @@ def watching() -> bool:
 def notify(message: Mapping[str, Any]) -> None:
     """Pass a live message of the core on to the plugins that listen with `context.on_change`: changes of a device
     with its id, everything else that touches their view (device list, scenes, home state) as "read again" (empty id).
-    An error in a callback stays with the plugin."""
-    if not _watchers:
+    An error in a callback stays with the plugin. A request in the demo (demo.py) never reaches a real plugin."""
+    if not _watchers or demo.active():
         return
     kind = message.get("type")
     if kind == "device" and message.get("id"):
@@ -787,10 +801,25 @@ def egress_id(plugin_id: str, key: str) -> str:
 
 
 # ---------------------------------------------------------------- Finding and loading
+def _read(rec: Record, cfg: dict[str, Any]) -> None:
+    """Read the manifest of a found plugin and set its state from it: "new" (user plugin not approved yet),
+    "off", "active" – or "error" with the reason if the manifest is unusable."""
+    try:
+        rec.manifest = read_manifest(rec.path)
+        rec.name, rec.error = rec.manifest.name, ""
+        if rec.origin == "user" and rec.id not in cfg["trusted"]:
+            rec.state = "new"
+        else:
+            rec.state = "off" if rec.id in cfg["disabled"] else "active"
+    except ManifestError as exc:
+        rec.state, rec.error = "error", str(exc)
+
+
 def _scan(folder: Path, origin: str, cfg: dict[str, Any]) -> list[Record]:
     """Scan a plugin folder: one plugin per subfolder, its manifest is checked. Ids that are already known
-    stay as they are – a user plugin cannot replace a built-in one. Returns the newly found
-    ones."""
+    stay as they are – a user plugin cannot replace a built-in one; only a known plugin whose manifest was unusable
+    (and whose code therefore never ran) has it read again. Returns the newly found ones and those whose manifest
+    is usable now."""
     try:
         entries = sorted(p for p in folder.iterdir() if p.is_dir())
     except OSError:
@@ -803,17 +832,13 @@ def _scan(folder: Path, origin: str, cfg: dict[str, Any]) -> list[Record]:
         if known is not None:           # already known; built-in wins – a user plugin cannot replace one
             if known.path != path:
                 log.warning("Plugin %s (%s) übersprungen: die ID gibt es schon", path.name, origin)
+            elif known.manifest is None and known.plugin is None:    # "Neu suchen" after the manifest was fixed
+                _read(known, cfg)
+                if known.manifest is not None:
+                    found.append(known)
             continue
         rec = Record(id=path.name, name=path.name, origin=origin, path=path)
-        try:
-            rec.manifest = read_manifest(path)
-            rec.name = rec.manifest.name
-            if origin == "user" and rec.id not in cfg["trusted"]:
-                rec.state = "new"
-            else:
-                rec.state = "off" if rec.id in cfg["disabled"] else "active"
-        except ManifestError as exc:
-            rec.state, rec.error = "error", str(exc)
+        _read(rec, cfg)
         _records[rec.id] = rec
         found.append(rec)
     return found
@@ -821,16 +846,31 @@ def _scan(folder: Path, origin: str, cfg: dict[str, Any]) -> list[Record]:
 
 def discover() -> list[Record]:
     """Scan the plugin folders and check the manifests – does not import any plugin code yet.
-    Known plugins stay as they are; only the newly found ones come back (at run time too: "Neu suchen")."""
+    Known plugins stay as they are; only the newly found ones (and those with a manifest fixed in the meantime) come
+    back (at run time too: "Neu suchen")."""
     cfg = _config()
     return _scan(BUILTIN_DIR, "builtin", cfg) + _scan(USER_DIR, "user", cfg)
+
+
+def _installed(name: str) -> bool:
+    """Is a package from "requires" installed? The manifest may name the distribution ("PyYAML", "ruamel.yaml") or the
+    module to import ("yaml"; a "-" stands for "_")."""
+    try:
+        importlib.metadata.distribution(name)
+        return True
+    except importlib.metadata.PackageNotFoundError:
+        pass   # not a distribution of that name – maybe the name of the module
+    try:
+        return importlib.util.find_spec(name.replace("-", "_")) is not None
+    except (ImportError, ValueError):    # dotted name whose parent package is missing, or no valid module name
+        return False
 
 
 def _import(rec: Record) -> Callable[[Any], Plugin]:
     """Load the code of a plugin as a package of its own and return its entry function. Raises PluginError if
     Python packages, `__init__.py` or the entry point are missing."""
     m = rec.manifest
-    missing = [r for r in m.requires if importlib.util.find_spec(r.replace("-", "_")) is None]
+    missing = [r for r in m.requires if not _installed(r)]
     if missing:
         raise PluginError("Python-Pakete fehlen: " + ", ".join(missing))
     package = f"comfyos_plugin_{rec.id}"
@@ -916,33 +956,54 @@ def load_all() -> None:
         load(rec)
 
 
+_lifecycle: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}   # plugin id -> (event loop, lock)
+
+
+def _lock(rec: Record) -> asyncio.Lock:
+    """Lock that lets start and stop of one plugin run only one after the other – otherwise a stop still waiting for
+    `stop()` clears away what a start that overtook it has just registered (connection, callbacks, helper program).
+    One lock per plugin and event loop."""
+    loop = asyncio.get_running_loop()
+    held = _lifecycle.get(rec.id)
+    if held is None or held[0] is not loop:
+        held = _lifecycle[rec.id] = (loop, asyncio.Lock())
+    return held[1]
+
+
 async def _start(rec: Record) -> None:
-    """Start a plugin (`start()`) if it is enabled and not running yet. An error puts it into "error"."""
-    if not rec.active or rec.started:
-        return
-    try:
-        await rec.plugin.start()
-        rec.started = True
-        rec.started_at = time.monotonic()
-    except Exception as exc:
-        _fail(rec, "Start", exc)
-        _watchers.pop(rec.id, None)     # whatever the failed start already registered or started ends with it
-        _close_datagrams(rec.id)
-        await helpers.stop(rec.id)
+    """Start a plugin (`start()`, at most START_TIMEOUT seconds) if it is enabled and not running yet. An error puts it
+    into "error"."""
+    async with _lock(rec):
+        if not rec.active or rec.started:
+            return
+        began = time.monotonic()
+        try:
+            await asyncio.wait_for(rec.plugin.start(), START_TIMEOUT)
+            rec.started = True
+            rec.started_at = time.monotonic()
+        except Exception as exc:
+            # only the limit of the start itself, not a timeout the plugin's own start() let through
+            if isinstance(exc, asyncio.TimeoutError) and time.monotonic() - began >= START_TIMEOUT:
+                exc = PluginError(f"Der Start dauert länger als {START_TIMEOUT:.0f} Sekunden.")
+            _fail(rec, "Start", exc)
+            _watchers.pop(rec.id, None)     # whatever the failed start already registered or started ends with it
+            _close_datagrams(rec.id)
+            await helpers.stop(rec.id)
 
 
 async def _stop(rec: Record) -> None:
-    """Stop a plugin (`stop()`). An error in that is only logged."""
-    if rec.plugin is None or not rec.started:
-        return
-    rec.started = False
-    try:
-        await rec.plugin.stop()
-    except Exception as exc:
-        log.warning("Plugin %s: Stop (%s)", rec.id, type(exc).__name__)
-    _watchers.pop(rec.id, None)         # callbacks, UDP sockets and helper program belong to this run of the plugin
-    _close_datagrams(rec.id)
-    await helpers.stop(rec.id)
+    """Stop a plugin (`stop()`, at most STOP_TIMEOUT seconds). An error in that is only logged."""
+    async with _lock(rec):
+        if rec.plugin is None or not rec.started:
+            return
+        rec.started = False
+        try:
+            await asyncio.wait_for(rec.plugin.stop(), STOP_TIMEOUT)
+        except Exception as exc:
+            log.warning("Plugin %s: Stop (%s)", rec.id, type(exc).__name__)
+        _watchers.pop(rec.id, None)         # callbacks, UDP sockets and helper program belong to this run of the plugin
+        _close_datagrams(rec.id)
+        await helpers.stop(rec.id)
 
 
 async def restart(rec: Record) -> None:
@@ -964,20 +1025,25 @@ async def stop_all() -> None:
         await _stop(rec)
 
 
-async def set_enabled(plugin_id: str, enabled: bool) -> Record:
-    """Enable or disable a plugin (at run time). A user plugin counts as approved once it is enabled."""
+async def set_enabled(plugin_id: str, enabled: bool, approved: bool = False) -> Record:
+    """Enable or disable a plugin (at run time). A plugin with an unusable manifest is neither enabled nor approved.
+    A user plugin that is not approved yet is only enabled – and from then on counts as approved – with `approved`:
+    the route has asked for the ComfyOS password (otherwise 403)."""
     rec = get(plugin_id)
+    if enabled and rec.manifest is None:
+        raise HTTPException(400, f"Das Plugin lässt sich nicht einschalten: {rec.error}")
     cfg = _config()
-    cfg["disabled"] = [x for x in cfg["disabled"] if x != rec.id] + ([] if enabled else [rec.id])
     if rec.origin == "user" and enabled and rec.id not in cfg["trusted"]:
+        if not approved:
+            raise HTTPException(403, "Dieses Plugin braucht zuerst deine Freigabe mit dem ComfyOS-Passwort.")
         cfg["trusted"].append(rec.id)
+    cfg["disabled"] = [x for x in cfg["disabled"] if x != rec.id] + ([] if enabled else [rec.id])
     _save_config(cfg)
     if not enabled:
         await _stop(rec)        # the instance stays (its routes are mounted), it only rests
-        if rec.manifest is not None:
-            rec.state, rec.error = "off", ""
-    elif rec.manifest is None:
-        raise HTTPException(400, f"Das Plugin lässt sich nicht einschalten: {rec.error}")
+        if rec.manifest is not None:    # a user plugin never approved stays "new": enabling it asks for the password
+            rec.state = "new" if rec.origin == "user" and rec.id not in cfg["trusted"] else "off"
+            rec.error = ""
     else:
         rec.state, rec.error = "active", ""
         load(rec)
@@ -1064,7 +1130,8 @@ def public(rec: Record) -> dict[str, Any]:
     return {"id": rec.id, "name": rec.name, "origin": rec.origin, "state": rec.state, "error": rec.error,
             "description": m.description if m else "", "version": m.version if m else None,
             "settings": m.settings if m else [],
-            "values": {s["key"]: (bool(secrets.has(s["key"])) if s["widget"] == "password" else ctx_settings.get(s["key"], s.get("default")))
+            "values": {s["key"]: (s["key"] in m.secrets and secrets.has(s["key"]) if s["widget"] == "password"
+                                  else ctx_settings.get(s["key"], s.get("default")))
                        for s in (m.settings if m else [])},
             "egress": [{"key": e["key"], "desc": e["desc"], "scope": e["scope"], "hosts": e["hosts"], "udp": bool(e.get("udp"))}
                        for e in (m.egress if m else [])],
@@ -1162,7 +1229,10 @@ def save_values(rec: Record, values: dict[str, Any]) -> None:
                 raise HTTPException(400, f"„{s['label']}“: ungültige Auswahl.")
         else:
             value = str(value)[:400]
-        settings.set(key, value)
+        try:
+            settings.set(key, value)
+        except ValueError as exc:       # our own text: too large in total
+            raise HTTPException(400, str(exc))
 
 
 # ---------------------------------------------------------------- Devices and commands
@@ -1283,7 +1353,8 @@ def having(flag: str) -> list[tuple[str, Plugin]]:
 
 async def command(row: dict[str, Any], state: Mapping[str, Any], source: str) -> dict[str, Any] | None:
     """Send a command to the plugin that controls the device. Checks the device lock first.
-    Raises HTTPException (400 = the device cannot do that, 502 = unreachable, 423 = locked)."""
+    Raises HTTPException (400 = the device cannot do that, 502 = unreachable or no answer within COMMAND_TIMEOUT
+    seconds, 423 = locked)."""
     if source != device_store.LOCK_SOURCE and device_store.is_locked(str(row.get("id"))):
         raise device_store.DeviceLocked(row.get("name"))
     ctl = row.get("control") or {}
@@ -1291,7 +1362,9 @@ async def command(row: dict[str, Any], state: Mapping[str, Any], source: str) ->
     if plugin is None:
         raise HTTPException(502, f"{row.get('name') or 'Gerät'}: Anbindung nicht verbunden.")
     try:
-        result = await plugin.command(str(ctl.get("device_id")), dict(state), source)
+        result = await asyncio.wait_for(plugin.command(str(ctl.get("device_id")), dict(state), source), COMMAND_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise HTTPException(502, f"{row.get('name') or 'Gerät'} antwortet nicht rechtzeitig.")
     except plugin_api.DeviceUnreachable as exc:
         raise HTTPException(502, str(exc))
     except PluginError as exc:

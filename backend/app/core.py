@@ -373,8 +373,9 @@ async def _plugin_weather() -> dict:
     geo = weather._read_cache() if not demo.active() else {}
     lat, lon = (geo["lat"], geo["lon"]) if isinstance(geo.get("lat"), (int, float)) and isinstance(geo.get("lon"), (int, float)) else (None, None)
     now = datetime.now()
-    sun = flow_engine.sun_times(lat if lat is not None else flow_engine.FALLBACK_GEO[0],
-                                lon if lon is not None else flow_engine.FALLBACK_GEO[1], now.date())
+    # sun times from whole degrees too: to the minute they would otherwise give away the place far more precisely
+    sun = flow_engine.sun_times(round(lat if lat is not None else flow_engine.FALLBACK_GEO[0]),
+                                round(lon if lon is not None else flow_engine.FALLBACK_GEO[1]), now.date())
     minute = now.hour * 60 + now.minute
     hm = lambda m: f"{m // 60:02d}:{m % 60:02d}"   # noqa: E731
     out: dict = {"available": False, "reason": "", "latitude": lat, "longitude": lon,
@@ -388,7 +389,9 @@ async def _plugin_weather() -> dict:
         return out
     data = await weather.current(plan.get("address"))
     if not data.get("available"):
-        out["reason"] = str(data.get("reason") or "Wetter nicht verfügbar.")
+        # weather.current quotes the place it did not find ("Ort „…“ nicht gefunden.") – that reason stays out
+        reason = str(data.get("reason") or "")
+        out["reason"] = reason if reason and "„" not in reason else "Wetter nicht verfügbar."
         return out
     warnings = await weather.alerts(plan.get("address")) if plan.get("warnings", True) else []
     out.update(available=True, temperature=data.get("temperature"), apparent=data.get("apparent"),
@@ -554,7 +557,9 @@ async def live_loop():
             continue
         for msg in live_changes(prev, cur):
             publish(msg)
-        prev = cur
+        # devices missing this round (their plugin did not answer) keep their last state: when they return, what
+        # changed in the gap is sent instead of being skipped as "new"
+        prev = {**prev, **cur}
 
 
 DEMO_LIVE_IDLE = 30.0     # s – the live comparison of the demo ends this long after the last page in the demo closed
@@ -564,8 +569,8 @@ async def demo_live_loop():
     """Live comparison of the demo (demo.py): like live_loop, but for the pages in the demo and with the demo home –
     so its sample values (motion, temperatures) move. Started with the first page in the demo, ends by itself when
     none is open any more. It runs as a task of its own in the demo; the real home never sees it. It also runs the
-    heating schedule (heating_scheduler) and the watchers (alerts, since 0.36) of the demo – as long as a page of the
-    demo is open."""
+    heating schedule (heating_scheduler), the watchers (alerts, since 0.36) and the dynamic scenes of the demo – as
+    long as a page of the demo is open."""
     demo.enter()
     prev: dict[str, dict] = {}
     idle = 0.0
@@ -592,13 +597,17 @@ async def demo_live_loop():
             except Exception as exc:
                 tasks.report("demo-wächter", type(exc).__name__)
         try:
+            await scene_step()     # dynamic scenes of the demo (scene_loop runs only for the real home); LIVE_TICK > SCENE_TICK
+        except Exception as exc:
+            tasks.report("demo-szenen", type(exc).__name__)
+        try:
             cur = {str(d["id"]): d for d in effective(await merged_devices(max_age=LIVE_TICK - 0.5)) if d.get("id")}
         except Exception as exc:
             tasks.report("demo-abgleich", type(exc).__name__)
             continue
         for msg in live_changes(prev, cur):
             publish(msg)
-        prev = cur
+        prev = {**prev, **cur}     # as in live_loop: devices missing for a round keep their last state
 
 
 _demo_live: asyncio.Task | None = None   # the running live comparison of the demo
@@ -753,13 +762,6 @@ def _observe(items: list[dict]) -> None:
         tasks.report("stromverbrauch", type(exc).__name__, "Aufzeichnung gescheitert")
 
 
-def foreign(d: dict) -> bool:
-    """Device controlled by a plugin other than the one it comes from (or that is missing there). It is listed
-    under System in the tile of that plugin – e.g. a lamp of the Home Base that is switched through the Hue Bridge."""
-    ctl = (d.get("control") or {}).get("plugin")
-    return bool(d.get("link_missing") or (ctl and ctl != d.get("plugin")))
-
-
 def owner_plugin(d: dict) -> str | None:
     """Plugin in whose tile the device is listed."""
     if d.get("link_missing"):
@@ -854,7 +856,8 @@ async def apply_home(state: str, source: str = "home") -> dict:
         # The Home Base switches by itself on setHomeState -> only follow locally.
         routines_store.set_active(target, pending=not heating_sync.configured())
     events.log("home", ("Zuhause" if data["state"] == "PRESENT" else "Abwesend") + source_tag(source))
-    plugins.notify({"type": "home"})
+    if not demo.active():
+        plugins.notify({"type": "home"})     # plugins never hear of the demo (as in publish)
     heating_scheduler.kick()     # thermostats ComfyOS runs itself get the values of the routine now in force
     sync = await heating_sync.push_now(_push_wait(source))
     return {"home": home_store.get(), "sync": sync}
@@ -928,7 +931,5 @@ def restart_soon(delay: float = 1.0) -> None:
 # routers, Flow and tests keep using core.apply_device, core.apply_scene, core.scene_step … The import is at the
 # end because control.py in turn accesses this module.
 from .control import (  # noqa: E402,F401
-    apply_device, apply_effect, apply_house, apply_lights, apply_scene, check_lock, LIGHT_KEYS, LOCK_SOURCE,
-    publish_effects, publish_scenes, room_keys, room_lamp_states, save_room_variant, scene_from_room, scene_loop,
-    scene_step, scene_targets, SCENE_TICK, seed_scene_rooms, send_light, stop_scene, _by_name, _command_text,
-    _control, _effect_targets, _lamp, _run_states, _send_effect, _via, _with_variant)
+    apply_device, apply_effect, apply_house, apply_lights, apply_scene, LOCK_SOURCE, publish_scenes, room_keys,
+    save_room_variant, scene_from_room, scene_loop, scene_step, seed_scene_rooms, send_light, stop_scene)

@@ -174,6 +174,11 @@ class Result:
 
 
 @dataclass(frozen=True)
+class Stopped:
+    """The helper closed both Matter nodes after ``shutdown``; all storage they wrote was sent before this."""
+
+
+@dataclass(frozen=True)
 class HelperProblem:
     """The helper reports a problem as a code."""
 
@@ -181,7 +186,7 @@ class HelperProblem:
 
 
 HelperMessage = (Ready | StorageOps | Started | Pairing | Fabrics | Command | RemoteNode | NodeRemoved | Result
-                 | HelperProblem)
+                 | Stopped | HelperProblem)
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +365,8 @@ def parse(raw: Any) -> HelperMessage:
         return NodeRemoved(_node_id(raw.get("node"), "node_removed.node"))
     if kind == "result":
         return _result(raw)
+    if kind == "stopped":
+        return Stopped()
     if kind == "error":
         code = raw.get("code")
         if not isinstance(code, str) or not _ERROR_CODE.match(code):
@@ -468,6 +475,12 @@ def commissioning_message(is_open: bool) -> dict[str, Any]:
 def remove_fabric_message(index: int) -> dict[str, Any]:
     """Build ``remove_fabric``: remove one controller from the bridge."""
     return {"type": "remove_fabric", "index": int(index)}
+
+
+def shutdown_message() -> dict[str, Any]:
+    """Build ``shutdown``: close both Matter nodes and send back what they store while closing; the helper
+    answers ``stopped`` and ends only when ComfyOS closes its input."""
+    return {"type": "shutdown"}
 
 
 def reply_message(command_id: int, status: str) -> dict[str, Any]:

@@ -23,6 +23,7 @@ PORT = 49000
 CONTROL_PATH = "/upnp/control/hosts"
 SERVICE = "urn:dslforum-org:service:Hosts:1"
 MAX_HOSTS = 500
+NO_SUCH_ENTRY = 714                             # UPnP error of GetSpecificHostEntry: the box does not know the MAC address
 _MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 _LIST_PATH = re.compile(r"^/[A-Za-z0-9_./-]{1,80}\.lua\?sid=[0-9a-f]{16}$")
 
@@ -79,6 +80,15 @@ def is_active(text: str) -> bool | None:
     """``NewActive`` of the answer of ``GetSpecificHostEntry``: True/False, None when it is missing."""
     value = _value(text, "NewActive")
     return None if value not in ("0", "1") else value == "1"
+
+
+def fault_code(text: str) -> int | None:
+    """``errorCode`` of a SOAP fault (``UPnPError``); None when the answer is no fault that can be read."""
+    try:
+        value = _value(text, "errorCode")
+    except AhaError:
+        return None                             # no XML (an error page of the box): no UPnP error to tell
+    return int(value) if value and value.isascii() and value.isdigit() and len(value) <= 6 else None
 
 
 def parse_hosts(text: str) -> list[Host]:

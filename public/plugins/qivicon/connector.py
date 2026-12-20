@@ -77,13 +77,6 @@ JSON_BODY = "application/json; charset=UTF-8"
 MAX_ROOM_NAME = 40
 THERMOSTAT_RANGE = (5.0, 30.0)
 DEFAULT_TARGET = 20.0
-# Read-only tour of the REST API for diagnostics (never a request body, never a command)
-EXPLORE_PATHS = (
-    "/rest/",                                           # openHAB: index of all REST endpoints
-    "/rest/items?tags=thing&includeThingStatus=true",   # what the Magenta app reads (device states)
-    "/rest/items", "/rest/things", "/rest/rules", "/rest/persistence", "/rest/qivicon/devices",
-    "/rest/qivicon/rooms", "/rest/inbox", "/rest/discovery", "/rest/bindings", "/rest/thing-types",
-)
 
 ClientFactory = Callable[..., Any]       # returns an httpx.AsyncClient (PluginContext.http with the egress key bound)
 
@@ -218,19 +211,6 @@ def catalog_access(text: str) -> tuple[str, str] | None:
     if not token or token.startswith("{") or "{{" in token:           # an error object or a placeholder
         return None
     return token, url
-
-
-def sample(data: Any, depth: int = 0) -> Any:
-    """Shrink an answer to its structure: few entries, short strings (for the diagnostics page)."""
-    if isinstance(data, str):
-        return data if len(data) <= 80 else data[:80] + "…"
-    if isinstance(data, list):
-        return [sample(entry, depth + 1) for entry in data[:3]] + ([f"… +{len(data) - 3} weitere"] if len(data) > 3 else [])
-    if isinstance(data, dict):
-        if depth > 3:
-            return {key: "…" for key in list(data)[:12]}
-        return {key: sample(value, depth + 1) for key, value in list(data.items())[:25]}
-    return data
 
 
 def clean_room_name(name: str | None) -> str:
@@ -588,33 +568,16 @@ class HomeBaseConnector:
         return self.system
 
     async def status(self) -> dict[str, Any]:
-        """Describe the connection for the settings tile. Never raises."""
+        """Describe the connection for the settings tile. Reads the system record afresh, so ``connected`` and the
+        internet status are current (a Home Base that went away is not shown as online). Never raises."""
         try:
-            if not self.system:
-                await self.connect()
+            await self.connect()
             internet = self.system.get("internet", {}) if isinstance(self.system.get("internet"), dict) else {}
             return {"connected": True, "gateway": self.system.get("label", "QIVICON Home Base"), "endpoint": self.base_url,
                     "message": f"Online · {self.base_url} · Internetstatus: {internet.get('status', 'unbekannt')}"}
         except Exception as error:
             message = str(error) if isinstance(error, PluginError) else f"Verbindung fehlgeschlagen ({type(error).__name__})."
             return {"connected": False, "gateway": "Home Base 2", "message": message}
-
-    async def explore(self, paths: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
-        """Read a list of REST paths and report what the session may see. Strictly read-only."""
-        report = []
-        for path in paths or EXPLORE_PATHS:
-            entry: dict[str, Any] = {"path": path}
-            try:
-                data = await self._rpc_get(path)
-                entry.update(ok=True, type=type(data).__name__, sample=sample(data))
-                if isinstance(data, list):
-                    entry["count"] = len(data)
-                elif isinstance(data, dict):
-                    entry["keys"] = list(data)[:30]
-            except Exception as error:
-                entry.update(ok=False, error=str(error) if isinstance(error, PluginError) else type(error).__name__)
-            report.append(entry)
-        return report
 
     # -- rooms (like the web UI; the Magenta app reads the same list) -------
 

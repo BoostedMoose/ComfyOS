@@ -36,7 +36,7 @@ import random
 import re
 import time
 import urllib.parse
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 import httpx
@@ -47,6 +47,7 @@ TICK = 3.0                    # Sekunden je Runde
 FRESH = 5.0                   # the device state may be at most this old when triggering
 QUEUE_MAX = 50                # this many triggers wait per flow (flood protection; above that they are dropped with a log entry)
 CATCH_UP_MINUTES = 10         # catch up time triggers at most this far when a round hung
+DONE_MINUTES_KEEP = 180       # remember handled local minutes this long (clocks going back repeat an hour)
 FALLBACK_GEO = (51.16, 10.45)  # centre of Germany, if there is no address in the floor plan
 FALLBACK_SUN = (7 * 60, 19 * 60)   # Polartag/-nacht: feste Zeiten statt keiner
 ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -496,6 +497,8 @@ class Engine:
         self.queued: dict[str, int] = {}              # flow id -> waiting triggers
         self.dropped: dict[str, float] = {}
         self.last_minute: int | None = None           # zuletzt ausgewertete Minute (Unix-Zeit // 60)
+        self.done_minutes: dict[tuple[date, int], int] = {}   # (local date, minute of the day) -> Unix minute it was due
+        self._fetch: asyncio.Future | None = None     # running device query, shared by every caller meanwhile
         self.last_runs: dict[str, dict] = {}          # flow id -> last pass (path for the editor)
         self.run_seq = 0
         self.uniq = 0
@@ -577,10 +580,18 @@ class Engine:
         return [f for f in self.flows.values() if f.enabled and f.id not in self.paused]
 
     def flush(self) -> None:
-        """Save variables and memory if anything has changed (never from the demo – its files are not the engine's)."""
-        if self.dirty and not demo.active():
+        """Save variables and memory if anything has changed (never from the demo – its files are not the engine's).
+        Runtime that was never loaded from the store (before the first reload, after a restore) is never saved:
+        it would overwrite the file with stale or empty values."""
+        if self.dirty and self.loaded and not demo.active():
             self.dirty = False
             flows_store.save_runtime(self.vars, self.state)
+
+    def forget(self) -> None:
+        """Drop the variables and memory in RAM after a restore: nothing is written over the restored flows.json,
+        the next reload reads it anew."""
+        self.dirty = False
+        self.loaded = False
 
     def info(self, fid: str) -> dict:
         """Status eines Flows (letzter Lauf, letzter Fehler)."""
@@ -776,10 +787,28 @@ class Engine:
     # ----- Device state
     async def snapshot(self) -> dict | None:
         """Fetch a fresh device state and remember it. State messages of plugins that arrived during the query are
-        newer and take precedence. If nothing is reachable, the old state stays (unknown is not "off")."""
+        newer and take precedence. If nothing is reachable, the old state stays (unknown is not "off"). Only one query
+        runs at a time: whoever asks meanwhile shares its answer – so an older answer that finishes last can never
+        overwrite a newer one (and undo a Hue event), and the plugins are not asked twice."""
         fn = self.hooks.get("devices")
         if fn is None:
             return None
+        loop = asyncio.get_running_loop()
+        if self._fetch is not None and not self._fetch.done() and self._fetch.get_loop() is loop:
+            return await asyncio.shield(self._fetch)
+        fut = self._fetch = loop.create_future()
+        cur = None
+        try:
+            cur = await self._query(fn)
+        finally:
+            if self._fetch is fut:
+                self._fetch = None
+            if not fut.done():
+                fut.set_result(cur)            # cancelled meanwhile: the others get None (old state stays)
+        return cur
+
+    async def _query(self, fn: Callable) -> dict | None:
+        """One device query for `snapshot`: overlay newer state messages, track changes, keep the result."""
         self.seq += 1
         started = self.seq
         try:
@@ -814,15 +843,29 @@ class Engine:
     # ----- Runden
     def _due_minutes(self) -> list[tuple[int, int, date]]:
         """Minutes that have begun since the last round (at most CATCH_UP_MINUTES back). If a round hangs
-        longer than a minute (the Home Base does not answer, a long action), no point in time is skipped this way."""
+        longer than a minute (the Home Base does not answer, a long action), no point in time is skipped this way.
+        Counted in local time: when the clocks go forward, the local minutes they jump over are due together with the
+        next one; when they go back, the repeated hour is not due a second time (`done_minutes`)."""
         now_min = int(clock() // 60)
         last, self.last_minute = self.last_minute, now_min
         if last is None:
             return []
         out = []
-        for m in range(max(last + 1, now_min - CATCH_UP_MINUTES + 1), now_min + 1):
+        start = max(last + 1, now_min - CATCH_UP_MINUTES + 1)
+        prev = datetime.fromtimestamp((start - 1) * 60)
+        for m in range(start, now_min + 1):
             dt = datetime.fromtimestamp(m * 60)
-            out.append((dt.hour * 60 + dt.minute, dt.weekday(), dt.date()))
+            jump = max(1, min(DONE_MINUTES_KEEP, int((dt - prev).total_seconds() // 60)))   # > 1: clocks went forward
+            prev = dt
+            for k in range(jump - 1, -1, -1):
+                local = dt - timedelta(minutes=k)
+                key = (local.date(), local.hour * 60 + local.minute)
+                if key in self.done_minutes:
+                    continue                   # clocks went back: this local minute was already due
+                self.done_minutes[key] = m
+                out.append((key[1], local.weekday(), key[0]))
+        for key in [k for k, m in self.done_minutes.items() if m < now_min - DONE_MINUTES_KEEP]:
+            self.done_minutes.pop(key, None)
         return out
 
     async def tick(self) -> None:
@@ -886,7 +929,9 @@ class Engine:
 
     async def _poll(self, tick: Tick, only: tuple | None = None, hops: int = 0) -> None:
         """Ask all triggers of the running flows and let fire what is due. `only` restricts to
-        node types; conditions with a switching threshold carry their state along."""
+        node types; conditions with a switching threshold carry their state along. Every pass runs as a task of its
+        own: a slow action (AI answer, HTTP call, slow Home Base) never holds up the triggers of the other flows –
+        the lock and the queue per flow keep the passes of one flow in order."""
         for flow in self.enabled():
             ctx = Ctx(self, flow, tick=tick)
             for n in list(flow.nodes.values()):
@@ -907,7 +952,7 @@ class Engine:
                     continue
                 for ev in evs:
                     port = ev.pop("port", "out")
-                    await self.fire(flow.id, n["id"], port, {**ev, "origin": n["type"], "hops": hops})
+                    self.spawn(self.fire(flow.id, n["id"], port, {**ev, "origin": n["type"], "hops": hops}))
 
     # ----- Triggering
     async def fire(self, fid: str, node_id: str, port: str, event: dict, manual: bool = False,
@@ -1068,6 +1113,10 @@ class Engine:
         self.restore_waits()
         for f in self.enabled():
             self.flow_enabled(f.id, "Start von ComfyOS")
+        # The minute of the start is due too: a restart just before 07:00 whose first round falls into 07:00 still
+        # fires "07:00" (a minute the old process already handled right before the restart may come once more).
+        if self.last_minute is None:
+            self.last_minute = int(self.started // 60) - 1
         while True:
             await asyncio.sleep(TICK)
             try:

@@ -132,6 +132,8 @@
     topButton()
     if (liveOff) return
     liveOff = HO.live.on(m => {
+      // after a gap in the stream (restart, network gone) messages may be missing: read everything again
+      if (m.type === 'reload') { M.load().catch(() => { /* the server is away: the next message reads again */ }); return }
       if (m.type !== 'memos') return
       const before = M.total()
       M.load().then(() => {
@@ -503,7 +505,7 @@
           <button type="button" class="btn-icon" data-coldel="${i}" aria-label="Spalte ${i + 1} entfernen" title="Spalte entfernen" ${st.cols.length < 2 ? 'disabled' : ''}>${HO.icon('trash', 'sm')}</button></div>`).join('')}</div>
         <div><button type="button" class="btn sm" data-coladd ${st.cols.length >= 8 ? 'disabled' : ''}>${HO.icon('plus', 'sm')}Spalte</button></div>
         <span class="hint">Karten einer entfernten Spalte wandern in die erste.</span></div>` : ''}
-      <div class="row between g12 mt14"><div class="minw0"><b>Push-Nachrichten</b> ${HO.proTag('memo_push')}
+      <div class="row between g8 mt14"><div class="minw0"><b>Push-Nachrichten</b> ${HO.proTag('memo_push')}
         <div class="small muted">Neue Einträge auf die Geräte melden, die Push für die Pinnwand eingeschaltet haben.</div></div>
         <button type="button" class="room-switch${st.notify ? ' on' : ''}" data-notify role="switch" aria-checked="${st.notify}" aria-label="Push-Nachrichten für dieses Board"></button></div>
       ${isNew ? '' : `<div class="field mt14" id="mbPlace">${placeHTML(st.place)}</div>`}
@@ -652,7 +654,7 @@
           return `${folders.length ? `<div class="eyebrow mt16 mb8">${esc(g.name)}</div>` : ''}<div class="tiles memo-tiles">${list.map(tileHTML).join('')}</div>`
         }).join('')}
       <section class="card mt20"><div class="card-head"><div><div class="eyebrow">Dieses Gerät</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
-        <div class="row between g12"><div class="minw0"><b>Neue Einträge melden</b> ${HO.proTag('memo_push')}
+        <div class="row between g8"><div class="minw0"><b>Neue Einträge melden</b> ${HO.proTag('memo_push')}
           <div class="small muted">${can ? 'Als Push-Nachricht, wenn jemand anderes etwas an ein Board schreibt. Push schaltest du unter System → Benachrichtigungen für dieses Gerät ein.'
             : 'Push-Nachrichten der Pinnwand gehören zu ComfyOS Pro. In der App siehst du Neues immer an der Zahl oben rechts.'}</div></div>
           <button type="button" class="room-switch${on ? ' on' : ''}" data-m="push" role="switch" aria-checked="${on}" aria-label="Neue Einträge auf diesem Gerät melden" ${can ? '' : 'disabled'}></button></div></section>`

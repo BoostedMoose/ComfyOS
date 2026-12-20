@@ -41,9 +41,12 @@ class BackupError(ValueError):
 
 
 def _restored_data() -> None:
-    """Make stores with a state in memory reload after a restore."""
-    from . import power_store
+    """Make stores with a state in memory reload after a restore. The flow engine drops its variables and memory
+    (they stem from before the restore): it writes nothing over the restored flows.json and reads it on its next
+    reload."""
+    from . import flow_engine, power_store
     power_store.forget()
+    flow_engine.engine.forget()
 
 
 def _ts() -> str:
@@ -184,14 +187,39 @@ def _settings_from(zf: zipfile.ZipFile, infos: dict[str, zipfile.ZipInfo]) -> di
 
 
 def _write_files(files: dict[str, bytes]) -> list[str]:
-    """Write checked data files atomically to their place. Returns their names."""
-    for name, raw in files.items():
-        target = DATA_DIR / name
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(target)
-    _restored_data()
+    """Write checked data files to their place in two steps: first every file next to its target (`.tmp`), and only
+    when all of them are written are they put in place. A full disk or a failed write leaves the previous files as
+    they were and no `.tmp` behind (the OSError goes on to the caller). Returns their names."""
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for name, raw in files.items():
+            target = DATA_DIR / name
+            tmp = target.with_name(target.name + ".tmp")
+            staged.append((tmp, target))
+            tmp.write_bytes(raw)
+    except OSError:
+        _drop(tmp for tmp, _ in staged)
+        raise
+    done = 0
+    try:
+        for tmp, target in staged:
+            tmp.replace(target)
+            done += 1
+    finally:
+        if done < len(staged):            # a rename failed: what is in place already counts, the rest is dropped
+            _drop(tmp for tmp, _ in staged[done:])
+        if done:
+            _restored_data()
     return list(files)
+
+
+def _drop(paths) -> None:
+    """Remove temporary files of a restore that did not get into place."""
+    for path in paths:
+        try:
+            path.unlink()
+        except OSError:
+            pass                          # not there (never written) or cannot be deleted: nothing more to do
 
 
 def _apply_settings(settings: dict | None, restored: list[str]) -> None:

@@ -5,6 +5,7 @@ Every change goes to the open pages as `{"type": "memos", "board", "dev"}` – w
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -194,9 +195,10 @@ async def board_delete(bid: str):
 
 @router.post("/api/memos/boards/{bid}/cards")
 async def cards_add(bid: str, body: CardsIn):
-    """Add entries – one note, or several items of a shopping list at once. Devices with push hear of it (Pro)."""
+    """Add entries – one note, or several items of a shopping list at once. Devices with push hear of it (Pro). The
+    store runs in a thread: sealing a private note derives a key from its PIN, which takes a moment."""
     try:
-        made = ms.add_cards(bid, [i.model_dump() for i in body.items], body.dev)
+        made = await asyncio.to_thread(ms.add_cards, bid, [i.model_dump() for i in body.items], body.dev)
         board = ms.board_of(ms.get(), bid)
     except ms.MemoError as exc:
         raise _fail(exc)
@@ -207,9 +209,10 @@ async def cards_add(bid: str, body: CardsIn):
 
 @router.put("/api/memos/boards/{bid}/cards/{cid}")
 async def card_update(bid: str, cid: str, body: CardPatch):
-    """Change an entry: content, column, done, pinned, colour, due date, place, private or not."""
+    """Change an entry: content, column, done, pinned, colour, due date, place, private or not. In a thread, like
+    adding: a private note derives its key from the PIN."""
     try:
-        out = ms.update_card(bid, cid, _given(body, "dev"), body.dev)
+        out = await asyncio.to_thread(ms.update_card, bid, cid, _given(body, "dev"), body.dev)
     except ms.MemoError as exc:
         raise _fail(exc)
     _changed(bid, body.dev)
@@ -240,9 +243,10 @@ async def board_clear(bid: str):
 
 @router.post("/api/memos/boards/{bid}/cards/{cid}/open")
 async def card_open(bid: str, cid: str, body: PinIn):
-    """Read a private note with its PIN. Wrong PINs are slowed down per note."""
+    """Read a private note with its PIN. Wrong PINs are slowed down per note. Deriving the key runs in a thread – it
+    must not hold up the server."""
     try:
-        return {"text": ms.open_card(bid, cid, body.pin)}
+        return {"text": await asyncio.to_thread(ms.open_card, bid, cid, body.pin)}
     except ms.MemoError as exc:
         raise _fail(exc)
 

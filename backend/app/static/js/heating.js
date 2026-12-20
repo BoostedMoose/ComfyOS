@@ -53,7 +53,7 @@
         <button class="btn sm" data-act="export" title="Alle Heizpläne als JSON-Datei speichern" ${rs.length ? '' : 'disabled'}>${HO.icon('download', 'sm')} Export</button>
         <button class="btn sm primary" data-act="new">${HO.icon('plus', 'sm')} Neu</button></div></div>
       ${rs.length ? `<section class="card hz-head">
-      <div class="chips scroll">${rs.map(x => `<span class="chip ${x.key === S.key ? 'active' : ''}" data-r="${HO.esc(x.key)}"><span class="dot ${x.active ? 'on' : ''}"></span>${HO.esc(x.name)}</span>`).join('')}</div>
+      <div class="chips scroll">${rs.map(x => `<button type="button" class="chip ${x.key === S.key ? 'active' : ''}" data-r="${HO.esc(x.key)}" aria-pressed="${x.key === S.key}"><span class="dot ${x.active ? 'on' : ''}"></span>${HO.esc(x.name)}</button>`).join('')}</div>
       ${r ? `<div class="row between hz-routine"><div><h2>${HO.esc(r.name)}</h2>
           <div class="row wrap g6 mt6">${r.active ? '<span class="badge ok">Aktiv</span>' : ''}${role(r.key)}
             ${r.source === 'local' ? '<span class="badge">nur lokal</span>' : ''}${r.dirty || r.pending_create || r.pending_rename ? '<span class="badge warn">wartet auf Abgleich</span>' : ''}</div></div>
@@ -84,6 +84,10 @@
     return (b / (1024 * 1024)).toFixed(1) + ' MB'
   }
 
+  // Does the plan show 31 days of history (limit history_hours: Basic 7 days, Pro 31)? Only the display – the server
+  // caps the period by itself.
+  const longHistory = () => { const lim = (HO.ents.limits || {}).history_hours; return !HO.ents.enforce || lim == null || lim >= 744 }
+
   // Section "Verlauf": room choice (also the average), period, chart and legend.
   function historyHTML() {
     const rooms = S.hist.filter(h => h.points.some(p => p.ist != null))
@@ -93,9 +97,9 @@
       S.histRoom = pref ? (pref.room_id || pref.room) : null
     }
     const storageInfo = S.logStats ? ` · Speicher: ${fmtBytes(S.logStats.bytes)}` : ''
-    return `<section class="card section"><div class="card-head"><div><h3>Temperatur- & Heizverlauf</h3><div class="small muted">Aus den ComfyOS-Logs · Ist, Soll und Ventil je Raum${storageInfo}</div></div>
-        <div class="row gap-sm"><div class="seg"><button data-hours="24" class="${S.hours === 24 ? 'active' : ''}">24 Std.</button><button data-hours="168" class="${S.hours === 168 ? 'active' : ''}">7 Tage</button></div><button class="btn-icon sm" data-act="logSettings" title="Log-Einstellungen">${HO.icon('settings', 'sm')}</button></div></div>
-      ${rooms.length ? `<div class="chips scroll mb12">${rooms.map(h => `<span class="chip ${(h.room_id || h.room) === S.histRoom ? 'active' : ''}" data-hroom="${HO.esc(h.room_id || h.room)}">${HO.esc(h.room_id ? roomName(h.room_id) : h.room)}</span>`).join('')}${rooms.length > 1 ? `<span class="chip ${S.histRoom === '__avg__' ? 'active' : ''}" data-hroom="__avg__">⌀ Durchschnitt</span>` : ''}</div>` : ''}
+    return `<section class="card section"><div class="card-head"><div class="ch-text"><h3>Temperatur- & Heizverlauf</h3><div class="small muted">Aus den ComfyOS-Logs · Ist, Soll und Ventil je Raum${storageInfo}</div></div>
+        <div class="row g6"><div class="seg"><button data-hours="24" class="${S.hours === 24 ? 'active' : ''}">24 Std.</button><button data-hours="168" class="${S.hours === 168 ? 'active' : ''}">7 Tage</button><button data-hours="744" class="${S.hours === 744 ? 'active' : ''}">31 Tage${longHistory() ? '' : '<span class="pro-tag">Pro</span>'}</button></div><button class="btn-icon sm" data-act="logSettings" title="Log-Einstellungen" aria-label="Log-Einstellungen">${HO.icon('settings', 'sm')}</button></div></div>
+      ${rooms.length ? `<div class="chips scroll mb12">${rooms.map(h => `<button type="button" class="chip ${(h.room_id || h.room) === S.histRoom ? 'active' : ''}" data-hroom="${HO.esc(h.room_id || h.room)}" aria-pressed="${(h.room_id || h.room) === S.histRoom}">${HO.esc(h.room_id ? roomName(h.room_id) : h.room)}</button>`).join('')}${rooms.length > 1 ? `<button type="button" class="chip ${S.histRoom === '__avg__' ? 'active' : ''}" data-hroom="__avg__" aria-pressed="${S.histRoom === '__avg__'}">⌀ Durchschnitt</button>` : ''}</div>` : ''}
       <div class="chart" id="hzChart"></div>
       <div class="chart-legend" id="hzLegend"><span><i class="bg-accent"></i>Ist</span><span><i class="bg-soll"></i>Soll</span><span class="off" hidden><i class="bg-off"></i>Kein Kontakt</span><span class="lane" hidden></span></div></section>`
   }
@@ -209,6 +213,17 @@
     await loadRoutine()
   }
 
+  // Rewrite the body of a dialog after a tap; the control that had the keyboard focus gets it back (found again by its
+  // data attributes), so that the chips can be worked through with the keyboard.
+  function rewrite(box, html) {
+    const a = document.activeElement
+    const keep = a && a !== box && box.contains(a) ? Array.prototype.slice.call(a.attributes).filter(x => x.name.indexOf('data-') === 0)
+      .map(x => '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]').join('') : ''
+    box.innerHTML = html
+    const again = keep && box.querySelector(keep)
+    if (again) again.focus()
+  }
+
   /* ---------- Editor for a room/day */
   function openEditor(page, rid, day) {
     const r = S.routine, lv = r.levels || {}
@@ -220,19 +235,19 @@
       <div id="ptList">${pts.length ? pts.map((p, i) => `<div class="pt-row">
           <input type="time" value="${p.time}" step="900" data-i="${i}" data-f="time">
           <div class="stepper"><button class="btn-icon sm" data-step="-0.5" data-i="${i}" aria-label="Kälter">${HO.icon('minus', 'sm')}</button><span class="val" style="color:${HO.tempColor(p.temp)}">${HO.temp(p.temp, true)}</span><button class="btn-icon sm" data-step="0.5" data-i="${i}" aria-label="Wärmer">${HO.icon('plus', 'sm')}</button></div>
-          <div class="levels">${LEVELS.filter(([k]) => lv[k] != null).map(([k, l]) => `<span class="chip ${p.temp === lv[k] ? 'active' : ''}" data-lv="${lv[k]}" data-i="${i}">${l} ${HO.temp(lv[k])}</span>`).join('')}</div>
+          <div class="levels">${LEVELS.filter(([k]) => lv[k] != null).map(([k, l]) => `<button type="button" class="chip ${p.temp === lv[k] ? 'active' : ''}" data-lv="${lv[k]}" data-i="${i}" aria-pressed="${p.temp === lv[k]}">${l} ${HO.temp(lv[k])}</button>`).join('')}</div>
           <button class="btn-icon sm plain" data-del="${i}" aria-label="Schaltpunkt löschen">${HO.icon('trash', 'sm')}</button></div>`).join('')
         : '<p class="muted small">Keine Schaltpunkte – der Raum hält den Wert vom Vortag.</p>'}</div>
       <button class="btn sm mt6" data-add>${HO.icon('plus', 'sm')} Schaltpunkt</button>
       <div class="field mt20"><span>Auch übernehmen für</span>
-        <div class="chips">${HO.dayNames.map((n, d) => `<span class="chip ${days.has(d) ? 'active' : ''}" data-day="${d}">${n}</span>`).join('')}</div>
-        <div class="chips mt6"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle Tage</span></div></div>
-      ${all.length > 1 ? `<div class="field"><span>Auch für Räume</span><div class="chips">${all.map(x => `<span class="chip ${rooms.has(x) ? 'active' : ''}" data-room="${HO.esc(x)}">${HO.esc(roomName(x))}</span>`).join('')}</div></div>` : ''}`
+        <div class="chips">${HO.dayNames.map((n, d) => `<button type="button" class="chip ${days.has(d) ? 'active' : ''}" data-day="${d}" aria-pressed="${days.has(d)}">${n}</button>`).join('')}</div>
+        <div class="chips mt6"><button type="button" class="chip" data-days="0,1,2,3,4">Werktage</button><button type="button" class="chip" data-days="5,6">Wochenende</button><button type="button" class="chip" data-days="0,1,2,3,4,5,6">Alle Tage</button></div></div>
+      ${all.length > 1 ? `<div class="field"><span>Auch für Räume</span><div class="chips">${all.map(x => `<button type="button" class="chip ${rooms.has(x) ? 'active' : ''}" data-room="${HO.esc(x)}" aria-pressed="${rooms.has(x)}">${HO.esc(roomName(x))}</button>`).join('')}</div></div>` : ''}`
     const label = () => `Speichern${days.size > 1 || rooms.size > 1 ? ` (${days.size > 1 ? days.size + ' Tage' : '1 Tag'} · ${rooms.size > 1 ? rooms.size + ' Räume' : '1 Raum'})` : ''}`
     const s = HO.sheet({ title: `${roomName(rid)} · ${HO.dayLong[day]}`, wide: true, body: body(),
       actions: [{ label: 'Abbrechen', kind: 'ghost' }, { label: label(), kind: 'primary', onClick: () => save() }] })
     const rerender = () => {
-      s.body().innerHTML = body()
+      rewrite(s.body(), body())
       s.el.querySelector('.sheet-foot .primary').textContent = label()
     }
     const sortPts = () => {
@@ -279,7 +294,7 @@
     const others = visibleRooms().filter(x => x !== rid), sel = new Set()
     if (!others.length) return HO.toast('Keine weiteren Räume vorhanden.', 'warn')
     const body = () => `<p class="muted small">Der komplette Wochenplan von <b>${HO.esc(roomName(rid))}</b> ersetzt den Plan der gewählten Räume.</p>
-      <div class="chips">${others.map(x => `<span class="chip ${sel.has(x) ? 'active' : ''}" data-room="${HO.esc(x)}">${HO.esc(roomName(x))}</span>`).join('')}</div>`
+      <div class="chips">${others.map(x => `<button type="button" class="chip ${sel.has(x) ? 'active' : ''}" data-room="${HO.esc(x)}" aria-pressed="${sel.has(x)}">${HO.esc(roomName(x))}</button>`).join('')}</div>`
     const s = HO.sheet({ title: 'Wochenplan übertragen', body: body(), actions: [{ label: 'Abbrechen', kind: 'ghost' },
       { label: 'Übertragen', kind: 'primary', onClick: async () => {
         if (!sel.size) { HO.toast('Bitte mindestens einen Raum wählen.', 'warn'); return true }
@@ -291,7 +306,7 @@
         renderAll(page)
       } }] })
     s.el.addEventListener('click', e => { const t = e.target.closest('[data-room]'); if (!t) return
-      sel.has(t.dataset.room) ? sel.delete(t.dataset.room) : sel.add(t.dataset.room); s.body().innerHTML = body() })
+      sel.has(t.dataset.room) ? sel.delete(t.dataset.room) : sel.add(t.dataset.room); rewrite(s.body(), body()) })
   }
 
   /* ---------- Import / export (JSON, e.g. created by an AI) */
@@ -334,7 +349,9 @@
     txt.addEventListener('input', invalidate)
     s.el.querySelector('#impFile').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return
-      txt.value = await f.text(); invalidate(); check()
+      // File.text() is missing before Safari 14 – FileReader works everywhere
+      txt.value = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result || '')); rd.onerror = () => rej(rd.error); rd.readAsText(f) })
+      invalidate(); check()
     })
     const result = r => r.routines.map(e => `<div class="li block">
         <div class="row between"><b>${HO.esc(e.name)}</b><span class="badge ${e.errors.length ? 'bad' : e.action === 'create' ? 'accent' : 'warn'}">${e.errors.length ? 'Fehler' : e.action === 'create' ? 'wird angelegt' : 'wird ergänzt'}</span></div>
@@ -446,7 +463,10 @@
           if (t.dataset.r) { S.key = t.dataset.r; await loadRoutine(); renderAll(page) }
           else if (t.dataset.edit) openEditor(page, t.dataset.edit, +t.dataset.day)
           else if (t.dataset.copyroom) copyRoomSheet(page, t.dataset.copyroom)
-          else if (t.dataset.hours) { S.hours = +t.dataset.hours; S.hist = await HO.api('history/rooms?hours=' + S.hours); renderAll(page) }
+          else if (t.dataset.hours) {
+            if (+t.dataset.hours > 168 && !longHistory()) return HO.upsell({ title: 'Verlauf über 31 Tage', message: 'Basic zeigt den Verlauf der letzten 7 Tage. 31 Tage gehören zu ComfyOS Pro.' })
+            S.hours = +t.dataset.hours; S.hist = await HO.api('history/rooms?hours=' + S.hours); renderAll(page)
+          }
           else if (t.dataset.hroom) { S.histRoom = t.dataset.hroom; renderAll(page) }
           else if (t.dataset.act === 'new') newRoutineSheet(page)
           else if (t.dataset.act === 'import') importSheet(page)

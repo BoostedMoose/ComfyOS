@@ -36,6 +36,8 @@ MAX_HISTORY = 12                  # earlier messages a request may carry
 RATE_WINDOW = 600.0               # s
 RATE_LIMIT = 30                   # requests per window (chat and flows together) – protects the user's budget
 PENDING_TTL = 300.0               # s a confirmation waits
+FLOW_DEADLINE = 80.0              # s for a whole flow request – the core cancels a flow action after 90 s
+MAX_TOOL_RESULT = 20000           # characters of one tool result
 WEATHER_HOURS = 6
 
 SYSTEM_PROMPT = """You are the assistant of ComfyOS, a smart home hub. You help the people living here with their home.
@@ -213,7 +215,13 @@ class AssistantPlugin(Plugin):
             raise PluginError("Der KI-Assistent ist noch nicht eingerichtet (System → Plugins → KI-Assistent).")
         model = self.model()
         self.check_local()
-        async with self.lock:
+        # A flow must be done before the core gives up on it (90 s) – waiting for the panel's request counts too.
+        deadline = time.monotonic() + FLOW_DEADLINE if in_flow else None
+        try:
+            await asyncio.wait_for(self.lock.acquire(), FLOW_DEADLINE if in_flow else None)
+        except asyncio.TimeoutError:
+            raise PluginError("Der KI-Assistent ist gerade mit einer anderen Frage beschäftigt.") from None
+        try:
             self._count_request()
             self._drop_old_pending()
             permissions = house.Permissions.from_settings(self.context.settings, in_flow)
@@ -225,19 +233,28 @@ class AssistantPlugin(Plugin):
                 async with self.context.http(self.provider, timeout=timeout) as client:
                     chat = providers.open_chat(self.provider, client, model, self.key(), self.system_prompt(snap, permissions, in_flow),
                                                talk, house.tool_specs(permissions, snap), self.context.settings.get("local_url", ""))
+                    chat.deadline = deadline
                     answer = await self._loop(chat, snap, permissions, direct)
             except PluginError as error:
                 self.last_ok, self.last_problem = False, str(error)[:160]
                 raise
             self.last_ok, self.last_problem = True, ""
             return answer
+        finally:
+            self.lock.release()
 
     async def _loop(self, chat: providers.Chat, snap: house.Snapshot, permissions: house.Permissions, direct: bool) -> Answer:
         """The rounds between model and tools."""
         answer = Answer(text="")
         planned: list[house.Action] = []
         for _ in range(MAX_ROUNDS):
-            reply = await chat.ask()
+            try:
+                reply = await chat.ask()
+            except PluginError as error:
+                if not answer.done:
+                    raise
+                # what was switched in earlier rounds stays switched – say so instead of losing it with the error
+                raise PluginError(f"{error} Schon erledigt: {'; '.join(answer.done)}.") from None
             if reply.stop == "refusal":
                 answer.text = "Das möchte das Modell nicht beantworten."
                 break
@@ -250,7 +267,8 @@ class AssistantPlugin(Plugin):
             chat.add_results(reply, results)
         else:
             answer.text = "Ich bin nicht zu einem Ergebnis gekommen – bitte die Frage einfacher stellen."
-        answer.text = snap.from_model(answer.text)
+        # real names are often longer than stand-ins; the panel sends the answer back as history (at most 4000 characters)
+        answer.text = snap.from_model(answer.text)[:providers.MAX_ANSWER]
         if planned:
             pending_id = secrets.token_urlsafe(12)
             self.pending[pending_id] = Pending(planned, snap)
@@ -262,7 +280,7 @@ class AssistantPlugin(Plugin):
         """Run one tool call. Every problem becomes an error result the model can read – never an exception."""
         def result(content: Any, is_error: bool = False) -> providers.ToolResult:
             text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-            return providers.ToolResult(call.call_id, call.name, text[:20000], is_error)
+            return providers.ToolResult(call.call_id, call.name, text[:MAX_TOOL_RESULT], is_error)
 
         try:
             if call.arguments.get("_unreadable"):
@@ -271,13 +289,20 @@ class AssistantPlugin(Plugin):
                 room = str(call.arguments.get("room") or "").strip()
                 room_alias = snap.room(room).alias if room else None
                 fresh = await self.snapshot(permissions)
-                lines = []
+                lines, size, more = [], 0, 0
                 for alias, entry in snap.devices.items():
                     if room_alias and entry.room_alias != room_alias:
                         continue
                     newer = next((item for item in fresh.devices.values() if item.real_id == entry.real_id), entry)
                     entry.view = newer.view            # keep the alias, take the new state
-                    lines.append(snap.device_line(entry, permissions))
+                    line = snap.device_line(entry, permissions)
+                    size += len(json.dumps(line, ensure_ascii=False)) + 2
+                    if more or len(lines) >= house.MAX_DEVICES_IN_PROMPT or size > MAX_TOOL_RESULT - 500:
+                        more += 1                      # whole lines only – never JSON cut in the middle
+                        continue
+                    lines.append(line)
+                if more:
+                    return result({"devices": lines, "more_devices": more, "note": "Not all devices fit. Ask for one room at a time."})
                 return result({"devices": lines})
             if call.name == "get_weather":
                 return result(await self._weather())
@@ -320,7 +345,8 @@ class AssistantPlugin(Plugin):
                                     "condition": hour.condition} for hour in view.hours[:WEATHER_HOURS]],
                        warnings=list(view.warnings))
         else:
-            out["reason"] = view.reason
+            # never the core's text: it may name the place of the address (e.g. "Ort „…“ nicht gefunden")
+            out["reason"] = "Weather is not available (turned off, no address set, or the service cannot be reached)."
         return out
 
     async def execute(self, action: house.Action, snap: house.Snapshot) -> str:

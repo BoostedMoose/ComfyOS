@@ -42,7 +42,7 @@ from typing import Any, Mapping
 
 from plugin_api import Device, DeviceUnreachable, Plugin, PluginContext, PluginError
 
-from . import discovery, manual, zigbee2mqtt
+from . import client, discovery, manual, zigbee2mqtt
 from .client import Credentials, MqttClient
 from .manual import ManualDevice
 from .protocol import Message
@@ -90,6 +90,9 @@ class MqttPlugin(Plugin):
         self._state_request_task: asyncio.Task[None] | None = None
 
         self._list_is_complete = False                      # the first burst of discovery messages has been taken in
+        self._confirming = False                            # after a connect: announcements not heard again are dropped
+        self._connection_logged = False                     # "verbunden" is in the event log for this run of sessions
+        self._connected_since = 0.0                         # time.monotonic() of the last connect
         self._rebuild_timer: asyncio.TimerHandle | None = None
         self._rebuild_waiting_since = 0.0                   # time.monotonic() when the pending rebuild was first asked for
         self._held_back: dict[str, dict[str, Any]] = {}     # changes waiting for the next report, by device id
@@ -109,6 +112,7 @@ class MqttPlugin(Plugin):
         self.registry.set_manual_entities([manual.to_entity(device) for device in self._manual_devices])
         self.registry.rebuild()
         self._list_is_complete = False
+        self._confirming = self._connection_logged = False
         if not self.host:
             return
         credentials = Credentials(client_id=self._client_id(), user_name=str(settings.get(SETTING_USER_NAME) or "") or None,
@@ -252,11 +256,25 @@ class MqttPlugin(Plugin):
     # -- live updates -------------------------------------------------------
 
     def _on_connection_change(self, is_connected: bool) -> None:
-        """Called by the client when the session with the broker starts or ends."""
+        """Called by the client when the session with the broker starts or ends.
+
+        "verbunden" goes into the event log once per run of sessions: a broker that ends every session right after
+        it began would otherwise write a line with every try. A session that lasted ends the run.
+        """
         if is_connected:
-            self.context.event(f"MQTT-Broker {self.host} verbunden")
+            self._connected_since = time.monotonic()
+            if not self._connection_logged:
+                self._connection_logged = True
+                self.context.event(f"MQTT-Broker {self.host} verbunden")
             self.registry.forget_state_requests()
-            self._ask_for_rebuild()             # the burst of retained discovery messages follows now
+            # The retained discovery messages arrive again now. What was removed while ComfyOS was not connected sends
+            # nothing – after the burst, announcements that were not heard again are dropped (_discovery_settled).
+            self.registry.mark_unconfirmed()
+            self._tasmota.forget()
+            self._confirming = True
+            self._ask_for_rebuild()
+        elif time.monotonic() - self._connected_since >= client.STABLE_SESSION_SECONDS:
+            self._connection_logged = False     # the session lasted: the next connect is worth an entry again
         self.context.devices_changed()          # devices switch between online and offline
 
     def _on_message(self, message: Message) -> None:
@@ -291,7 +309,19 @@ class MqttPlugin(Plugin):
         else:
             self._rebuild_timer.cancel()
         time_left = LONGEST_SETTLE_SECONDS - (now - self._rebuild_waiting_since)
-        self._rebuild_timer = asyncio.get_running_loop().call_later(max(0.0, min(SETTLE_SECONDS, time_left)), self._rebuild_devices)
+        self._rebuild_timer = asyncio.get_running_loop().call_later(max(0.0, min(SETTLE_SECONDS, time_left)), self._discovery_settled)
+
+    def _discovery_settled(self) -> None:
+        """Discovery messages stopped arriving: after a connect, forget what was not announced again, then rebuild.
+
+        Only a real pause ends the burst for that: when the rebuild was forced by LONGEST_SETTLE_SECONDS while
+        messages kept coming, nothing is forgotten yet – the next pause decides.
+        """
+        was_quiet = time.monotonic() - self._rebuild_waiting_since < LONGEST_SETTLE_SECONDS
+        if self._confirming and self.is_connected and was_quiet:
+            self._confirming = False
+            self.registry.drop_unconfirmed()
+        self._rebuild_devices()
 
     def _rebuild_devices(self) -> None:
         """Group the entities into devices again, subscribe to their topics and tell ComfyOS when the list changed."""

@@ -73,7 +73,9 @@ REFRESH_SECONDS = 60.0                          # read everything again this oft
 SAVE_DELAY_SECONDS = 1.0                        # storage changes are written bundled
 REMOVE_HOLD_SECONDS = 20.0                      # a removed controller stays hidden this long against older reports
 REQUEST_TIMEOUT_SECONDS = 12.0
-PAIR_TIMEOUT_SECONDS = 150.0
+PAIR_TIMEOUT_SECONDS = 240.0                    # the helper searches 90 s (bridge.mjs PAIR_DISCOVERY), then commissions
+COMMAND_ANSWER_SECONDS = 6.0                    # a controller's command is answered by then (the helper waits 8 s)
+SHUTDOWN_WAIT_SECONDS = 3.0                     # stop() waits this long for the helper to close its nodes
 INVALID_PASSCODES = (0, 11111111, 22222222, 33333333, 44444444, 55555555, 66666666, 77777777, 88888888, 99999999,
                      12345678, 87654321)
 
@@ -159,6 +161,7 @@ class MatterPlugin(Plugin):
         self._store: MatterStore | None = None
         self._tasks: list[asyncio.Task[None]] = []
         self._online = False                            # the helper reported `started`
+        self._closed: asyncio.Future[None] | None = None    # resolved when the helper reports `stopped`
         self._pairing: protocol.Pairing | None = None
         self._fabrics: list[protocol.Fabric] = []
         self._removed: dict[int, float] = {}            # fabric index -> when the user removed it (held back briefly)
@@ -186,7 +189,15 @@ class MatterPlugin(Plugin):
             self._launch()
 
     async def stop(self) -> None:
-        """Stop background work and write what matter.js stored. ComfyOS ends the helper itself."""
+        """Let the helper close both Matter nodes, stop background work and write what matter.js stored.
+        ComfyOS ends the helper itself afterwards – too late to still receive what matter.js writes while closing."""
+        if self._running:
+            self._closed = asyncio.get_running_loop().create_future()
+            if await self._send(protocol.shutdown_message()):
+                try:
+                    await asyncio.wait_for(self._closed, SHUTDOWN_WAIT_SECONDS)
+                except asyncio.TimeoutError:
+                    self.context.log.warning("helper did not report closing in time")
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -245,6 +256,12 @@ class MatterPlugin(Plugin):
         self._save_pending = False
         await self._save_store()
 
+    @property
+    def _running(self) -> bool:
+        """Whether Matter runs right now: the helper reported `started` and its process has not ended since
+        (after a crash ComfyOS restarts it only after a pause, and only its next `ready` clears `_online`)."""
+        return self._online and self._helper is not None and self._helper.running
+
     def status(self) -> dict[str, Any]:
         """Describe the state for the tile head: Node.js missing, helper starting, or how much is shared."""
         egress = {runtime.EGRESS_KEY: ["on_demand", "nur beim Einrichten von Node.js (Knopf in der Kachel)"]}
@@ -252,9 +269,10 @@ class MatterPlugin(Plugin):
             message = self.problem or "Noch nicht eingerichtet – Node.js fehlt."
             return {"configured": False, "connected": False, "message": message, "egress": egress}
         controllers = len(self.controllers)
+        running = self._running
         message = (f"{len(self._sent)} Geräte freigegeben, "
-                   f"{controllers} Controller gekoppelt") if self._online else "Matter startet …"
-        return {"configured": True, "connected": self._online, "live": self._online, "message": message, "egress": egress}
+                   f"{controllers} Controller gekoppelt") if running else "Matter startet …"
+        return {"configured": True, "connected": running, "live": running, "message": message, "egress": egress}
 
     # -- helper: identity and messages --------------------------------------
 
@@ -344,6 +362,9 @@ class MatterPlugin(Plugin):
             request = self._requests.pop(message.id, None)
             if request is not None and not request.done():
                 request.set_result(message)
+        elif isinstance(message, protocol.Stopped):
+            if self._closed is not None and not self._closed.done():
+                self._closed.set_result(None)
         elif isinstance(message, protocol.HelperProblem):
             self.context.log.warning("helper reports %s", message.code)
 
@@ -527,6 +548,30 @@ class MatterPlugin(Plugin):
     async def _run_command(self, command: protocol.Command) -> None:
         """Carry out what a controller asked for and answer the helper: ok, locked or error.
 
+        The controller waits 8 s for the answer. A command that takes longer – "Alle Lichter" in a large home, a
+        slow device – is answered "ok" after COMMAND_ANSWER_SECONDS and goes on: it was accepted, and a lock or an
+        unknown device is refused long before. Should it fail after all, the helper gets ComfyOS's values again.
+        """
+        work = asyncio.create_task(self._carry_out(command))
+        self._tasks.append(work)
+        try:
+            status = await asyncio.wait_for(asyncio.shield(work), COMMAND_ANSWER_SECONDS)
+        except asyncio.TimeoutError:
+            status = "ok"
+            work.add_done_callback(lambda done: self._after_late_command(command.number, done))
+        await self._send(protocol.reply_message(command.id, status))
+
+    def _after_late_command(self, number: int, work: asyncio.Task[str]) -> None:
+        """A command answered "ok" before it ended has ended now. If ComfyOS refused it, the controller shows a
+        value that never came true: the next sync round sends the whole list to the helper again."""
+        if work.cancelled() or work.result() == "ok":
+            return
+        self._sent.pop(number, None)
+        self._wake.set()
+
+    async def _carry_out(self, command: protocol.Command) -> str:
+        """Switch what a controller wants through ComfyOS and return the answer for the helper: ok, locked or error.
+
         Only endpoints of the share list are accepted, and the device is switched through ComfyOS
         (``context.command``): the device lock applies and the event log names this plugin.
         """
@@ -546,7 +591,7 @@ class MatterPlugin(Plugin):
             status = "error"
         except Exception as error:              # whatever goes wrong: the controller gets an answer
             self.context.log.warning("command failed (%s)", type(error).__name__)
-        await self._send(protocol.reply_message(command.id, status))
+        return status
 
     # -- bridge: commissioning ----------------------------------------------
 
@@ -628,12 +673,13 @@ class MatterPlugin(Plugin):
     async def devices(self) -> list[Device]:
         """Return the devices the controller commissioned.
 
-        While the helper is starting the list is not known yet – then DeviceUnreachable, so ComfyOS
-        keeps what it stored about these devices instead of treating them as gone.
+        While the helper is starting – or restarting after it ended – the list is not known; then
+        DeviceUnreachable, so ComfyOS keeps what it stored about these devices instead of treating
+        them as gone, and does not show them as reachable.
         """
         if self.node_path is None or self._helper is None:
             return []
-        if not self._online:
+        if not self._running:
             raise DeviceUnreachable("Matter startet gerade.")
         found: list[Device] = []
         for node in self._nodes.values():
@@ -654,7 +700,7 @@ class MatterPlugin(Plugin):
     async def _request(self, build: Callable[[int], dict[str, Any]],
                        timeout: float = REQUEST_TIMEOUT_SECONDS) -> protocol.Result:
         """Send a request to the helper and wait for its result. Raises DeviceUnreachable without an answer."""
-        if not self._online:
+        if not self._running:
             raise DeviceUnreachable("Matter läuft gerade nicht.")
         self._request_count += 1
         request_id = self._request_count
@@ -790,7 +836,7 @@ class MatterPlugin(Plugin):
                         "supported": archive is not None, "megabytes": archive.megabytes if archive else 0,
                         "file": archive.file_name if archive else "", "sha256": archive.sha256 if archive else "",
                         "host": runtime.DOWNLOAD_HOST, "unsupported_text": "" if archive else runtime.unsupported_text()},
-            "online": self._online, "problem": self.problem,
+            "online": self._running, "problem": self.problem,
             "pairing": pairing,
             "controllers": [{"index": controller.index, "number": controller.number, "name": self.shown_name(controller)}
                             for controller in self.controllers],

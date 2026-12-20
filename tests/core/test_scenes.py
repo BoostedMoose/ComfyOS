@@ -104,9 +104,13 @@ with TestClient(main.app) as client:
     cmd(STEH, {"on": True})
     assert hb_writes[-1] == ("Z_bri", "ON")
     cmd(STEH, {"on": False})
+    for zero in ({"mirek": 0}, {"kelvin": 0}):                 # the lamp has switched -> the log text must not fail on 0
+        r = cmd(DECKE, zero)
+        assert "Weißton" not in r["command"], (zero, r)
     LIGHTS[3]["on"] = False; LIGHTS[3]["mirek"] = 250
     bridge().forget_lights()
-    print("3 commands: brightness + white tone, gradient with mode, effect, colour -> white tone, error for the impossible")
+    print("3 commands: brightness + white tone, gradient with mode, effect, colour -> white tone, error for the impossible, "
+          "white tone 0")
 
     # 4) Live event of a colour change from the Hue app
     dev(DECKE)
@@ -209,7 +213,37 @@ with TestClient(main.app) as client:
     assert [n for n, _ in puts] == [1], puts
     ok(client.post("/api/scenes/stop", json={}))
     assert scenes_store.get()["active"] == {}
-    print("9 dynamic: colours move at the interval, only on + not adjusted individually, without changing on/brightness")
+    # ended and started anew while the step is sending: no further lamp, the new entry keeps its own step time
+    from app import plugins
+    ok(client.post(f"/api/scenes/{dyn['id']}/apply", json={"room_ids": ["wohnen"]}))
+    real_command, sent_to = plugins.command, []
+
+    async def _restart_on_first(row, state, source):
+        """Replacement for plugins.command: the first command of the step ends the scene and starts it anew."""
+        sent_to.append(row["id"])
+        if len(sent_to) == 1:
+            old = scenes_store.deactivate("room:wohnen")
+            scenes_store.activate("room:wohnen", old["scene"], old["devices"], old["snapshot"], old["brightness"])
+        return await real_command(row, state, source)
+    plugins.command = _restart_on_first
+    try:
+        client.portal.call(real_step, _time.time() + 9)
+    finally:
+        plugins.command = real_command
+    assert len(sent_to) == 1, sent_to
+    act = scenes_store.get()["active"]["room:wohnen"]
+    assert act["step_at"] == act["since"] and act["offset"] == 0, act
+    # a scene on single lamps takes them out of the dynamic scene of their room
+    ok(client.post("/api/scenes/abendrot/apply", json={"device_ids": [WEISS]}))
+    assert WEISS in scenes_store.get()["active"]["room:wohnen"]["excluded"]
+    # room off ends the room scene and the scene of a floor-plan group with its lamps
+    ok(client.post("/api/scenes/abendrot/apply", json={"group_id": "g1"}))
+    assert {"room:wohnen", "group:g1"} <= set(scenes_store.get()["active"])
+    ok(client.post("/api/lights", json={"on": False, "room_ids": ["wohnen"]}))
+    assert not {"room:wohnen", "group:g1"} & set(scenes_store.get()["active"]), scenes_store.get()["active"]
+    ok(client.post("/api/lights", json={"on": True, "room_ids": ["wohnen"], "brightness": 30}))
+    print("9 dynamic: colours move at the interval, only on + not adjusted individually, without changing on/brightness, "
+          "ended while sending, single lamps excluded, room off ends groups")
 
     # 10) Taking over scenes of the Hue Bridge
     br = ok(client.get("/api/scenes/bridge"))["scenes"]
@@ -418,6 +452,21 @@ with TestClient(main.app) as client:
     ok(client.put("/api/effects/wohnen", json={"effect": "prism"}))
     ok(client.post("/api/lights", json={"on": False, "room_ids": ["wohnen"]}))
     assert effects_store.room("wohnen") is None                            # room off forgets the effect
-    print("17 effect: scene colour + speed (effects_v2), a scene change lets it run, single lamps, own colour, off, room off")
+    # the first lamp by name cannot do effects: the others still get their own colour of the scene
+    LIGHTS[2]["fx"] = False
+    bridge().forget_lights()
+    puts.clear()
+    ok(client.post("/api/scenes/abendrot/apply", json={"room_ids": ["wohnen"]}))
+    scene_xy = next(b for n, b in puts if n == 1 and "gradient" in b)["gradient"]["points"][0]["color"]["xy"]
+    assert scene_xy != dict(zip("xy", lm.hex_to_xy(scenes_store.scene("abendrot")["palette"][0]["c"]))), scene_xy
+    puts.clear()
+    r = ok(client.put("/api/effects/wohnen", json={"effect": "candle", "color_source": "scene"}))
+    fx = next(b for n, b in puts if n == 1 and "effects_v2" in b)["effects_v2"]["action"]["parameters"]
+    assert r["switched"] == 1 and 2 not in {n for n, _ in puts} and fx["color"]["xy"] == scene_xy, (r, puts)
+    ok(client.delete("/api/effects/wohnen"))
+    LIGHTS[2]["fx"] = True
+    bridge().forget_lights()
+    print("17 effect: scene colour + speed (effects_v2), a scene change lets it run, single lamps, own colour, off, room off, "
+          "scene colour per lamp when the first cannot do effects")
 
 print("ALL SCENE TESTS OK")

@@ -14,8 +14,11 @@ The app runs in its own temp directories (test world tests/support/world_demo.py
     HO.state.fxTime – the same switches as `#home?fx=rain&time=night`), so every picture looks the same at every time
     of day: HERO_FX/HERO_TIME (rain at night – the lamps stand out most against the dark surroundings) for the pictures
     with the lamps, "day" with the demo's own weather for the heat map.
-      screenshot.png – home page, classic view: the floor plan with lamp light, sound waves and the weather around the
-                       house (the heat map is off here – it has its own picture)
+      floorplan.png  – home page, classic view: the floor plan with lamp light, sound waves and the weather around the
+                       house (the heat map is off here – it has its own picture; up to 0.40.3 this was screenshot.png)
+      screenshot.png – home page, view "Spatial" (since 0.41.0 the first picture of the README): the home in space with
+                       the light of its lamps, the data lines and the satellites around the ring of the day
+      floors.png     – the same view with the floors of the house pulled apart
       heatmap.png    – the floor plan tile with the heat map (lamp light and sound off, so the warmth stands alone)
       widgets.png    – widget view of the home page
       editor.png     – floor plan editor
@@ -148,8 +151,27 @@ with sync_playwright() as p:
     bottom = page.evaluate(HOME_CARD_BOTTOM_JS)
     # a toast of the demo (a watcher's notice) may still fade over the tile – it is no part of the picture
     page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
-    page.screenshot(path=shot("screenshot.png"), full_page=True, clip={"x": left, "y": 0, "width": WIDE["width"] - left, "height": bottom})
+    page.screenshot(path=shot("floorplan.png"), full_page=True, clip={"x": left, "y": 0, "width": WIDE["width"] - left, "height": bottom})
     print("home ok", left, bottom)
+
+    # the view "Spatial" through the switch above the home page: the scene at rest, then with the floors pulled apart
+    stage = {"x": left, "y": 0, "width": WIDE["width"] - left, "height": WIDE["height"]}
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.click('#viewBar [data-homeview="spatial"]')
+    page.wait_for_selector(".sp-canvas", timeout=20000)
+    page.wait_for_selector(".sp-sat", timeout=10000)
+    page.wait_for_timeout(5000)                    # the light has eased in, signals travel on the lines
+    page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
+    page.screenshot(path=shot("screenshot.png"), clip=stage)
+    page.click("[data-sp-apart]")
+    page.wait_for_timeout(2500)
+    page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
+    page.screenshot(path=shot("floors.png"), clip=stage)
+    page.keyboard.press("Escape")
+    page.click('[data-homeview="classic"]')
+    page.wait_for_selector("#devBox [data-room-head]", timeout=20000)
+    page.wait_for_timeout(800)
+    print("spatial ok")
 
     # light setting of the living room
     page.click('#devBox [data-room-head="wohnen"]')

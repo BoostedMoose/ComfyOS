@@ -11,7 +11,9 @@ open kitchen, hallway, bath, bedroom, children's room and study – so that the 
 weather around the house show what they can (also for the README pictures, tools/readme_screenshot.py). Since 0.25
 it has a balcony in front of the living room and a second floor: an attic studio with a roof terrace. The devices
 report their rooms like a hub (Device.room_id) and the floor plan names them. All names are sample data – no real
-home is behind them.
+home is behind them. Since 0.41.0 the flat is the ground floor of a house: below it a cellar (hobby room, utility
+room, laundry), above it an upper floor (guest room, shower room, dressing room, gallery) and on top the attic –
+four floors, so that the view "Spatial" can pull them apart.
 """
 from __future__ import annotations
 
@@ -30,7 +32,9 @@ DESCRIPTION = "Beispielgeräte der Demo – nur in der Demo sichtbar, ohne echte
 ID_PREFIX = "demo:"
 HUB_NAME = "Zentrale"   # the box the sample devices hang on (manifest "hub"): a marker on the floor plan
 ROOMS = {"wohnen": "Wohnzimmer", "kueche": "Küche", "schlafen": "Schlafzimmer", "kind": "Kinderzimmer",
-         "arbeit": "Arbeitszimmer", "bad": "Bad", "flur": "Flur", "studio": "Dachstudio"}
+         "arbeit": "Arbeitszimmer", "bad": "Bad", "flur": "Flur", "studio": "Dachstudio",
+         "gast": "Gästezimmer", "duschbad": "Duschbad", "galerie": "Galerie",
+         "hobby": "Hobbyraum", "technik": "Technikraum", "waschkeller": "Waschkeller"}
 MOTION_EVERY = 180            # s – the motion detector reports motion at the start of every such window …
 MOTION_FOR = 25               # s – … for this long
 FAVORITES = ("Radio Musterstadt", "Jazz am Abend", "Nachrichten")
@@ -100,6 +104,29 @@ _START: dict[str, dict[str, Any]] = {
     "heizung-studio": {"name": "Heizung Studio", "kind": "thermostat", "room": "studio", "temperature": 19.1,
                        "target": 19.5},
     "fenster-studio": {"name": "Dachfenster", "kind": "contact", "room": "studio", "open": False},
+    # the upper floor and the cellar (since 0.41.0)
+    "gast-licht": {"name": "Deckenlicht Gästezimmer", "kind": "light", "room": "gast", "on": False, "brightness": 60,
+                   "light": "white", "mirek": 350},
+    "heizung-gast": {"name": "Heizung Gästezimmer", "kind": "thermostat", "room": "gast", "temperature": 17.8,
+                     "target": 17.0},
+    "fenster-gast": {"name": "Fenster Gästezimmer", "kind": "contact", "room": "gast", "open": False},
+    "duschbad-licht": {"name": "Spiegelleuchte Duschbad", "kind": "light", "room": "duschbad", "on": False,
+                       "brightness": 80, "light": "white", "mirek": 280},
+    "heizung-duschbad": {"name": "Heizung Duschbad", "kind": "thermostat", "room": "duschbad", "temperature": 21.4,
+                         "target": 21.0},
+    "galerie-licht": {"name": "Licht Galerie", "kind": "light", "room": "galerie", "on": True, "brightness": 35,
+                      "light": "color", "xy": [0.44, 0.4]},
+    "rauchmelder-og": {"name": "Rauchmelder Galerie", "kind": "smoke", "room": "galerie", "alarm": False, "battery": 83},
+    "hobby-licht": {"name": "Licht Hobbyraum", "kind": "light", "room": "hobby", "on": False, "brightness": 100,
+                    "light": "white", "mirek": 250},
+    "heizung-hobby": {"name": "Heizung Hobbyraum", "kind": "thermostat", "room": "hobby", "temperature": 16.2,
+                      "target": 16.0},
+    "trockner": {"name": "Stecker Trockner", "kind": "switch", "room": "waschkeller", "on": False, "watts": 0.0,
+                 "kwh": 41.7},
+    "klima-keller": {"name": "Raumklima Waschkeller", "kind": "sensor", "room": "waschkeller", "temperature": 15.8,
+                     "humidity": 61, "battery": 57},
+    "rauchmelder-keller": {"name": "Rauchmelder Technikraum", "kind": "smoke", "room": "technik", "alarm": False,
+                           "battery": 94},
     "handy": {"name": "Handy Alex", "kind": "presence", "room": None, "present": True},
     "handy-sam": {"name": "Handy Sam", "kind": "presence", "room": None, "present": False},
 }
@@ -289,8 +316,11 @@ def _id(key: str) -> str:
 # The floor plan of the flat (grid cells of about half a metre). Top row from the left: bedroom, bath, children's
 # room, study with a slanted corner; across the middle the hallway with the front door; below it the L-shaped living
 # room with a bay window (a curved wall) and the kitchen, open to the living room through a passage. In front of the
-# living room window lies a balcony (`decks`). The second floor (`floors`) is the attic: a studio above the right half
-# of the flat and a roof terrace beside it.
+# living room window lies a balcony (`decks`). The other floors (`floors`): the cellar below (hobby room, utility room,
+# laundry), the upper floor (guest room, shower room, dressing room and a gallery over the living room) and the attic:
+# a studio above the right half of the house and a roof terrace beside it. They share the outline of the ground floor
+# (`_SHELL`, without the bay window).
+_SHELL = [[1, 1], [24, 1], [27, 4], [27, 15], [1, 15], [1, 1]]
 PLAN: dict[str, Any] = {
     "width": 28, "height": 18, "heatmap": True, "shadow": True, "north": 20, "weather": True, "fx": True,
     "address": "Musterstraße 1, 12345 Musterstadt", "home_name": "Demo-Wohnung", "show_names": True,
@@ -368,9 +398,45 @@ PLAN: dict[str, Any] = {
               # since 0.35: the fridge carries the shopping list of the pinboard – tapping it opens the list
               {"id": "l2", "x": 21.0, "y": 11.2, "kind": "appliance", "name": "Kühlschrank", "board": "bdemoeinkauf",
                "furniture": "fridge", "size": 0.8}],
-    "floor_id": "wohnung", "floor_name": "Wohnung",
+    "floor_id": "wohnung", "floor_name": "Erdgeschoss",
     "floors": [{
-        "id": "dach", "name": "Dachgeschoss", "level": 1,
+        "id": "keller", "name": "Keller", "level": -1,
+        "walls": [{"id": "kw1", "pts": _SHELL}, {"id": "kw2", "pts": [[12, 1], [12, 15]]}, {"id": "kw3", "pts": [[12, 8], [27, 8]]}],
+        "rooms": [{"id": "kr1", "name": "Hobbyraum", "room_id": "hobby", "x": 6.5, "y": 8},
+                  {"id": "kr2", "name": "Technikraum", "room_id": "technik", "x": 19, "y": 4.6},
+                  {"id": "kr3", "name": "Waschkeller", "room_id": "waschkeller", "x": 19.5, "y": 12}],
+        "openings": [
+            {"id": "kor1", "type": "radiator", "a": [1, 5], "b": [1, 8], "side": -1, "device_id": _id("heizung-hobby")},
+            {"id": "kod1", "type": "door", "a": [12, 4], "b": [12, 5.4], "side": 1, "device_id": None},
+            {"id": "kod2", "type": "door", "a": [12, 11], "b": [12, 12.4], "side": 1, "device_id": None}],
+        "devices": {_id("heizung-hobby"): {"x": 1.5, "y": 6.5}, _id("hobby-licht"): {"x": 6.5, "y": 5},
+                    _id("trockner"): {"x": 25.4, "y": 13.6, "furniture": "washer"}, _id("klima-keller"): {"x": 15, "y": 10},
+                    _id("rauchmelder-keller"): {"x": 17, "y": 3}},
+        "groups": [], "decks": [],
+        "stairs": [{"id": "ks1", "a": [23.8, 9.6], "b": [20.2, 9.6], "width": 1.6}]}, {
+        "id": "og", "name": "Obergeschoss", "level": 1,
+        "walls": [{"id": "uw1", "pts": _SHELL}, {"id": "uw2", "pts": [[1, 8], [27, 8]]},
+                  {"id": "uw3", "pts": [[10, 1], [10, 8]]}, {"id": "uw4", "pts": [[18, 1], [18, 8]]}],
+        "rooms": [{"id": "ur1", "name": "Gästezimmer", "room_id": "gast", "x": 5.5, "y": 5},
+                  {"id": "ur2", "name": "Duschbad", "room_id": "duschbad", "x": 14, "y": 5.4},
+                  {"id": "ur3", "name": "Ankleide", "x": 22.5, "y": 5},
+                  {"id": "ur4", "name": "Galerie", "room_id": "galerie", "x": 9, "y": 11.8}],
+        "openings": [
+            {"id": "uow1", "type": "window", "a": [3, 1], "b": [7, 1], "side": 1, "device_id": _id("fenster-gast")},
+            {"id": "uor1", "type": "radiator", "a": [3.4, 1], "b": [6.6, 1], "side": 1, "device_id": _id("heizung-gast")},
+            {"id": "uow2", "type": "window", "a": [12.5, 1], "b": [15.5, 1], "side": 1, "device_id": None},
+            {"id": "uor2", "type": "radiator", "a": [18, 3], "b": [18, 5.5], "side": 1, "device_id": _id("heizung-duschbad")},
+            {"id": "uow3", "type": "window", "a": [8, 15], "b": [14, 15], "side": -1, "device_id": None},
+            {"id": "uod1", "type": "door", "a": [4, 8], "b": [5.4, 8], "side": -1, "device_id": None},
+            {"id": "uod2", "type": "door", "a": [13.2, 8], "b": [14.6, 8], "side": -1, "device_id": None},
+            {"id": "uod3", "type": "door", "a": [21.5, 8], "b": [22.9, 8], "side": -1, "device_id": None}],
+        "devices": {_id("fenster-gast"): {"x": 5, "y": 1.5}, _id("heizung-gast"): {"x": 5, "y": 1.5},
+                    _id("gast-licht"): {"x": 5.5, "y": 3.4}, _id("duschbad-licht"): {"x": 14, "y": 3.2},
+                    _id("heizung-duschbad"): {"x": 17.5, "y": 4.2}, _id("galerie-licht"): {"x": 13, "y": 11.4},
+                    _id("rauchmelder-og"): {"x": 19, "y": 12.6}},
+        "groups": [], "decks": [],
+        "stairs": [{"id": "us1", "a": [20.2, 9.6], "b": [16.6, 9.6], "width": 1.6}]}, {
+        "id": "dach", "name": "Dachgeschoss", "level": 2,
         "walls": [{"id": "dw1", "pts": [[13, 1], [24, 1], [27, 4], [27, 10], [13, 10], [13, 1]]}],
         "rooms": [{"id": "dr1", "name": "Dachstudio", "room_id": "studio", "x": 20, "y": 5.5}],
         "openings": [
@@ -393,6 +459,12 @@ HEATING: dict[str, list[tuple[str, float]]] = {
     "bad": [("05:45", 23), ("08:30", 20), ("18:00", 22.5), ("22:00", 18)],
     "flur": [("06:00", 18), ("22:00", 16)],
     "studio": [("07:00", 19.5), ("21:00", 16.5)],
+    "gast": [("08:00", 17), ("20:00", 16)],
+    "duschbad": [("06:00", 22), ("08:30", 19), ("19:00", 21.5), ("22:00", 18)],
+    "galerie": [("07:00", 18.5), ("22:00", 16.5)],
+    "hobby": [("16:00", 18), ("21:00", 15)],
+    "technik": [("00:00", 12)],
+    "waschkeller": [("00:00", 14)],
 }
 
 

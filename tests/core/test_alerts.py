@@ -5,17 +5,18 @@
        limited; notices of a watcher that is off go; cleaning twice gives the same; another version counts as outdated
     2  conditions "obwohl sonst alles passt": below/above the target only without an open window in the room, with a
        target from 10 °C, with an open valve or a cold day; window open while heating; ranges and states; away;
-       no contact (not while the whole plugin is gone); plugins; own values and "off" per device
+       no contact (not while the whole plugin is gone); plugins; the heating sync (since 0.41.0, only while one is set
+       up, never the plugin's error text); own values and "off" per device
     3  timers: a notice only after the condition held `hold` minutes without a break, a new target starts anew; it ends
        after END_MINUTES without the condition (an alarm at once); a watcher that no longer looks at it ends it – not
-       while the device list is incomplete
+       while the device list is incomplete (a notice of a plugin or of the heating sync does not wait for it)
     4  a round: notice stored, logged, sent once as push (not to browsers that switched the watchers off), the pages
        hear it without the plugins; nothing twice, also not after a restart; several at once as one message; ended
-       notices logged as "Behoben"
+       notices logged as "Behoben"; a broken heating sync raises its notice without push and ends with the sync
     5  routes: only signed in; watchers, notices, hiding, push per browser; limits answered with 4xx; the home page
        carries the notices
-    6  backup and demo: alerts.json is a backup file; the demo writes its own and never sends a push; the loop runs
-       under supervision
+    6  backup and demo: alerts.json is a backup file; the demo writes its own, never sends a push and never asks the
+       heating sync; the loop runs under supervision
 
     python tests/core/test_alerts.py [path-to-comfyos]
 """
@@ -31,8 +32,8 @@ from support import boot  # noqa: E402
 
 ROOT, tmp = boot.isolate("alerts")
 
-from app import (alerts, alerts_store as als, auth, backup_store, core, demo, events, home_store,  # noqa: E402
-                 main, push, weather)
+from app import (alerts, alerts_store as als, auth, backup_store, core, demo, events, heating_sync,  # noqa: E402
+                 home_store, main, push, weather)
 from app.paths import ensure_dirs  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -151,7 +152,23 @@ plist = [{"id": "heiz", "name": "Heiz", "connected": False}, {"id": "mqtt", "nam
          {"id": "neu", "name": "Neu", "connected": False, "connecting": True}]
 assert check(gone, "offline", plugins=plist) == {"heiz:a": None, "mqtt:b": True}, "no contact while the whole plugin is gone"
 assert check([], "plugin", plugins=plist) == {"Heiz": True, "MQTT": False, "Neu": None}
-own = als.clean({"rules": [{"id": "cfrost", "type": "range", "prop": "temperature", "above": -12, "devices": ["s:gefrier"]},
+# since 0.41.0 the heating sync (before: "Magenta-Sync gestört" in the key figure "Geräte online")
+sync_rule = next(r for r in als.clean({})["rules"] if r["id"] == "sync")
+assert sync_rule["type"] == "sync" and sync_rule["on"] and not sync_rule["push"] and sync_rule["kinds"] == []
+
+
+def sync_found(st):
+    """{key: finding} of the sync watcher for the state `st` of heating_sync.public_status()."""
+    return alerts.findings([], [sync_rule], alerts.context([], False, None, [], sync=st))
+
+
+assert sync_found(None) == {} and sync_found({"configured": False, "ok": False}) == {}, "a sync that is not set up is watched"
+assert {k: f["cond"] for k, f in sync_found({"configured": True, "ok": True}).items()} == {"sync|sync:heating": False}
+assert sync_found({"configured": True, "ok": None})["sync|sync:heating"]["cond"] is None, "a sync without a result yet must count as unknown"
+f = sync_found({"configured": True, "ok": False, "name": "Magenta", "last_error": "Text aus dem Plugin"})["sync|sync:heating"]
+assert f["cond"] is True and f["place"] == "Magenta" and f["detail"] == "Abgleich gestört" and f["device"] == "", f
+assert "Text aus dem Plugin" not in json.dumps(f), "the plugin's error text went into the notice"
+own =als.clean({"rules": [{"id": "cfrost", "type": "range", "prop": "temperature", "above": -12, "devices": ["s:gefrier"]},
                            {"id": "ctuer", "type": "state", "prop": "open", "value": True, "kinds": ["contact"]}]})["rules"]
 freezer = [{"id": "s:gefrier", "name": "Gefrier", "kind": "sensor", "online": True, "temperature": -9.5},
            {"id": "s:other", "name": "Draußen", "kind": "sensor", "online": True, "temperature": 5.0}]
@@ -161,7 +178,7 @@ f = alerts.findings(freezer, [next(r for r in own if r["id"] == "cfrost")], aler
 assert f["cfrost|s:gefrier"]["detail"] == "Temperatur -9,5 °C (über -12 °C)" and f["cfrost|s:gefrier"]["place"] == "Gefrier"
 assert alerts.duration(20) == "20 min" and alerts.duration(150) == "2 h 30 min" and alerts.duration(2880) == "2 Tage"
 print("2 conditions: deviations from the target only when nothing explains them, window while heating, ranges, states, "
-      "away, no contact, plugins, own values and off per device")
+      "away, no contact, plugins, heating sync, own values and off per device")
 
 # ------------------------------------------------------------------ 3) timers
 K = "heat_low|heiz:bad"
@@ -193,6 +210,8 @@ assert step(False, found(True, hold=0, level="bad", key=A), {}, 0) == ([A], []),
 assert step(False, found(False, level="bad", key=A), {A: {}}, 1) == ([], [A]), "an alarm ends at once"
 assert step(False, {}, {K: {}}, 0, complete=False) == ([], []), "ended while the device list was incomplete"
 assert step(False, {}, {K: {}}, 0) == ([], [K])
+assert step(False, {}, {"sync|sync:heating": {}}, 0, complete=False) == ([], ["sync|sync:heating"]), \
+    "the notice of a sync that is no longer set up waited for the device list"
 assert not alerts._pending[False] and not alerts._clearing[False], "timers of vanished findings are kept"
 print("3 timers: hold without a break, a new target starts anew, end after a quiet time (an alarm at once), "
       "nothing while the device list is incomplete")
@@ -216,6 +235,8 @@ core.last_merge = lambda: None
 core.integrations = lambda: []
 core.publish = lambda msg, to_plugins=True: heard.append((msg, to_plugins))
 weather.outdoor_temperature = lambda: 3.0
+SYNC, SYNC_ASKED = {"configured": False, "ok": None}, []
+heating_sync.public_status = lambda: SYNC_ASKED.append(1) or dict(SYNC)
 
 
 def b64(n: int) -> str:
@@ -277,14 +298,44 @@ async def rounds() -> None:
     await alerts.tick()
     assert sent and sent[0][1]["title"] == "Raum wird nicht warm" and sent[0][1]["body"].endswith("– seit 30 min."), sent
     sent.clear()
+    # a device with its own waiting time: the push names that one, not the watcher's
+    alerts.forget(als.remove("heat_low|heiz:bad"))
+    als.save_rules([{"id": "heat_low", "hold": 30, "exceptions": {"heiz:bad": {"hold": 45}}}])
+    alerts._pending[False]["heat_low|heiz:bad"] = (0.0, 21.0)
+    await alerts.tick()
+    assert sent and sent[0][1]["body"].endswith("– seit 45 min."), sent
+    sent.clear()
     # two at once do not trip over each other (a second one while a round runs asks for one more round instead)
     first, second = await asyncio.gather(alerts.tick(), alerts.tick())
     assert first == second == {"raised": 0, "ended": 0}
+    # since 0.41.0: a broken heating sync raises its notice – without push by default – and it ends with the sync
+    assert SYNC_ASKED, "the round did not ask the heating sync"
+    SYNC.update(configured=True, ok=False, name="Magenta")
+    als.save_rules([{"id": "sync", "hold": 0}])
+    await alerts.tick()
+    got = als.get()["active"].get("sync|sync:heating")
+    assert got and got["place"] == "Magenta" and got["title"] == "Heizungsabgleich gestört" and got["device"] == "", got
+    assert not sent, "the sync watcher sent a push although it has none by default"
+    SYNC.update(configured=False, ok=None)
+    await alerts.tick()
+    assert "sync|sync:heating" not in als.get()["active"], "the notice stayed after the sync was taken away"
+    als.save_rules([{"id": "sync", "on": False}])
+    SYNC_ASKED.clear()
+    await alerts.tick()
+    assert not SYNC_ASKED, "the heating sync was asked although its watcher is off"
 
 
 asyncio.run(rounds())
 print("4 a round: stored, logged, one push (not to browsers that switched it off), pages without plugins; nothing twice, "
-      "also not after a restart; ended ones logged as fixed; without push no message")
+      "also not after a restart; ended ones logged as fixed; without push no message; the heating sync comes and goes")
+
+# mutes of subscriptions that are gone do not keep a browser from switching the watchers' push off
+keep_mute = als.get()["mute"]
+als.change(lambda d: d.update(mute=[f"alt{i}" for i in range(als.MAX_MUTE)]))
+handy = push.id_for(EPS["handy"])
+assert als.set_mute(handy, False) is False and als.muted() == {handy}, als.muted()
+als.change(lambda d: d.update(mute=keep_mute))
+print("4b mutes of gone push subscriptions free their place")
 
 # ------------------------------------------------------------------ 5) routes
 ROUTES = [("GET", "/api/alerts"), ("PUT", "/api/alerts/rules"), ("POST", "/api/alerts/dismiss"), ("POST", "/api/alerts/clear"),
@@ -355,18 +406,21 @@ demo.reset()
 mark = demo.enter()
 try:
     alerts._pending[True].clear()
-    als.save_rules([{"id": "humid_high", "hold": 0, "push": True}])
+    als.save_rules([{"id": "humid_high", "hold": 0, "push": True}, {"id": "sync", "hold": 0}])
     ROWS["s:bad"]["humidity"] = 90.0
+    SYNC.update(configured=True, ok=False)
+    SYNC_ASKED.clear()
     assert asyncio.run(alerts.tick())["raised"] >= 1
     assert (demo.DEMO_DIR / "alerts.json").is_file() and als.get()["active"], "the demo did not watch its home"
     assert calls == [], "the demo sent a push"
+    assert not SYNC_ASKED and "sync|sync:heating" not in als.get()["active"], "the demo asked the real heating sync"
 finally:
     demo.leave(mark)
     push.send_all = keep_send
 assert als.ALERTS_FILE.read_bytes() == real, "the demo touched the real watchers"
 src = (ROOT / "backend" / "app" / "core.py").read_text(encoding="utf-8")
 assert "tasks.spawn(alerts.TASK, alerts.loop)" in src and "await alerts.tick()" in src
-print("6 backup file; the demo writes its own alerts.json and sends no push; the loop runs under supervision, the demo "
-      "runs it in its live comparison")
+print("6 backup file; the demo writes its own alerts.json, sends no push and leaves the heating sync alone; the loop runs "
+      "under supervision, the demo runs it in its live comparison")
 
 print("ALL WATCHER TESTS OK")

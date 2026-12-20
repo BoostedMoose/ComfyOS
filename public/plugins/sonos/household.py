@@ -13,7 +13,7 @@ so they stay visible – offline – while the speakers do not answer.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import soap
@@ -22,8 +22,8 @@ from .soap import ZoneGroup
 MAX_ROOMS = 64
 MAX_NAME_LENGTH = 80
 
-# What a bonded box plays (channels as the topology names them) -> how the user calls it.
-CHANNEL_LABELS = {"LF,LF": "links", "RF,RF": "rechts", "LR": "hinten links", "RR": "hinten rechts", "LR,RR": "hinten",
+# What a bonded box plays (channels as the topology names them, a repeated one once: "RF,RF" -> "RF") -> how the user calls it.
+CHANNEL_LABELS = {"LF": "links", "RF": "rechts", "LR": "hinten links", "RR": "hinten rechts", "LR,RR": "hinten",
                   "SW": "Subwoofer"}
 
 
@@ -60,9 +60,14 @@ class Room:
         boxes = []
         for index, uuid in enumerate(self.bonded):
             played = self.channels[index] if index < len(self.channels) else ""
-            label = CHANNEL_LABELS.get(played) or f"Box {index + 2}"
+            label = CHANNEL_LABELS.get(_role(played)) or f"Box {index + 2}"
             boxes.append(Box(uuid=uuid, name=f"{self.name} ({label})"[:MAX_NAME_LENGTH]))
         return tuple(boxes)
+
+
+def _role(played: str) -> str:
+    """'SW,SW' -> 'SW', 'RF,RF' -> 'RF': a channel a box names twice (stereo pair, sub with a pair) counts once; 'LR,RR' stays."""
+    return ",".join(dict.fromkeys(part.strip() for part in played.split(",") if part.strip()))
 
 
 def build_rooms(groups: list[ZoneGroup], models: dict[str, str] | None = None) -> list[Room]:
@@ -80,6 +85,21 @@ def build_rooms(groups: list[ZoneGroup], models: dict[str, str] | None = None) -
                               model=(models or {}).get(member.uuid, "")))
     rooms.sort(key=lambda room: (room.name.casefold(), room.uuid))
     return rooms[:MAX_ROOMS]
+
+
+def keep_vanished(rooms: list[Room], known: list[Room]) -> list[Room]:
+    """Add to a fresh room list the known rooms it leaves out, sorted by name.
+
+    Sonos leaves a switched-off or sleeping speaker out of its groups (it lists it under ``VanishedDevices``).
+    Such a room is kept – alone in its group – so it stays visible as offline. A known room whose speaker or
+    one of whose boxes the fresh list names in another role is not kept: the household was rearranged.
+    """
+    named = {room.uuid for room in rooms} | {box for room in rooms for box in room.bonded}
+    kept = [replace(room, coordinator=room.uuid, group=()) for room in known
+            if room.uuid not in named and not named.intersection(room.bonded)]
+    merged = list(rooms) + kept
+    merged.sort(key=lambda room: (room.name.casefold(), room.uuid))
+    return merged[:MAX_ROOMS]
 
 
 def to_setting(rooms: list[Room]) -> list[dict[str, Any]]:

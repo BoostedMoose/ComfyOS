@@ -4,6 +4,16 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since the audit of 20.12.2026
+
+- **Logs (`logstore.py`):** `read` opens only month files from the month of `since` on, reads newest-first for a query with
+  only a `limit` and holds `_lock` only while copying a file, not while parsing it; the size limit (`MAX_BYTES`) never removes
+  the newest month file. The routes in `api/history.py` and the PIN derivation in `api/memos.py` run through
+  `asyncio.to_thread`.
+- **Restore (`backup_store._write_files`):** every file is written as `.tmp` first and replaces its target only when all writes
+  succeeded; a failed write leaves the previous files and no `.tmp` behind. Afterwards `_restored_data` drops the runtime state
+  of the flow engine (variables and memory from before the restore), so it writes nothing over the restored `flows.json`.
+
 ## Since 0.40.2
 
 ### Notice of a new version (`update_watch.py`, routes in `api/update.py`)
@@ -19,6 +29,9 @@ when something was added.
   `ho.update.seen` per browser). One push per version (`pushed`), url `/#settings?show=update`. A search by hand
   records its result too (`record`), without a push.
 - **Demo:** the update routes are refused there anyway; `hint`, `view` and `record` see and keep nothing.
+- **Installing (`updater.py`):** only one update installs at a time (`updater.busy()`; a second `POST /api/update/apply`
+  or `/api/update/github` answers 409). A failed install plays the backup back and also removes the files the new version
+  added; an aborted upload (too big, connection dropped, disk full) leaves no file behind.
 - Guards: `tests/core/test_update_watch.py`, `security/test_privacy` (no request without the switch), `test_tasks`.
 
 ## Since 0.36
@@ -26,12 +39,12 @@ when something was added.
 ### Watchers "Wächter" (`alerts_store.py`, engine `alerts.py`, routes `api/alerts.py`)
 
 - **`data/alerts.json`** (format in the docstring of the store, `version: 1`): the watchers (`rules`), the browsers that want no
-  push of them (`mute`, push subscription ids) and the raised notices (`active`, key `"<rule>|<device id>"` or
-  `"<rule>|plugin:<id>"`). The store checks and limits everything; another `version` is `outdated`, never converted, replaced by
-  the next change.
-- **Built-in and own watchers:** `DEFAULTS` (13: heating below/above the target, window open while heating, frost, humidity
-  high/low, smoke alarm, no contact, battery, fault, window open/light on while away, plugin connection) cannot be deleted and
-  keep type and value; one a newer version brings is added with its defaults (additive). Own watchers are `range` (a value of
+  push of them (`mute`, push subscription ids) and the raised notices (`active`, key `"<rule>|<device id>"`,
+  `"<rule>|plugin:<id>"` or `"sync|sync:heating"`). The store checks and limits everything; another `version` is `outdated`,
+  never converted, replaced by the next change.
+- **Built-in and own watchers:** `DEFAULTS` (14: heating below/above the target, window open while heating, frost, humidity
+  high/low, smoke alarm, no contact, battery, fault, window open/light on while away, plugin connection, heating sync) cannot be
+  deleted and keep type and value; one a newer version brings is added with its defaults (additive). Own watchers are `range` (a value of
   `PROPS` below/above limits) or `state` (a yes/no value of `STATES`). Each holds for device types (`kinds`, `[]` = every type
   that reports the value) or chosen devices (`devices`); every device can be uncoupled (`exceptions`: own parameters and `hold`,
   or `off`).
@@ -44,6 +57,17 @@ when something was added.
   above the target only with an open valve (`valve` > 0) – without a valve value only when it is colder outside than the target.
   The outdoor temperature comes from `weather.outdoor_temperature()`: only what is cached in memory, never a request (no new
   connection). "No contact" is left out while the whole plugin is gone – the plugin watcher reports that once.
+- **Heating sync (since 0.41.0, built-in `sync`, type `sync`, in `PLUGIN_TYPES` – no device, no `kinds`/`exceptions`):** took
+  over "Magenta-Sync gestört" from the removed key figure "Geräte online"/"Handlungsbedarf" (`interface.md` "Since 0.36").
+  `_round` passes `heating_sync.public_status()` as `context(…, sync=…)` – only for the real home and only while the
+  watcher is on (the demo never asks the sync). Holds while a sync is configured and its last result is `ok: false`
+  (no result yet = unknown); place = the name the plugin gives ("Magenta"), detail a fixed "Abgleich gestört" – never the
+  plugin's `last_error`. Without a configured sync there is no finding, the notice ends at once (like a plugin notice it
+  does not wait for a complete device list). Defaults: on, no push, 30 min. `MAX_RULES` went from 60 to 61, so the room for
+  own watchers stays 47 and a stored file keeps all of them. The other cases of the old figure were covered already: no
+  contact → `offline`, weak battery → `battery`, alarm → `smoke`, fault → `fault`, window open while away → `away_open`; "device
+  list incomplete" (`devices_error`, the merge itself failed) is no watcher – the round cannot run then and
+  `tasks.report` writes the failure to the event log.
 - **Out:** a new notice goes to the event log (kind `alert`, "Behoben – …" when it ends), to the open pages as
   `{"type": "alerts", "active": […]}` with `to_plugins=False`, and as one push (`push.send_all(…, skip=alerts_store.muted())`) for
   the watchers with `push`; more than one in a round are bundled. The notices are kept in the file, so a restart sends nothing
@@ -53,7 +77,9 @@ when something was added.
   for an unknown notice), `POST /api/alerts/clear` (since 0.38.0 "Löschen": `{"key": …}` or `{"all": true}` – `alerts_store.remove`
   takes the notices out, `alerts.forget` drops their timers and logs "Gelöscht – …"; while the condition still holds the watcher
   raises the notice again after its `hold`, with a push, like a new one; 404 for an unknown key, 400 without key and `all`),
-  `PUT /api/alerts/device` (push of the watchers for this browser, found by its endpoint via `push.id_for`).
+  `PUT /api/alerts/device` (push of the watchers for this browser, found by its endpoint via `push.id_for`). Once the list of
+  mutes is full (`MAX_MUTE`), `set_mute` drops the mutes of push subscriptions that no longer exist. The push text names the
+  device's own `hold` (an exception per device), not the watcher's.
 - **Basic:** everything is free – no gate.
 - **Backup and demo:** `alerts.json` is a backup file. The demo has its own timers (`_pending[True]`), runs `tick` in
   `core.demo_live_loop`, writes `data/demo/alerts.json` and never sends a push; `rules`, `dismiss` and `clear` are allowed writes, `device` is not.
@@ -138,7 +164,8 @@ ComfyOS runs the active heating routine itself – before, a schedule only had a
 - **When:** long runner `heizplan` (`tasks.spawn`, every `TICK` = 60 s, the first round one tick after the start);
   `heating_scheduler.kick()` (`tasks.fire`) right after activating a routine, home/away, a schedule change and an import. Two
   rounds never run side by side: a second one asks for one more round instead.
-- **Demo:** the demo home runs its schedule in `core.demo_live_loop` (every `TICK`, while a page of the demo is open); `kick()`
+- **Demo:** the demo home runs its schedule in `core.demo_live_loop` (every `TICK`, while a page of the demo is open; the same loop
+  turns the demo's dynamic scenes with `core.scene_step` on every pass (`LIVE_TICK`) – `scene_loop` runs only for the real home); `kick()`
   from a request of the demo inherits the mark. The demo never reaches a real thermostat and the real home never sees the demo.
 - Guard: `tests/core/test_heating_scheduler.py`.
 
@@ -152,6 +179,8 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
 - **Mark per session:** `POST /api/demo/start` puts the hash of the session token into `demo._sessions` (memory only – after a
   restart every session is back in its home; at most `MAX_SESSIONS`). `GET /api/demo` says whether this session is in the demo,
   `POST /api/demo/stop` ends it (also on logout), `POST /api/demo/reset` sets the sample home up anew (only from the demo).
+  Marks of sessions that no longer exist (signed out elsewhere, password change, expired) are dropped in `demo.start` and
+  `demo.sessions` (`demo._forget_ended`, against `auth.list_sessions`).
 - **The middleware** `main.require_login` sets the context variable `demo._flag` for every request of such a session
   (`demo.enter`/`demo.leave`). Before that it refuses what could reach the real home: `demo.allowed` – reading is allowed except
   `DENIED` (backups, updates, server setup, HTTPS, security, live audio, restart, log export, flow test runs and webhooks, the
@@ -169,7 +198,8 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
   - `core`: the merged state of the demo is kept apart (`core.last_merge`, `_demo_merged` – the real `_index` for live messages of
     plugins stays untouched); `_observe` records nothing (history, consumption); `publish` delivers only to pages of the same side
     (`core.listen` marks a queue with `demo`) and never calls `plugins.notify` for the demo; the first page in the demo starts
-    `core.demo_live_loop` (ends 30 s after the last one).
+    `core.demo_live_loop` (ends 30 s after the last one; it runs the heating schedule, the watchers and the demo's dynamic
+    scenes).
   - `events.log`/`recent`: an event log of the demo in memory (`demo.note`, `MAX_EVENTS`); `logstore` writes and reads nothing.
   - `power_store._load`: an empty state, never the one in memory. `weather.current`/`alerts`: sample weather, no query.
   - Flow engine: `reload`, `flush`, `flow_enabled` do nothing in the demo; `GET /api/flows` and `/api/flows/vars` show no real
@@ -177,7 +207,8 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
   - `tasks.spawn`: a long runner never inherits the mark (`demo.outside` in `_supervise`); one-off tasks (`tasks.fire`) do – they
     finish what a request of the demo began.
 - **The sample home (`demo_world`):** since 0.24.1 a flat with seven rooms (`ROOMS`: `wohnen`, `kueche`, `schlafen`, `kind`,
-  `arbeit`, `bad`, `flur`, reported like a hub) and about 40 devices in memory (`_START`, ids `demo:…`) – lamps with colour, sockets
+  `arbeit`, `bad`, `flur`, reported like a hub), since 0.41.0 a house: these rooms are the ground floor, with a basement (`hobby`,
+  `technik`, `waschkeller`), an upper floor (`gast`, `duschbad`, `galerie`) and the attic – and about 55 devices in memory (`_START`, ids `demo:…`) – lamps with colour, sockets
   with consumption, thermostats moving towards their set point, window contacts and the front door, motion detectors with ambient
   light following the time of day, climate sensors, smoke detectors, blinds, two speakers with favourites, a wall switch with four
   buttons, two presences. The floor plan (`PLAN`) shows what the editor can: a bay window as a curved wall, a slanted corner, a
@@ -241,6 +272,8 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
   the rooms of the hub while it reads the devices.
 - **Live stream (since 0.39):** the sign of life is the message `{"type": "ping"}` (was an SSE comment); a listener
   whose queue overflowed is marked (`q.missed`) and gets a `reload` from the stream.
+- **Gaps in the live comparison:** devices missing from a round (their plugin did not answer) keep their last state in the
+  comparison, so changes made during the gap are sent when they return.
 - **`core.live_loop` also runs without an open page** as long as a switched-on plugin listens for device changes
   (`plugins.watching()`, e.g. the running Matter plugin). `core.publish` passes every live message on to these
   plugins too (`plugins.notify`).

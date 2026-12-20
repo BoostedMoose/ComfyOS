@@ -11,6 +11,8 @@ answered – that text is foreign.
 from __future__ import annotations
 
 import json
+import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,8 +28,17 @@ MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
 DEFAULT_MODELS = {"anthropic": "claude-opus-5-5", "openai": "gpt-5-mini", "mistral": "mistral-large-latest", "local": ""}
 PROVIDER_NAMES = {"anthropic": "Claude", "openai": "ChatGPT", "mistral": "Mistral", "local": "Lokales Modell"}
 SECRET_OF = {"anthropic": "anthropic_key", "openai": "openai_key", "mistral": "mistral_key", "local": "local_key"}
-MAX_OUTPUT_TOKENS = 4096
-CLOUD_TIMEOUT = 60.0
+MAX_OUTPUT_TOKENS = 4096          # Mistral and local models
+REASONING_OUTPUT_TOKENS = 16000   # Claude and ChatGPT: their hidden reasoning counts against the limit as well
+CLOUD_TIMEOUT = 120.0             # an answer arrives in one piece: a round with reasoning takes longer than a minute
+# Model families that reason and accept the high limit; any other name the user enters keeps the plain one (older
+# models refuse a limit above their own).
+REASONING_MODELS = re.compile(r"^(gpt-5|o\d|claude-(opus|sonnet|haiku|fable|mythos)-[4-9])")
+
+
+def output_tokens(model: str) -> int:
+    """The answer limit to ask for: the high one only for models whose hidden reasoning counts against it."""
+    return REASONING_OUTPUT_TOKENS if REASONING_MODELS.match(str(model or "").lower()) else MAX_OUTPUT_TOKENS
 LOCAL_TIMEOUT = 120.0              # a model on a small machine in the home network takes its time
 MAX_ANSWER = 4000                  # characters of a text answer that are kept
 
@@ -66,9 +77,14 @@ def local_base(url: str) -> str:
     raw = str(url or "").strip().rstrip("/")
     if raw.endswith("/v1"):
         raw = raw[:-3]
-    parts = urlsplit(raw)
+    problem = PluginError("Die Adresse des lokalen Modells muss wie http://192.168.178.20:11434 aussehen.")
+    try:
+        parts = urlsplit(raw)
+        parts.port                    # raises ValueError for a port that is no number or out of range
+    except ValueError:
+        raise problem from None       # e.g. an unclosed IPv6 bracket – the user gets the hint, not an internal error
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
-        raise PluginError("Die Adresse des lokalen Modells muss wie http://192.168.178.20:11434 aussehen.")
+        raise problem
     return raw
 
 
@@ -100,6 +116,7 @@ class Chat:
         self.key = key
         self.system = system
         self.tools = tools
+        self.deadline: float | None = None       # time.monotonic() by which every request must be answered (flows)
         self.messages: list[dict[str, Any]] = []
         self.add_history(history)
 
@@ -116,9 +133,16 @@ class Chat:
         raise NotImplementedError
 
     async def _post(self, url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
-        """Send one request; translate network and HTTP errors into PluginError."""
+        """Send one request; translate network and HTTP errors into PluginError. With a deadline the request only gets
+        the time that is left (never more than the client's own timeout)."""
+        options: dict[str, Any] = {}
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise PluginError(f"{PROVIDER_NAMES[self.provider]} hat nicht rechtzeitig geantwortet.")
+            options["timeout"] = min(left, self.client.timeout.read or left)
         try:
-            response = await self.client.post(url, json=body, headers=headers)
+            response = await self.client.post(url, json=body, headers=headers, **options)
         except httpx.TimeoutException:
             raise PluginError(f"{PROVIDER_NAMES[self.provider]} hat nicht rechtzeitig geantwortet.")
         except httpx.HTTPError as error:
@@ -158,7 +182,7 @@ class AnthropicChat(Chat):
 
     async def ask(self) -> Reply:
         """One round; the whole content of the answer (thinking blocks included) stays for the next round unchanged."""
-        body: dict[str, Any] = {"model": self.model, "max_tokens": MAX_OUTPUT_TOKENS, "system": self.system,
+        body: dict[str, Any] = {"model": self.model, "max_tokens": output_tokens(self.model), "system": self.system,
                                 "messages": self.messages}
         if self.tools:
             body["tools"] = [{"name": tool["name"], "description": tool["description"], "input_schema": tool["schema"]}
@@ -199,7 +223,10 @@ class OpenAIChat(Chat):
     async def ask(self) -> Reply:
         """One round."""
         body: dict[str, Any] = {"model": self.model, "messages": self.messages}
-        body["max_completion_tokens" if self.provider == "openai" else "max_tokens"] = MAX_OUTPUT_TOKENS
+        if self.provider == "openai":
+            body["max_completion_tokens"] = output_tokens(self.model)
+        else:
+            body["max_tokens"] = MAX_OUTPUT_TOKENS
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": tool["name"], "description": tool["description"],
                                                                "parameters": tool["schema"]}} for tool in self.tools]
@@ -210,8 +237,11 @@ class OpenAIChat(Chat):
         message = first.get("message") if isinstance(first.get("message"), dict) else {}
         self._last_message = message
         calls = []
-        for call in message.get("tool_calls") or []:
-            function = call.get("function") if isinstance(call, dict) and isinstance(call.get("function"), dict) else {}
+        tool_calls = message.get("tool_calls")
+        for call in tool_calls if isinstance(tool_calls, list) else []:
+            if not isinstance(call, dict):
+                continue                  # a home-grown server may send anything; only well-formed calls count
+            function = call.get("function") if isinstance(call.get("function"), dict) else {}
             try:
                 arguments = json.loads(function.get("arguments") or "{}")
             except (TypeError, ValueError):
@@ -226,7 +256,7 @@ class OpenAIChat(Chat):
     def add_results(self, reply: Reply, results: list[ToolResult]) -> None:
         """The assistant message with its tool calls, then one tool message per result."""
         message = {"role": "assistant", "content": self._last_message.get("content") or "",
-                   "tool_calls": self._last_message.get("tool_calls") or []}
+                   "tool_calls": [call for call in self._last_message.get("tool_calls") or [] if isinstance(call, dict)]}
         self.messages.append(message)
         for result in results:
             entry = {"role": "tool", "tool_call_id": result.call_id, "content": result.content}

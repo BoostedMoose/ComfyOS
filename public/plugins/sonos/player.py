@@ -207,8 +207,21 @@ class Speaker:
         await self.play(timeout=START_TIMEOUT_SECONDS)
 
     async def stop(self) -> None:
-        """Stop playback and let go of the source (unlike pause, which a stream without an end does not know)."""
+        """Stop playback (unlike pause, which a stream without an end does not know). The source stays set."""
         await self.call("AVTransport", "Stop", InstanceID=0)
+
+    async def source(self) -> tuple[str, str]:
+        """Return the source the speaker is set to: its address and its description (both empty when none is set).
+
+        For music from the queue the address is the queue itself (``x-rincon-queue:<id>#0``).
+        """
+        media = await self.call("AVTransport", "GetMediaInfo", InstanceID=0)
+        metadata = media.get("CurrentURIMetaData") or ""
+        return media.get("CurrentURI") or "", "" if metadata.strip() == "NOT_IMPLEMENTED" else metadata
+
+    async def set_source(self, uri: str, metadata: str) -> None:
+        """Set the source without starting it – to give back what the speaker was set to before."""
+        await self.call("AVTransport", "SetAVTransportURI", InstanceID=0, CurrentURI=uri, CurrentURIMetaData=metadata)
 
     # -- this speaker only ----------------------------------------------------
 

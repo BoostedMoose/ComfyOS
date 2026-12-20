@@ -53,6 +53,7 @@ matter_module = sys.modules["comfyos_plugin_matter"]
 runtime_module = sys.modules["comfyos_plugin_matter.runtime"]
 matter_module.SYNC_DELAY_SECONDS = 0.05
 matter_module.SAVE_DELAY_SECONDS = 0.05
+matter_module.SHUTDOWN_WAIT_SECONDS = 0.2
 
 
 class MockHB(QiviconConnector):

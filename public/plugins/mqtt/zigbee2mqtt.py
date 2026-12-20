@@ -54,6 +54,7 @@ BINARY_DEVICE_CLASSES = {
     "smoke": "smoke",
     "gas": "gas",
     "carbon_monoxide": "carbon_monoxide",
+    "water_leak": "moisture",
 }
 
 # Numbers with a meaning for ComfyOS: property -> device class

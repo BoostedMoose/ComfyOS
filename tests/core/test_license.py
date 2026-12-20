@@ -263,6 +263,12 @@ with TestClient(main.app) as client:
     prov["mode"] = "reject"
     assert code(client.post("/api/license/check"))["plan"] == "basic"  # the provider revokes the key
     assert any("nicht mehr gültig" in e["message"] for e in events.recent(30))
+    calls.clear()
+    lic._last_attempt = 0
+    asyncio.run(lic.tick(time.time() + 2 * lic.RETRY_SECONDS))       # a rejected key is not asked about every hour
+    assert calls == [], calls
+    asyncio.run(lic.tick(time.time() + lic.CHECK_SECONDS + 60))      # but still about once a day
+    assert [c[1] for c in calls] == ["/v1/validate"], calls
     prov["mode"] = "ok"
     assert code(client.post("/api/license/check"))["plan"] == "pro"
     calls.clear()

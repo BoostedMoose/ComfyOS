@@ -17,7 +17,8 @@ Procedure:
      login, which live outside the program folder anyway.
   5. If requirements.txt changed: pip install.
   6. Rename the ZIP to comfyos-<version>.installed.zip; restart.
-If step 4 fails, the backup is played back.
+If step 4 fails, the backup is played back and the files the new version added are removed again.
+Only one update runs at a time (`busy`).
 """
 from __future__ import annotations
 
@@ -28,8 +29,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -47,10 +50,16 @@ _JUNK_PARTS = {"__pycache__", ".pytest_cache", ".git", ".github", "node_modules"
 _JUNK_TOP = {"dist"}
 _JUNK_SUFFIXES = (".pyc", ".pyo", ".tmp")
 _SECRET_SUFFIXES = (".env", ".comfyos-license")   # secrets/licences: never package, back up or delete
+_apply_lock = threading.Lock()                     # held while an update is installed (apply)
 
 
 class UpdateError(RuntimeError):
     """An update is not possible – the text is meant for the user."""
+    pass
+
+
+class UpdateBusy(UpdateError):
+    """Another update is being installed right now."""
     pass
 
 
@@ -200,11 +209,15 @@ def _make_backup(files: set[str]) -> Path:
     backups stay."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target = APP_ROOT.parent / f"comfyos-backup-{app_version()}-{stamp}.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
-        for rel in sorted(files):
-            src = APP_ROOT / rel
-            if src.is_file():
-                zf.write(src, "comfyos/" + rel)
+    try:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+            for rel in sorted(files):
+                src = APP_ROOT / rel
+                if src.is_file():
+                    zf.write(src, "comfyos/" + rel)
+    except OSError:
+        target.unlink(missing_ok=True)   # a half-written backup must never count as one
+        raise
     old = sorted(APP_ROOT.parent.glob("comfyos-backup-*.zip"), key=lambda x: x.stat().st_mtime, reverse=True)
     for extra in old[KEEP_BACKUPS:]:
         try:
@@ -226,6 +239,18 @@ def _restore(backup: Path) -> None:
             dst = APP_ROOT / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(zf.read(n))
+
+
+def _rollback(backup: Path, created: list[Path], tmp: Path | None) -> None:
+    """Undo a failed update: remove the files it added where none were before and a half-written temporary file,
+    write the old files back from the backup and clear folders that became empty."""
+    for p in ([tmp] if tmp is not None else []) + created:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass   # cannot be removed right now: restoring the old files matters more
+    _restore(backup)
+    _cleanup_dirs()
 
 
 def _cleanup_dirs() -> None:
@@ -261,7 +286,23 @@ def _pip_install(requirements: Path) -> dict[str, Any]:
         return {"ran": True, "ok": False, "error": str(exc)}
 
 
+def busy() -> bool:
+    """Is an update being installed right now? A restart then has to wait (it would cut the copy in half)."""
+    return _apply_lock.locked()
+
+
 def apply(zip_path: Path, force: bool = False) -> dict[str, Any]:
+    """Install an update – only one at a time: a second one while the first runs raises UpdateBusy (two at once
+    would write through the same temporary files and roll back onto a mixed state)."""
+    if not _apply_lock.acquire(blocking=False):
+        raise UpdateBusy("Ein Update wird gerade installiert. Bitte warten, bis es fertig ist.")
+    try:
+        return _apply(zip_path, force)
+    finally:
+        _apply_lock.release()
+
+
+def _apply(zip_path: Path, force: bool = False) -> dict[str, Any]:
     """Install an update: check the package, unpack into an intermediate folder, back up affected files, write new
     ones, delete dropped ones, install packages. If anything goes wrong, the backup comes back. Raises
     UpdateError with the reason."""
@@ -277,11 +318,14 @@ def apply(zip_path: Path, force: bool = False) -> dict[str, Any]:
 
     staging = Path(tempfile.mkdtemp(prefix=".comfyos-update-", dir=APP_ROOT.parent))
     try:
-        with zipfile.ZipFile(zip_path) as zf:
-            for rel in info["files"]:
-                dst = staging / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(zf.read(info["prefix"] + rel))
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                for rel in info["files"]:
+                    dst = staging / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(zf.read(info["prefix"] + rel))
+        except (zipfile.BadZipFile, zlib.error, OSError) as exc:
+            raise UpdateError(f"Paket lässt sich nicht entpacken ({type(exc).__name__}). Es wurde nichts geändert.")
         if not (staging / "backend" / "app" / "main.py").is_file():
             raise UpdateError("Entpacktes Paket ist unvollständig.")
 
@@ -289,9 +333,14 @@ def apply(zip_path: Path, force: bool = False) -> dict[str, Any]:
         new_files = set(info["files"])
         req_old = _sha(APP_ROOT / "backend" / "requirements.txt")
         req_new = _sha(staging / "backend" / "requirements.txt")
-        backup = _make_backup(old_files)
+        try:
+            backup = _make_backup(old_files)
+        except OSError as exc:
+            raise UpdateError(f"Sicherung des alten Stands nicht möglich ({type(exc).__name__}). Es wurde nichts geändert.")
 
         removed = written = 0
+        created: list[Path] = []   # files the update wrote where none was before – a rollback takes them away again
+        tmp = None
         try:
             for rel in sorted(old_files - new_files):
                 target = APP_ROOT / rel
@@ -304,13 +353,21 @@ def apply(zip_path: Path, force: bool = False) -> dict[str, Any]:
                 # write next to it first, then swap atomically: running start
                 # scripts thus keep reading their old file instead of garbage
                 tmp = dst.with_name(dst.name + ".comfyos-new")
+                existed = dst.exists()
                 shutil.copy2(staging / rel, tmp)
                 os.replace(tmp, dst)
+                tmp = None
+                if not existed:
+                    created.append(dst)
                 written += 1
             _cleanup_dirs()
             (APP_ROOT / "MANIFEST").write_text("\n".join(sorted(new_files | {"MANIFEST"})) + "\n", encoding="utf-8")
         except Exception as exc:
-            _restore(backup)
+            try:
+                _rollback(backup, created, tmp)
+            except Exception as again:
+                raise UpdateError(f"Update abgebrochen ({type(exc).__name__}), alter Stand nicht vollständig "
+                                  f"wiederhergestellt ({type(again).__name__}). Sicherung: {backup.name}")
             raise UpdateError(f"Update abgebrochen, alter Stand wiederhergestellt: {exc}")
     finally:
         shutil.rmtree(staging, ignore_errors=True)

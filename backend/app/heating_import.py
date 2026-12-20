@@ -69,6 +69,7 @@ def parse_days(spec: Any) -> list[int]:
     s = str(spec).strip().casefold()
     if s in _GROUPS:
         return list(_GROUPS[s])
+    s = re.sub(r"\s*([-–])\s*", r"\1", s)   # "Mo - Fr" is one range, not three days
     out: list[int] = []
     for part in re.split(r"[,;/ ]+|\bund\b", s):
         part = part.strip().rstrip(".")

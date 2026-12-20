@@ -181,9 +181,9 @@ def run(p, engine, name, **ctx_args):
         open_group("#plugin-mqtt", "Eigenes Gerät anlegen")
         form = "#plugin-mqtt [data-manual-form]"
         page.select_option(f"{form} [name=kind]", "temperature")
-        check(not page.locator(f"{form} [data-only-switchable]").is_visible(), "the command topic is visible for a temperature sensor")
+        check(not page.locator(f"{form} [data-only-switchable]").first.is_visible(), "the command topic is visible for a temperature sensor")
         page.select_option(f"{form} [name=kind]", "switch")
-        check(page.locator(f"{form} [data-only-switchable]").is_visible(), "the command topic is missing for a socket")
+        check(page.locator(f"{form} [data-only-switchable]").first.is_visible(), "the command topic is missing for a socket")
         page.fill(f"{form} [name=name]", "Shelly <b>Küche</b>")
         page.fill(f"{form} [name=state_topic]", "shellies/kueche/relay/0")
         page.fill(f"{form} [name=command_topic]", "shellies/kueche/relay/0/command")

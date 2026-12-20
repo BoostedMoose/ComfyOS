@@ -20,7 +20,7 @@ ROOT, tmp = boot.isolate("push")
 import httpx  # noqa: E402
 
 from app import settings_store  # noqa: E402
-from app import auth, backup_store, core, egress, events, flows_store, main, push  # noqa: E402
+from app import auth, backup_store, core, demo, egress, events, flows_store, main, push  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 
@@ -169,12 +169,27 @@ if HAVE_LIB:
     assert b"geheim" not in body and b"Flur" not in body and len(body) > 80
     claims = json.loads(base64.urlsafe_b64decode(headers["authorization"].split("t=")[1].split(",")[0].split(".")[1] + "=="))
     assert claims["aud"] == "https://web.push.apple.com" and claims["sub"] == push.CONTACT and claims["exp"] > time.time()
-    print("6 pywebpush: VAPID header with the own key, content aes128gcm-encrypted, contact without user data")
+    # an expired subscription: pywebpush carries the status on its response – 410 has to come back as 410
+    egress._sync_transport = httpx.MockTransport(lambda request: httpx.Response(410, text="gone"))
+    assert push._send_one(target, "{}", push._private_pem()) == 410, "an expired subscription is not recognised"
+    egress._sync_transport = httpx.MockTransport(net)
+    print("6 pywebpush: VAPID header with the own key, content aes128gcm-encrypted, contact without user data; "
+          "410 recognised")
 else:
     print("6 skipped: pywebpush is not installed in this test environment (pip install -r backend/requirements.txt)")
 
 # 7) API: only signed in; signing up/off, test, state without secrets; the flow node "Benachrichtigung" sends a push
 push.forget()
+mark = demo.enter()
+try:
+    try:
+        push.public_key()
+        raise AssertionError("the demo created a push key")
+    except push.PushError:
+        pass   # expected: no key yet, and the demo never writes one
+finally:
+    demo.leave(mark)
+assert settings_store.get_secret(push.SECRET) is None, "the demo wrote the real secret store"
 codes.clear()
 with TestClient(main.app) as client:
     for method, url in (("GET", "/api/push/status"), ("POST", "/api/push/subscribe"), ("POST", "/api/push/unsubscribe"), ("POST", "/api/push/test")):

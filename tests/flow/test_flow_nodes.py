@@ -205,6 +205,56 @@ async def run():
     assert "division" in eng.info(boom)["last_error"] and eng.state[f"{good}/a"].get("at"), (eng.info(boom), eng.state.get(f"{good}/a"))
     print("2 if the query of a node fails, the error is at the flow – other flows keep running")
 
+    # 3) A slow action holds up no other flow and no round; the interval keeps its rhythm
+    fresh()
+    gate = asyncio.Event()
+
+    async def slow_action(ref, text):
+        """Plugin action that only answers once the test lets it."""
+        await gate.wait()
+        return "fertig"
+    eng.hooks["plugin_action"] = slow_action
+    slow = mk("Langsam", [N("i", "interval", every=10), N("k", "plugin_action", action="ki/ask")], [E("i", "out", "k", "in")])
+    mk("Takt", [N("i", "interval", every=10), N("v", "set_var", name="takt", op="add", value=1)], [E("i", "out", "v", "in")])
+    await eng.tick()
+    for _ in range(20):                       # 60 s in rounds of 3 s
+        NOW[0] += 3
+        await asyncio.wait_for(eng.tick(), 5)  # never waits for the slow flow
+        await settle()
+    assert eng.var("takt") == 6, ("the interval drifted or was held up by the slow flow", eng.var("takt"))
+    assert eng.queued.get(slow, 0) >= 1, eng.queued
+    gate.set()
+    await settle()
+    await settle()
+    print("3 a slow action holds up no round and no other flow; 'Alle 10 s' fires six times in 60 s")
+
+    # 4) Room switching that reaches no lamp is an error; ending a scene needs rooms or groups; HTTP has a deadline
+    fresh()
+
+    async def failing_lights(on, rooms):
+        """Room switching where every lamp fails."""
+        return {"switched": 0, "failed": ["Lampe: nicht erreichbar"]}
+    eng.hooks["apply_lights"] = failing_lights
+    fid = mk("Raum", [N("p", "play"), N("s", "set_device", do="switch", target={"rooms": ["r1"]}, to="on")], [E("p", "out", "s", "in")])
+    await eng.fire_node(fid, "p")
+    assert "nicht erreichbar" in eng.info(fid).get("last_error", "") and eng.cur["l"]["on"] is False, (eng.info(fid), eng.cur["l"])
+    fid = mk("Szene aus", [N("p", "play"), N("s", "set_scene", do="stop", target={"devices": ["l"]})], [E("p", "out", "s", "in")])
+    await eng.fire_node(fid, "p")
+    assert "Räume oder Gruppen" in eng.info(fid).get("last_error", ""), eng.info(fid)
+    import httpx
+    from app import flow_nodes
+
+    async def hang(request):
+        """Server that never answers."""
+        await asyncio.sleep(3600)
+    fe.http_client = lambda allow_local=False: httpx.AsyncClient(transport=httpx.MockTransport(hang))
+    flow_nodes.HTTP_DEADLINE = 0.05
+    fid = mk("Http", [N("p", "play"), N("h", "http", url="https://example.com/x")], [E("p", "out", "h", "in")])
+    await eng.fire_node(fid, "p")
+    assert "Zeitüberschreitung" in eng.info(fid).get("last_error", ""), eng.info(fid)
+    await settle()
+    print("4 room switching without a reachable lamp, ending a scene on single lamps and a hanging HTTP call end with an error")
+
 
 asyncio.run(run())
 print("\nOK test_flow_nodes")

@@ -28,11 +28,11 @@ Eine frische Installation baut **keine einzige** Verbindung ins Internet auf. Nu
 
 | Funktion | Ziel | Gesendet | Wann |
 |---|---|---|---|
-| Wetter und Sonnenzeiten | Open-Meteo | Postleitzahl bzw. Ort (nie die Straße), Koordinaten auf ca. 1 km gerundet | mit Adresse und eingeschaltetem Wetter |
-| Amtliche Wetterwarnungen | Deutscher Wetterdienst | Koordinaten auf ca. 1 km gerundet | zusätzlich mit eingeschalteten Warnungen |
+| Wetter und Sonnenzeiten | Open-Meteo | Postleitzahl bzw. Ort (nie die Straße), Koordinaten auf ca. 1 km gerundet | sobald du im Grundriss eine Adresse einträgst (Wetter ist dann an, abschaltbar) |
+| Amtliche Wetterwarnungen | Deutscher Wetterdienst | Koordinaten auf ca. 1 km gerundet | zusätzlich, solange die Warnungen an sind (mit dem Wetter an, abschaltbar) |
 | Updates | GitHub | installierte Version, IP-Adresse | auf Knopfdruck – einmal täglich nur, wenn du die automatische Suche einschaltest |
 | Node.js für Matter | nodejs.org | IP-Adresse | einmalig beim Einrichten von Matter |
-| Push-Benachrichtigungen | Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla, Microsoft) | verschlüsselte Nachricht, die der Dienst nicht lesen kann | wenn ein Flow eine Push-Nachricht sendet, jemand etwas an die Pinnwand schreibt oder ein Wächter einen Hinweis meldet |
+| Push-Benachrichtigungen | Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla, Microsoft) | verschlüsselte Nachricht, die der Dienst nicht lesen kann | wenn ein Flow eine Push-Nachricht sendet, jemand etwas an die Pinnwand schreibt, ein Wächter einen Hinweis meldet oder die automatische Suche eine neue ComfyOS-Version findet |
 | Flow: HTTP-Aufruf | von dir eingetragen | was du im Baustein einträgst | wenn der Flow auslöst |
 | Gerätekatalog beim Anlernen | Telekom | Katalog-Zugang der Home Base, gewähltes Gerät | nur im Anlern-Assistenten |
 | Magenta-Sync | Telekom | Telekom-Login, Heizpläne, Zuhause/Abwesend | nur wenn eingerichtet |

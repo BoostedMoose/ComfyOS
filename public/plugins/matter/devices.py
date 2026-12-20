@@ -85,6 +85,8 @@ DEVICE_TYPES: dict[int, str] = {
     0x0302: TEMPERATURE_SENSOR,
     0x0307: HUMIDITY_SENSOR,
     0x0076: SMOKE_ALARM,
+    0x010F: ON_OFF_PLUG,                # Mounted On/Off Control (Matter 1.4, in-wall switch): a socket in ComfyOS
+    0x0110: DIMMABLE_LIGHT,             # Mounted Dimmable Load Control (Matter 1.4, in-wall dimmer): a dimmable light
 }
 LIGHT_KINDS = (ON_OFF_LIGHT, DIMMABLE_LIGHT, COLOR_TEMPERATURE_LIGHT, EXTENDED_COLOR_LIGHT)
 COMFYOS_KINDS: dict[str, str] = {

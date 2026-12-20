@@ -26,7 +26,7 @@ BUY_URL = ""
 # id -> (Titel, Beschreibung, Status)
 FEATURES: dict[str, tuple[str, str, str]] = {
     "ai_import": ("KI-Import von Heizplänen", "Heizpläne aus einer KI-Antwort prüfen und übernehmen.", "available"),
-    "flow_ai_import": ("KI-Import von Flows", "Automatisierungen aus einer KI-Antwort prüfen und übernehmen.", "available"),
+    "flow_ai_import": ("KI-Import von Flows", "Flows aus einer KI-Antwort prüfen und übernehmen.", "available"),
     "floorplan_elements": ("Fenster und Heizkörper", "Fenster mit Kontaktsensor und Heizkörper im Grundriss.", "available"),
     "floorplan_heatmap": ("Wärme-Heatmap", "Raumtemperaturen als Farbverlauf im Grundriss.", "available"),
     "floorplan_weather": ("Wettereffekte", "Regen, Schnee, Wind, Gewitter und Sonnenlicht rund um den Grundriss.", "available"),
@@ -43,7 +43,7 @@ FEATURES: dict[str, tuple[str, str, str]] = {
 
 LIMITS: dict[str, str] = {
     "floorplan_rooms": "Räume im Grundriss",
-    "flows_active": "Aktive Automatisierungen",
+    "flows_active": "Aktive Flows",
     "history_hours": "Verlauf (Stunden)",
 }
 
@@ -202,7 +202,7 @@ def check_enable(flow: dict, flows: list[dict]) -> None:
     lim = plan_limit("flows_active")
     active = sum(1 for f in flows if f.get("enabled") and f.get("id") != flow.get("id")) + 1
     if lim is not None and active > lim:
-        deny("flows_active", f"Basic erlaubt bis zu {lim} aktive Automatisierungen.")
+        deny("flows_active", f"Basic erlaubt bis zu {lim} aktive Flows.")
 
 
 # Widget view (since 0.24): the view itself is Basic. A widget is Pro where its function already is – a setting of a

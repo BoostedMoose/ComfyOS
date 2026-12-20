@@ -66,10 +66,24 @@ def set_mapping(present: str | None, away: str | None) -> dict[str, Any]:
         return data
 
 
-def mark_synced(state: bool = True, mapping: bool = False) -> None:
-    """After a successful sync: state and/or assignment count as transferred."""
+def snapshot(data: dict[str, Any]) -> dict[str, Any]:
+    """What a transfer of home/away depends on: the state (with the time of the change) and the assignment."""
+    return {"state": (data.get("state"), data.get("changed_at")),
+            "mapping": (data.get("present_routine"), data.get("away_routine"))}
+
+
+def mark_synced(state: bool = True, mapping: bool = False, seen: dict[str, Any] | None = None) -> None:
+    """After a successful sync: state and/or assignment count as transferred. With `seen` (a `snapshot` taken when
+    the sync read the values) each is ticked off only if it has not changed since – compared under the lock, so a
+    change made while the transfer was running keeps its mark."""
     with _lock:
         data = _load()
+        if seen is not None:
+            now = snapshot(data)
+            state = state and seen.get("state") == now["state"]
+            mapping = mapping and seen.get("mapping") == now["mapping"]
+            if not (state or mapping):
+                return
         if state:
             data["pending"] = False
         if mapping:

@@ -5,7 +5,9 @@
 Checks: manifest schema; built-in plugins load, templates (`_…`) do not; a copied `_template` appears as a
 tile but only runs after approval with the password; its devices are in the device list and can be switched,
 renamed, removed; settings from the manifest; broken plugins (manifest, setup, start, devices, command)
-paralyse neither the core nor other plugins; disabled plugins; egress and secrets only as declared –
+paralyse neither the core nor other plugins; disabled plugins; no approval without the password (not by disabling, never
+for an unusable manifest); a fixed manifest is found again; plugin settings limited together; command() with a time
+limit; heating sync ticks off only what it read; egress and secrets only as declared –
 for TCP connections too (`context.open_stream`, API revision 2); a plugin cannot overwrite fields of the device row
 that the core owns; "Alle übernehmen"; access to devices of other plugins, room light, scenes and
 home/away only with permission in the manifest (API revision 3) – with device lock and event log; static files
@@ -315,6 +317,69 @@ def setup(context):
     assert devs()["hb:therm"]["name"] == "Heizung"
     ok(client.put("/api/plugins/gibtsnicht/enabled", json={"enabled": True}), 404)
     print("7 disabling: no devices, own routes do not answer; enabling brings everything back; ComfyOS keeps running without a Home Base")
+
+    # ------------------------------------------------------------------ 7b) Approval, fixed manifests, limits
+    trusted = lambda: settings_store.load_settings()["plugins"]["trusted"]   # noqa: E731
+    enable("kaputt1", code=400)                                  # unusable manifest: neither enabled nor approved
+    enable("kaputt1", password=PW, code=400)
+    assert "kaputt1" not in trusted() and listed()["kaputt1"]["state"] == "error"
+    write_plugin("neuling", SIMPLE.format(pid="neuling", name="Neuling"))
+    ok(client.post("/api/plugins/rescan"))
+    assert enable("neuling", False)["state"] == "new"             # disabling a plugin never approved does not approve it
+    enable("neuling", code=401)
+    assert listed()["neuling"]["state"] == "new" and "neuling" not in trusted()
+    assert not any(n.startswith("comfyos_plugin_neuling") for n in sys.modules), "code of a plugin that is not approved was loaded"
+    write_plugin("ohnegeheim", "def setup(context):\n    return None\n",
+                 {"settings": [{"key": "token", "widget": "password", "label": "Zugangstoken"}], "secrets": []})
+    st = ok(client.post("/api/plugins/rescan"))
+    shown = {p["id"]: p for p in st["plugins"]}["ohnegeheim"]
+    assert shown["state"] == "error" and "„secrets“" in shown["error"], shown     # a password field never lands in settings.json
+    assert client.get("/api/plugins").status_code == 200
+    write_plugin("kaputt1", SIMPLE.format(pid="kaputt1", name="Repariert"))        # manifest fixed, then "Neu suchen"
+    ok(client.post("/api/plugins/rescan"))
+    assert listed()["kaputt1"]["state"] == "new" and not listed()["kaputt1"]["error"], listed()["kaputt1"]
+    assert not any(n.startswith("comfyos_plugin_kaputt1") for n in sys.modules) and "kaputt1" not in trusted()
+    # all plugin settings together stay within MAX_PLUGINS_BYTES – beyond that the store would keep none of them
+    sctx = plugins.active("example").context
+    before = settings_store.load_settings()["plugins"]["settings"]
+    big = "x" * 60_000
+    try:
+        for n in range(settings_store.MAX_PLUGINS_BYTES // len(big) + 2):
+            sctx.settings.set(f"gross{n}", big)
+        raise AssertionError("settings beyond MAX_PLUGINS_BYTES were accepted")
+    except ValueError:
+        pass
+    after = settings_store.load_settings()["plugins"]["settings"]
+    assert {k: v for k, v in after.items() if k != "example"} == {k: v for k, v in before.items() if k != "example"}, \
+        "the settings of other plugins were lost"
+    assert after["example"]["gross0"] == big and f"gross{n}" not in after["example"]
+    for k in range(n):
+        sctx.settings.delete(f"gross{k}")
+    assert settings_store.load_settings()["plugins"]["settings"] == before
+    # a command() that does not answer ends after COMMAND_TIMEOUT – scenes and flows do not hang on it
+    write_plugin("traege", '''
+import asyncio
+class P(Plugin):
+    async def command(self, device_id, state, source):
+        await asyncio.sleep(5)
+        return {"on": True}
+def setup(context):
+    return P(context)
+''')
+    ok(client.post("/api/plugins/rescan"))
+    enable("traege", password=PW)
+    original_timeout, plugins.COMMAND_TIMEOUT = plugins.COMMAND_TIMEOUT, 0.05
+    try:
+        client.portal.call(plugins.command, {"id": "traege:a", "name": "Träge", "control": {"plugin": "traege", "device_id": "traege:a"}},
+                           {"on": True}, "command")
+        raise AssertionError("a hanging command() was waited for")
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 502, exc
+    finally:
+        plugins.COMMAND_TIMEOUT = original_timeout
+    enable("traege", False)
+    print("7b no approval without the password (not by disabling either, never for an unusable manifest); password fields only"
+          "as secrets; a fixed manifest is found again; settings of all plugins limited together; command() with a time limit")
 
     # ------------------------------------------------------------------ 8) Egress and secrets only as declared in the manifest
     write_plugin("netz", '''
@@ -679,6 +744,33 @@ def setup(context):
     assert home_store.get()["pending"] is False and ok(client.get("/api/sync/status"))["pending"] == 0
     ok(client.delete(f"/api/routines/{remote}"))
     assert syncer.seen.deleted == [remote]
+    # a change made while a push is running keeps its mark: only what was read is ticked off – otherwise the next
+    # fetch would overwrite the newer local state with the older one of the other side
+    plans = syncer.context.heating
+    assert not routines_store.get("AUTO").get("dirty")
+    plans.schedule("AUTO")
+    routines_store.update_schedule("AUTO", [{"room": "hz_1", "day": 2, "points": [{"time": "08:00", "temp": 19.0}]}])
+    plans.done("AUTO", "updated")
+    assert routines_store.get("AUTO")["dirty"] is True, "a schedule changed during the push was ticked off"
+    plans.schedule("AUTO")
+    plans.done("AUTO", "updated")
+    assert not routines_store.get("AUTO").get("dirty"), "the schedule read again was not ticked off"
+    assert home_store.get()["pending"] is False
+    plans.home()
+    home_store.set_state("AWAY")
+    plans.home_done(state=True)
+    assert home_store.get()["pending"] is True, "a home state changed during the push was ticked off"
+    plans.home()
+    plans.home_done(state=True)
+    assert home_store.get()["pending"] is False
+    local = routines_store.create("Neu")["key"]
+    plans.schedule(local)
+    plans.routine_name(local)
+    routines_store.rename(local, "Umbenannt")
+    plans.created(local, "FERN-x")
+    fresh = routines_store.get("FERN-x")
+    assert routines_store.get(local) is None and fresh["name"] == "Umbenannt" and fresh["pending_rename"] is True, fresh
+    assert not fresh.get("dirty"), "the unchanged schedule was marked again"
     enable("abgleich", False)
     assert ok(client.get("/api/sync/status"))["configured"] is False
     print("8c heating sync: local changes go to the plugin as a list and only count after confirmation; routines, levels,"

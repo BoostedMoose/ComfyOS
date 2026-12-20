@@ -70,6 +70,7 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 _DEV = re.compile(r"^[a-z0-9]{4,16}$")
 _DUE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _lock = threading.Lock()
+_pin_lock = threading.Lock()          # PIN attempts one after another (_open)
 _fails: dict[str, list[float]] = {}   # card id -> [failed attempts, blocked until, number of blocks]
 
 
@@ -569,17 +570,20 @@ def _open(card: dict[str, Any], pin: str) -> str:
     """Decrypt a private note. A wrong PIN counts as a failed attempt; MemoError 403 (wrong) or 429 (blocked)."""
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    wait = locked_for(card["id"])
-    if wait:
-        raise MemoError(f"Zu viele falsche Versuche – versuch es in {max(1, wait // 60)} min erneut.", 429)
-    box = card["lock"]
-    try:
-        raw = AESGCM(_key(str(pin or ""), bytes.fromhex(box["salt"]))).decrypt(
-            bytes.fromhex(box["nonce"]), base64.b64decode(box["data"]), card["id"].encode("ascii"))
-    except (InvalidTag, ValueError):
-        _failed(card["id"])
-        raise MemoError("Die PIN stimmt nicht.", 403)
-    _fails.pop(card["id"], None)
+    # one attempt at a time: the routes run this in threads, and parallel guesses must not all pass the check of
+    # the pause before the first of them is counted
+    with _pin_lock:
+        wait = locked_for(card["id"])
+        if wait:
+            raise MemoError(f"Zu viele falsche Versuche – versuch es in {max(1, wait // 60)} min erneut.", 429)
+        box = card["lock"]
+        try:
+            raw = AESGCM(_key(str(pin or ""), bytes.fromhex(box["salt"]))).decrypt(
+                bytes.fromhex(box["nonce"]), base64.b64decode(box["data"]), card["id"].encode("ascii"))
+        except (InvalidTag, ValueError):
+            _failed(card["id"])
+            raise MemoError("Die PIN stimmt nicht.", 403)
+        _fails.pop(card["id"], None)
     try:
         return _text(json.loads(raw.decode("utf-8")).get("text"))
     except (ValueError, AttributeError):

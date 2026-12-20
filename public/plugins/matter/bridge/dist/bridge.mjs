@@ -77934,7 +77934,7 @@ var ClientSubscription = class {
     if (this.#isClosed) {
       return;
     }
-    const closing = this.#lifetime.closing();
+    const closing2 = this.#lifetime.closing();
     this.#isClosed = true;
     this.#abort();
     this.#closed();
@@ -77944,7 +77944,7 @@ var ClientSubscription = class {
     if (this.done) {
       this.done.finally(() => {
         this.request.closed?.();
-        closing[Symbol.dispose]();
+        closing2[Symbol.dispose]();
       }).catch(unhandledError);
     } else {
       try {
@@ -77952,7 +77952,7 @@ var ClientSubscription = class {
       } catch (e) {
         unhandledError(e);
       } finally {
-        closing[Symbol.dispose]();
+        closing2[Symbol.dispose]();
       }
     }
   }
@@ -79386,7 +79386,7 @@ var ClientInteraction = class {
             SessionClosedError,
             ReceivedStatusResponseError
           );
-          context.abandon((closing) => messenger.abandonSubscription({ awaitReport, abort: closing }));
+          context.abandon((closing2) => messenger.abandonSubscription({ awaitReport, abort: closing2 }));
           throw error;
         }
         const response = TlvSubscribeResponse.decode(responseMessage.payload);
@@ -82331,12 +82331,12 @@ var Advertisement = class _Advertisement {
   async #close() {
     var _stack3 = [];
     try {
-      const closing = __using24(_stack3, this.#lifetime.closing());
+      const closing2 = __using24(_stack3, this.#lifetime.closing());
       try {
         if (this.#activity) {
           var _stack = [];
           try {
-            const _activity = __using24(_stack, closing.join("activity"));
+            const _activity = __using24(_stack, closing2.join("activity"));
             this.#activity.cancel();
             await this.#activity;
           } catch (_) {
@@ -82348,7 +82348,7 @@ var Advertisement = class _Advertisement {
         try {
           var _stack2 = [];
           try {
-            const _cleanup = __using24(_stack2, closing.join("cleanup"));
+            const _cleanup = __using24(_stack2, closing2.join("cleanup"));
             await this.onClose();
           } catch (_2) {
             var _error2 = _2, _hasError2 = true;
@@ -85526,7 +85526,7 @@ var MessageExchange = class _MessageExchange {
       if (this.#isDestroyed) {
         return;
       }
-      const closing = __using26(_stack3, this.#lifetime.closing());
+      const closing2 = __using26(_stack3, this.#lifetime.closing());
       if (this.#closeTimer !== void 0) {
         if (cause) {
           this.#closeTimer.stop();
@@ -85541,7 +85541,7 @@ var MessageExchange = class _MessageExchange {
       if (!this.#closed.value) {
         var _stack = [];
         try {
-          const _emitting = __using26(_stack, closing.join("emitting"));
+          const _emitting = __using26(_stack, closing2.join("emitting"));
           await this.#closing.emit(true);
         } catch (_) {
           var _error = _, _hasError = true;
@@ -85559,7 +85559,7 @@ var MessageExchange = class _MessageExchange {
         try {
           var _stack2 = [];
           try {
-            const _acking = __using26(_stack2, closing.join("acking"));
+            const _acking = __using26(_stack2, closing2.join("acking"));
             await this.sendStandaloneAckForMessage(messageToAck);
           } catch (_2) {
             var _error2 = _2, _hasError2 = true;
@@ -85831,7 +85831,7 @@ var ExchangeManager = class _ExchangeManager {
       if (this.#isClosing) {
         return;
       }
-      const closing = __using27(_stack3, this.#lifetime.closing());
+      const closing2 = __using27(_stack3, this.#lifetime.closing());
       this.#isClosing = true;
       const exchangesClosed = new BasicMultiplex();
       for (const exchange of this.#exchanges.values()) {
@@ -85840,7 +85840,7 @@ var ExchangeManager = class _ExchangeManager {
       {
         var _stack = [];
         try {
-          const _closing = __using27(_stack, closing.join("exchanges"));
+          const _closing = __using27(_stack, closing2.join("exchanges"));
           await exchangesClosed;
         } catch (_) {
           var _error = _, _hasError = true;
@@ -85857,7 +85857,7 @@ var ExchangeManager = class _ExchangeManager {
       {
         var _stack2 = [];
         try {
-          const _closing = __using27(_stack2, closing.join("workers"));
+          const _closing = __using27(_stack2, closing2.join("workers"));
           await this.#workers;
         } catch (_2) {
           var _error2 = _2, _hasError2 = true;
@@ -107318,13 +107318,13 @@ var ServerSubscription = class {
     return currentExchange !== void 0 && currentExchange === this.#currentSendExchange;
   }
   async #cancel(flushViaSession, currentExchange) {
-    const closing = this.#lifetime?.closing();
+    const closing2 = this.#lifetime?.closing();
     this.#sendUpdatesActivated = false;
     this.#changeHandlers.close();
     if (flushViaSession !== void 0) {
       var _stack = [];
       try {
-        const _flushing = __using34(_stack, closing?.join("flushing"));
+        const _flushing = __using34(_stack, closing2?.join("flushing"));
         await this.#flush(flushViaSession, currentExchange);
       } catch (_) {
         var _error = _, _hasError = true;
@@ -139964,11 +139964,11 @@ var NodeJsTcpListener = class _NodeJsTcpListener {
       socket.destroy();
     }
     this.#activeSockets.clear();
-    const closing = new Promise((resolve9) => {
+    const closing2 = new Promise((resolve9) => {
       this.#server.close((error) => resolve9(error ?? void 0));
     });
     try {
-      const error = await withTimeout(TCP_LISTENER_CLOSE_TIMEOUT, closing);
+      const error = await withTimeout(TCP_LISTENER_CLOSE_TIMEOUT, closing2);
       if (error) {
         logger180.warn("TCP listener close error:", error);
       }
@@ -156329,11 +156329,14 @@ var MAX_LINE = 1024 * 1024;
 var STORAGE_CHUNK = 200 * 1024;
 var STORAGE_FLUSH_MS = 25;
 var REPLY_TIMEOUT_MS = 8e3;
+var PAIR_DISCOVERY = Seconds(90);
 var NODE_REPORT_MS = 150;
 var SHUTDOWN_LIMIT_MS = 3e3;
 var AGGREGATOR_NUMBER = 1;
 var COLOR_MODE_XY = 1;
 var COLOR_MODE_TEMPERATURE = 2;
+var COLOR_UP = 1;
+var MAX_XY = 65279;
 var SYSTEM_MODE_HEAT = 4;
 var HEATING_ONLY = 2;
 var SMOKE_NORMAL = 0;
@@ -156430,45 +156433,44 @@ var bridge = null;
 var aggregator = null;
 var shared = /* @__PURE__ */ new Map();
 var waiting = /* @__PURE__ */ new Map();
-var asking = /* @__PURE__ */ new Set();
+var acceptedContexts = /* @__PURE__ */ new WeakSet();
 var applying = /* @__PURE__ */ new Set();
 var lockedNumbers = /* @__PURE__ */ new Set();
 var commandSeq = 0;
 async function ask(behavior, state) {
-  const fabric = behavior.context && behavior.context.fabric !== void 0 ? Number(behavior.context.fabric) : null;
-  return askPlugin(behavior.endpoint.number, fabric, state);
+  const context = behavior.context;
+  const number = behavior.endpoint.number;
+  if (context && acceptedContexts.has(context)) return;
+  if ((!context || context.offline) && applying.has(number)) return;
+  const fabric = context && context.fabric !== void 0 ? Number(context.fabric) : null;
+  return askPlugin(number, fabric, state);
 }
 async function askPlugin(number, fabric, state) {
-  if (asking.has(number) || applying.has(number)) return;
   const id2 = ++commandSeq;
-  asking.add(number);
-  try {
-    const answer = await new Promise((resolve9) => {
-      const timer = setTimeout(() => {
-        waiting.delete(id2);
-        resolve9("timeout");
-      }, REPLY_TIMEOUT_MS);
-      waiting.set(id2, (status3) => {
-        clearTimeout(timer);
-        resolve9(status3);
-      });
-      send({ type: "command", id: id2, number, state, fabric });
+  const answer = await new Promise((resolve9) => {
+    const timer = setTimeout(() => {
+      waiting.delete(id2);
+      resolve9("timeout");
+    }, REPLY_TIMEOUT_MS);
+    waiting.set(id2, (status3) => {
+      clearTimeout(timer);
+      resolve9(status3);
     });
-    if (answer !== "ok") {
-      throw new StatusResponseError("refused", answer === "timeout" ? StatusCode.Timeout : StatusCode.Failure);
-    }
-  } finally {
-    asking.delete(number);
+    send({ type: "command", id: id2, number, state, fabric });
+  });
+  if (answer !== "ok") {
+    throw new StatusResponseError("refused", answer === "timeout" ? StatusCode.Timeout : StatusCode.Failure);
   }
 }
 async function accepted(behavior, run) {
-  const number = behavior.endpoint.number;
-  const nested = asking.has(number);
-  asking.add(number);
+  const context = behavior.context;
+  if (!context) return run();
+  const nested = acceptedContexts.has(context);
+  acceptedContexts.add(context);
   try {
     return await run();
   } finally {
-    if (!nested) asking.delete(number);
+    if (!nested) acceptedContexts.delete(context);
   }
 }
 function bridgedOnOff(Base4) {
@@ -156519,19 +156521,47 @@ function bridgedColor(Base4) {
       await ask(this, { x: targetX, y: targetY });
       return accepted(this, () => super.moveToColorLogic(targetX, targetY, 0));
     }
+    async moveColorTemperatureLogic(moveMode, rate, minimumMireds, maximumMireds) {
+      return this.moveToColorTemperatureLogic(moveMode === COLOR_UP ? maximumMireds : minimumMireds, 0);
+    }
+    /* One step warmer or cooler, within the limits the command names. */
+    async stepColorTemperatureLogic(stepMode, stepSize, transitionTime, minimumMireds, maximumMireds) {
+      const current = this.state.colorTemperatureMireds;
+      const wanted = stepMode === COLOR_UP ? current + stepSize : current - stepSize;
+      return this.moveToColorTemperatureLogic(Math.max(minimumMireds, Math.min(maximumMireds, wanted)), 0);
+    }
+    /* One step in x and y (signed step sizes). */
+    async stepColorLogic(stepX, stepY, transitionTime) {
+      const x = Math.max(0, Math.min(MAX_XY, this.state.currentX + stepX));
+      const y = Math.max(0, Math.min(MAX_XY, this.state.currentY + stepY));
+      return this.moveToColorLogic(x, y, 0);
+    }
+    // A colour that drifts until "stop" has no target to pass on; refused rather than changed in the bridge alone.
+    moveColorLogic(rateX, rateY) {
+      throw new StatusResponseError("no colour drift", StatusCode.Failure);
+    }
   };
 }
 function bridgedCovering(Base4) {
   return class BridgedWindowCoveringServer extends Base4 {
-    async handleMovement(type, reversed, direction, targetPercent100ths) {
-      if (targetPercent100ths !== void 0 && targetPercent100ths !== null) {
-        await ask(this, { position: targetPercent100ths });
-      } else {
-        await ask(this, { cover: direction === 1 ? "up" : "down" });
-      }
+    async upOrOpen() {
+      await ask(this, { position: 0 });
+      return accepted(this, () => super.upOrOpen());
     }
-    async handleStopMovement() {
+    async downOrClose() {
+      await ask(this, { position: 1e4 });
+      return accepted(this, () => super.downOrClose());
+    }
+    async goToLiftPercentage(request) {
+      await ask(this, { position: request.liftPercent100thsValue });
+      return accepted(this, () => super.goToLiftPercentage(request));
+    }
+    async stopMotion() {
       await ask(this, { cover: "stop" });
+      return accepted(this, () => super.stopMotion());
+    }
+    // Nothing moves here: the plugin moves the device and reports where it is.
+    handleMovement(type, reversed, direction, targetPercent100ths) {
     }
   };
 }
@@ -156998,11 +157028,17 @@ async function startController(options) {
     }
   }
 }
+function pairingTarget(code) {
+  if (!code.startsWith("MT:")) return { pairingCode: code };
+  const payload = QrPairingCodeCodec.decode(code)[0];
+  return { passcode: payload.passcode, discriminator: payload.discriminator };
+}
 async function pair(message) {
   const findings = [];
   try {
     const node = await controller.peers.commission({
-      pairingCode: String(message.code),
+      ...pairingTarget(String(message.code)),
+      timeout: PAIR_DISCOVERY,
       onAttestationFailure: (found) => {
         for (const finding of found || []) {
           const level = finding && typeof finding.level === "string" ? finding.level : "info";
@@ -157028,7 +157064,13 @@ async function unpair(message) {
     await node.decommission();
   } catch (error) {
     clean2 = false;
-    await node.delete();
+    try {
+      await node.delete();
+    } catch (failure) {
+      if (debugLog) process.stderr.write(`unpair: ${failure && failure.stack}
+`);
+      return send({ type: "result", id: message.id, ok: false, error: errorCode(failure) });
+    }
   }
   watched.delete(String(message.node));
   send({ type: "node_removed", node: String(message.node) });
@@ -157095,6 +157137,10 @@ function handle(message) {
     return;
   }
   if (message.type === "storage" && !started) return loadStorage(message);
+  if (message.type === "shutdown") {
+    closeNodes().then(() => send({ type: "stopped" }));
+    return;
+  }
   if (message.type === "pair" || message.type === "invoke" || message.type === "unpair") {
     if (!controller) return send({ type: "result", id: message.id, ok: false, error: "no_controller" });
     const run = message.type === "pair" ? pair : message.type === "invoke" ? invoke : unpair;
@@ -157111,16 +157157,25 @@ function handle(message) {
   if (task === void 0) return;
   queue = queue.then(task).catch((error) => sendError(`${message.type}_failed`, error));
 }
+var closing = null;
+function closeNodes() {
+  if (closing === null) {
+    closing = (async () => {
+      try {
+        if (controller) await controller.close();
+        if (bridge) await bridge.close();
+      } catch (error) {
+        sendError("shutdown_failed", error);
+      }
+      if (flushTimer !== null) clearTimeout(flushTimer);
+      flushStorage();
+    })();
+  }
+  return closing;
+}
 async function shutdown() {
   setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref();
-  try {
-    if (controller) await controller.close();
-    if (bridge) await bridge.close();
-  } catch (error) {
-    sendError("shutdown_failed", error);
-  }
-  if (flushTimer !== null) clearTimeout(flushTimer);
-  flushStorage();
+  await closeNodes();
   process.stdout.write("", () => process.exit(0));
 }
 process.on("uncaughtException", (error) => {

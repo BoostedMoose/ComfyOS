@@ -118,6 +118,8 @@ class SonosPlugin(Plugin):
         self._reported: dict[str, tuple[Any, ...]] = {}     # what was last pushed per room and box (to report changes only)
         self._was_down = False                              # so an outage is written to the event log once
         self._live_urls: list[str] = []                     # addresses of the live stream set on speakers (to recognise it)
+        self._before_live: dict[str, tuple[str, str]] = {}  # per group leader: the source it was set to before the live stream
+        self._vanished: set[str] = set()                    # rooms the last household answer left out (switched off, asleep)
 
     # -- life cycle ---------------------------------------------------------
 
@@ -138,6 +140,7 @@ class SonosPlugin(Plugin):
             self._client = None
         self.states.clear()
         self._reported.clear()
+        self._vanished.clear()
         self._states_at = self._topology_at = NEVER       # a later start looks at the speakers right away
 
     def status(self) -> dict[str, Any]:
@@ -199,6 +202,7 @@ class SonosPlugin(Plugin):
                 last_error = error
                 continue
             if rooms:
+                self._vanished = set()                      # a new search replaces the rooms: who is missing now is gone
                 self._set_rooms(rooms)
                 self._topology_at = time.monotonic()
                 await self._load_favorites()
@@ -215,6 +219,8 @@ class SonosPlugin(Plugin):
         self.favorites = []
         self._reported.clear()
         self._images.clear()
+        self._before_live.clear()
+        self._vanished.clear()
         self.problem, self.silent = None, False
         self._states_at = self._topology_at = NEVER
         self.context.settings.delete(SETTING_ROOMS)
@@ -250,7 +256,7 @@ class SonosPlugin(Plugin):
 
     async def _load_favorites(self) -> None:
         """Read the Sonos favourites from the first room that answers; keep the old ones when none does."""
-        for room in list(self.rooms.values()):
+        for room in [known for known in self.rooms.values() if known.uuid not in self._vanished]:
             try:
                 self.favorites = (await self._speaker(room.host, room.port).favorites())[:MAX_FAVORITES]
                 return
@@ -294,7 +300,9 @@ class SonosPlugin(Plugin):
         """Ask for rooms, groups and favourites again when the last answer is old.
 
         Skipped while the speakers do not answer: their old addresses could not tell anything new,
-        and once they answer again the topology is read in the next round.
+        and once they answer again the topology is read in the next round. A known room the answer
+        leaves out (switched off, asleep on its battery) stays as an offline room and is not asked
+        until the household names it again; only "Neu suchen" or "Vergessen" removes it.
         """
         if self.problem is not None or now - self._topology_at < TOPOLOGY_SECONDS:
             return
@@ -306,6 +314,9 @@ class SonosPlugin(Plugin):
             except PluginError:
                 continue
             if rooms:
+                named = {known.uuid for known in rooms}
+                rooms = household.keep_vanished(rooms, list(self.rooms.values()))
+                self._vanished = {known.uuid for known in rooms} - named
                 if {known.uuid for known in rooms} != set(self.rooms):
                     self.context.devices_changed()
                 self._set_rooms(rooms)
@@ -314,8 +325,11 @@ class SonosPlugin(Plugin):
                 return
 
     async def _read_states(self) -> tuple[dict[str, PlayerState], PluginError | None]:
-        """Read every room: playback from the coordinator of its group, volume from the room itself."""
-        rooms = list(self.rooms.values())
+        """Read every room: playback from the coordinator of its group, volume from the room itself.
+
+        Rooms the household no longer names are not asked – they stay without state, that is offline.
+        """
+        rooms = [room for room in self.rooms.values() if room.uuid not in self._vanished]
         leaders = {room.coordinator or room.uuid for room in rooms}
 
         async def read_playback(uuid: str) -> PlayerState | PluginError:
@@ -573,15 +587,43 @@ class SonosPlugin(Plugin):
                 "media": self._media(self.rooms.get(room.uuid, room), after)}
 
     async def _live_audio(self, leader: Speaker, leader_room: Room, on: bool) -> None:
-        """Let a group play the sound a browser sends to ComfyOS, or stop it if that is what the group plays."""
+        """Let a group play the sound a browser sends to ComfyOS, or stop it if that is what the group plays.
+
+        Stopping gives the group back the source it was set to before (paused), so "Play" continues the music
+        instead of asking for a stream that has ended.
+        """
         if on:
             url = self.context.live_audio_url(leader_room.host)      # raises when no transmission runs
+            await self._remember_source(leader, leader_room.uuid, url)
             self._live_urls = ([known for known in self._live_urls if known != url] + [url])[-MAX_LIVE_URLS:]
             await leader.play_stream(url, LIVE_AUDIO_TITLE)
             return
         state = self.states.get(leader_room.uuid)
+        before = self._before_live.pop(leader_room.uuid, None)
         if state is not None and state.track.uri in self._live_urls:
             await leader.stop()
+            if before is not None:
+                try:
+                    await leader.set_source(*before)
+                except PluginError as error:
+                    # The sound has stopped all the same; the group only keeps the stream as its source.
+                    self.context.log.warning("Sonos: vorherige Quelle nicht zurückgesetzt (%s)", type(error).__name__)
+
+    async def _remember_source(self, leader: Speaker, uuid: str, url: str) -> None:
+        """Note the source a group leader is set to before it plays the sound of a browser (see ``_live_audio``)."""
+        try:
+            uri, metadata = await leader.source()
+        except PluginError as error:
+            # Nothing to give back later; whether the speaker answers at all shows the command itself.
+            self.context.log.info("Sonos: Quelle vor dem Ton vom Browser unbekannt (%s)", type(error).__name__)
+            self._before_live.pop(uuid, None)
+            return
+        if uri == url or uri in self._live_urls:
+            return                          # already plays the stream: keep what was noted before it
+        if not uri or uri.startswith(soap.FOLLOWER_SCHEME):
+            self._before_live.pop(uuid, None)
+            return
+        self._before_live[uuid] = (uri, metadata)
 
     def _favorite(self, name: Any) -> Favorite:
         """Find a favourite by its name. Raises ``PluginError`` when there is none with that name."""
@@ -592,11 +634,18 @@ class SonosPlugin(Plugin):
         return favorite
 
     def _join_target(self, room: Room, device_id: Any) -> str:
-        """Return the id of the group leader a room should follow. Raises ``PluginError`` for an unknown room or itself."""
+        """Return the id of the group leader a room should follow.
+
+        Raises ``PluginError`` for an unknown room, the room itself or a room of its own group (the leader
+        would be told to follow itself).
+        """
         target = self.rooms.get(str(device_id)[len(DEVICE_ID_PREFIX):]) if str(device_id).startswith(DEVICE_ID_PREFIX) else None
         if target is None or target.uuid == room.uuid:
             raise PluginError("Diesen Raum gibt es bei Sonos nicht (mehr).")
-        return target.coordinator or target.uuid
+        leader = target.coordinator or target.uuid
+        if leader in (room.uuid, room.coordinator or room.uuid):
+            raise PluginError("Die beiden Räume spielen schon zusammen.")
+        return leader
 
 
 def _as_bool(value: Any, what: str) -> bool:

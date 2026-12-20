@@ -56,7 +56,7 @@ Ein Haus mit Keller, Obergeschoss oder Dach zeichnest du als mehrere Stockwerke.
 - **Orientierung:** Beim Zeichnen scheint das Stockwerk darunter gestrichelt durch, und neue Punkte rasten an seinen Wänden ein. **Durchscheinen** und **Einrasten** schalten beides ab.
 - **Wechseln:** Im Editor über die Leiste **Stockwerk**, sonst mit den zwei Pfeilen über dem Plan und im Vollbild. Jedes Gerät merkt sich, welches Stockwerk es zuletzt gezeigt hat – ein Tablet im Obergeschoss bleibt dort.
 - **Treppen:** Eine Treppe erscheint im Stockwerk darüber von selbst als Abgang – mit Schatten, der nach unten tiefer wird. Antippen wechselt das Stockwerk: die Treppe führt nach oben, der Abgang nach unten. Treppen dürfen übereinander liegen wie in einem Treppenhaus; dann teilen sich Aufgang und Abgang die Fläche.
-- **Name und Löschen:** Stehen im Editor rechts, solange nichts ausgewählt ist. Die Geräte eines gelöschten Stockwerks sind wieder unplatziert.
+- **Name und Löschen:** Der Stift neben den Stockwerken benennt das gewählte um oder löscht es. Die Geräte eines gelöschten Stockwerks sind wieder unplatziert.
 - **Geräte:** Ein Gerät steht immer nur auf einem Stockwerk. Zum Umziehen das Gerät im Editor antippen und unter **Stockwerk** ein anderes wählen.
 - **Widget:** Das Grundriss-Widget wechselt das Stockwerk mit Knöpfen im Widget – oder zeigt ein festes. Für die ganze Übersicht legst du je Stockwerk ein Widget an.
 

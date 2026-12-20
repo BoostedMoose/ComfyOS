@@ -11,6 +11,7 @@ rounds and the pairing catalog.
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -142,8 +143,30 @@ climate, motion_detector = model.build_devices(
              {"name": "K_lx", "state": "37.5"}], [])
 assert climate.state["humidity"] == 55 and climate.state["temperature"] == 21.4 and motion_detector.state["illuminance"] == 37.5
 assert "humidity" not in thermostat.state and "illuminance" not in plug.state and climate.control_item is None
+# Hue things of the Home Base: only the lamp types are lamps; the light sensor's "dark" and the colour loop never switch
+hue_things = model.build_devices(
+    [{"UID": f"hue:0106:{BRIDGE_MAC}:0017880100aabbcc", "thingTypeUID": "hue:0106", "label": "Licht Flur",
+      "statusInfo": {"status": "ONLINE"}, "channels": [channel("illuminance", "Number", "HL_lx"), channel("dark", "Switch", "HL_dark"),
+                                                       channel("daylight", "Switch", "HL_day")]},
+     {"UID": f"hue:0302:{BRIDGE_MAC}:0017880100aabbcc", "thingTypeUID": "hue:0302", "label": "Temperatur Flur",
+      "statusInfo": {"status": "ONLINE"}, "channels": [channel("temperature", "Number:Temperature", "HT_t")]},
+     {"UID": f"hue:0820:{BRIDGE_MAC}:0017880100aabbdd", "thingTypeUID": "hue:0820", "label": "Dimmschalter",
+      "statusInfo": {"status": "ONLINE"}, "channels": [channel("battery_level", "Number", "HD_bat")]},
+     {"UID": f"hue:0010:{BRIDGE_MAC}:3", "thingTypeUID": "hue:0010", "label": "Steckdose",
+      "statusInfo": {"status": "ONLINE"}, "channels": [channel("switch", "Switch", "HP_sw")]},
+     {"UID": f"hue:0210:{BRIDGE_MAC}:8", "thingTypeUID": "hue:0210", "label": "Farblampe",
+      "statusInfo": {"status": "ONLINE"}, "channels": [channel("color", "Color", "HC_color"), channel("effect", "Switch", "HC_fx")]}],
+    ITEMS + [{"name": "HL_lx", "state": "12"}, {"name": "HL_dark", "state": "ON"}, {"name": "HL_day", "state": "OFF"},
+             {"name": "HT_t", "state": "19.5 °C"}, {"name": "HD_bat", "state": "80"}, {"name": "HP_sw", "state": "ON"},
+             {"name": "HC_color", "state": "10,20,80"}, {"name": "HC_fx", "state": "OFF"}], [])
+light_sensor, hue_temperature, dimmer_switch, hue_plug, colour_lamp = hue_things
+assert light_sensor.kind == "sensor" and light_sensor.control_item is None, light_sensor
+assert hue_temperature.kind == "sensor" and hue_temperature.control_item is None, hue_temperature
+assert dimmer_switch.kind == "unknown" and dimmer_switch.control_item is None, dimmer_switch
+assert hue_plug.kind == "switch" and hue_plug.control_item == "HP_sw", hue_plug
+assert colour_lamp.kind == "light" and colour_lamp.control_item == "HC_color" and colour_lamp.state["on"] is True, colour_lamp
 print("1 things become devices: plugs, actuator, shutter, lamp and thermostat can be switched; buttons, smoke and meters cannot; "
-      "humidity and ambient light are read")
+      "humidity and ambient light are read; Hue sensors and switches are no lamps")
 
 # ------------------------------------------------------------------ 2) conversion to the plugin API
 converted = {device.id: model.to_device(device) for device in built.values()}
@@ -160,6 +183,9 @@ hue_lamp = converted[f"hue:0210:{BRIDGE_MAC}:7"]
 assert hue_lamp.link_keys == [f"hue:{BRIDGE_MAC}:light:7"] and hue_lamp.relayed, hue_lamp
 hue_motion = converted[f"hue:0107:{BRIDGE_MAC}:0017880100aabbcc"]
 assert hue_motion.kind == "motion" and hue_motion.link_keys == ["zigbee:0017880100aabbcc"] and hue_motion.state["motion"] is True
+digits_only = model.build_devices([dict(THINGS[10], UID=f"hue:0107:{BRIDGE_MAC}:0017880112345678")], ITEMS, [])[0]
+assert model.link_keys(digits_only) == ["zigbee:0017880112345678"], "a ZigBee address of digits only is no lamp number"
+assert model.link_keys(hue_temperature) == [], "only the presence thing of a Hue motion sensor is linked"
 print("2 plugin API: room, type, capabilities only with a control item, link keys for relayed Hue things")
 
 
@@ -448,7 +474,7 @@ app = FastAPI()
 app.include_router(plugin.routes())
 with TestClient(app) as client:
     assert client.get("/status").json()["configured"] is False
-    assert client.get("/inbox").status_code == 400 and client.get("/explore").status_code == 400
+    assert client.get("/inbox").status_code == 400
     assert client.get("/diagnose").json()["ok"] is False
     for outside in (f"https://{OUTSIDE}", "93.184.216.34", f"https://qivicon@{OUTSIDE}"):
         answer = client.post("/connect", json={"base_url": outside, "password": PASSWORD})
@@ -463,7 +489,9 @@ with TestClient(app) as client:
     answer = client.post("/connect", json={"base_url": "https://192.0.2.99"})
     assert answer.status_code == 400 and "erneut eingeben" in answer.json()["detail"] and home_base.logins == 1
     assert client.post("/test").json()["connected"] and client.get("/diagnose").json()["ok"]
-    assert client.get("/explore").json()["results"][0]["path"] == "/rest/"
+    home_base.down = True                             # the tile asks the Home Base itself, not a remembered answer
+    assert client.get("/status").json()["connected"] is False
+    home_base.down = False
     assert client.post("/magenta", json={"username": "kunde@example.com"}).status_code == 400, "no Telekom password"
     assert client.get("/pairing/image", params={"p": "../../etc/passwd"}).status_code == 404
     assert client.get("/things/gibt:es:nicht/reconnect").status_code == 404
@@ -498,9 +526,45 @@ async def telekom_tests() -> None:
     assert len(posts) == 2
     await cloud.close()
 
+    # a network failure is no rejection: only a short pause, and no advice to check the credentials
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline")
+
+    cloud = telekom.TelekomCloud("kunde@example.com", TELEKOM_PASSWORD,
+                                 lambda **options: httpx.AsyncClient(transport=httpx.MockTransport(unreachable), **options))
+    for _ in range(2):
+        try:
+            await cloud.token()
+            raise AssertionError("network failure was not reported")
+        except telekom.TelekomError as error:
+            assert "Zugangsdaten" not in str(error) and "nicht erreichbar" in str(error), error
+    assert 0 < cloud._login_blocked_until - time.time() <= telekom.LOGIN_RETRY_SECONDS
+    await cloud.close()
+
+    # the relay refuses even a fresh token: renewed once with the refresh token, then nothing more in every round
+    grants: list[str] = []
+
+    def relay_refusing(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "global.telekom.com":
+            grants.append(parse_qs(request.content.decode())["grant_type"][0])
+            return httpx.Response(200, json={"access_token": "app-token", "refresh_token": "r1", "expires_in": 28800})
+        return httpx.Response(403)
+
+    cloud = telekom.TelekomCloud("kunde@example.com", TELEKOM_PASSWORD,
+                                 lambda **options: httpx.AsyncClient(transport=httpx.MockTransport(relay_refusing), **options))
+    for _ in range(3):
+        try:
+            await cloud.plugin_call("getHeatingMode", GATEWAY)
+            raise AssertionError("refused token was not reported")
+        except telekom.RelayRefused:
+            pass
+    assert grants == ["password", "refresh_token"], grants
+    await cloud.close()
+
 
 asyncio.run(telekom_tests())
-print("7 Telekom: a rejected password goes out once, then 30 minutes pause (protects the account)")
+print("7 Telekom: a rejected password goes out once, then 30 minutes pause (protects the account); a network failure "
+      "pauses briefly; a relay that refuses a fresh token gets no new login every round")
 
 
 # ------------------------------------------------------------------ 8) Magenta sync
@@ -576,6 +640,19 @@ async def sync_tests() -> None:
     assert plugin.status()["egress"]["magenta"] == ["on", "eingerichtet"]
     await plugin.stop()
 
+    # a refused login ("invalid_grant") is no refusal of the deletion: the routine stays pending
+    context = FakeContext("qivicon", http_handler=lambda request: httpx.Response(400, json={"error": "invalid_grant"}),
+                          secrets=["password", "telekom_password"])
+    plugin = qivicon.setup(context)
+    context.settings.set("telekom_username", "kunde@example.com")
+    context.secrets.set("telekom_password", TELEKOM_PASSWORD)
+    context.settings.set("gateway_id", GATEWAY)
+    context.heating.pending = HeatingChanges(deleted=["ALT"])
+    status = await plugin.sync_heating(pull=False, force=True)
+    assert status["ok"] is False and "invalid_grant" in status["last_error"], status
+    assert context.heating.confirmed == [] and context.heating.pending.deleted == ["ALT"], context.heating.confirmed
+    await plugin.stop()
+
 
 asyncio.run(sync_tests())
 print("8 Magenta sync: nothing without setup, pending changes are sent and confirmed, the app's routines are handed over")
@@ -610,6 +687,8 @@ assert pairing.reconnect_info([]) is None
 info = pairing.reconnect_info([{"id": "f1", "steps": [{"id": "wait", "label": " Warten ", "timeout": 120}, {"label": "ohne id"}]}])
 assert info == {"flow": "f1", "label": "Neu verbinden", "steps": [{"id": "wait", "label": "Warten", "timeout": 120}]}
 assert pairing.reconnected({"status": "UNKNOWN"}) and not pairing.reconnected({"status": "OFFLINE"}) and not pairing.reconnected(None)
+assert pairing.reconnected({"status": "UNKNOWN"}, "OFFLINE") and not pairing.reconnected({"status": "UNKNOWN"}, "UNKNOWN")
+assert pairing.reconnected({"status": "ONLINE"}, "UNKNOWN") and not pairing.reconnected({"status": "INITIALIZING"}, "INITIALIZING")
 print("9 pairing catalog: only what the Home Base can pair, pictures only through the plugin's own route, fallback without catalog")
 
 print("ALLE QIVICON-PLUGIN-TESTS OK")

@@ -75,13 +75,17 @@
           `<text class="ax" x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${HO.num(v)}°</text>`
       }
       // x axis
-      // align ticks with the local time (00:00, 06:00 …), fewer on narrow screens
-      const xStep = hours <= 24 ? (W < 520 ? 6 : 3) * 3600 : 24 * 3600
+      // align ticks with the local time (00:00, 06:00 …), fewer on narrow screens; beyond a week one date every
+      // 7 days (3 on wide screens) instead of a weekday every day, which would overlap
+      const xStep = hours <= 24 ? (W < 520 ? 6 : 3) * 3600 : hours <= 168 ? 24 * 3600 : (W >= 900 ? 3 : 7) * 24 * 3600
       const off = new Date(t0 * 1000).getTimezoneOffset() * 60
       let xt = Math.ceil((t0 - off) / xStep) * xStep + off, xa = ''
       for (; xt <= now; xt += xStep) {
         const d = new Date(xt * 1000)
-        const label = hours <= 24 ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : HO.dayNames[(d.getDay() + 6) % 7]
+        // day labels read at noon: after a change of daylight saving time the tick sits at 23:00 or 01:00
+        const day = new Date((xt + 12 * 3600) * 1000)
+        const label = hours <= 24 ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+          : hours <= 168 ? HO.dayNames[(day.getDay() + 6) % 7] : day.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
         xa += `<text class="ax" x="${X(xt).toFixed(1)}" y="${axY}" text-anchor="middle">${label}</text>`
       }
       // lines with gaps (> 3 measuring intervals without a value)
@@ -178,7 +182,7 @@
         const bx = X(best.t)
         cross.setAttribute('x1', bx); cross.setAttribute('x2', bx)
         const d = new Date(best.t * 1000)
-        tip.innerHTML = `<b>${d.toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b><br>` +
+        tip.innerHTML = `<b>${d.toLocaleString('de-DE', { weekday: 'short', day: hours > 168 ? 'numeric' : undefined, month: hours > 168 ? 'numeric' : undefined, hour: '2-digit', minute: '2-digit' })}</b><br>` +
           (best.ist == null && best.off ? '<span class="muted">Kein Kontakt</span>' : `<span class="c-accent">Ist ${HO.temp(best.ist, true)}</span>`) + (best.soll != null ? ` · <span class="c-soll">Soll ${HO.temp(best.soll, true)}</span>` : '') +
           (laneMode === 'valve' && best.valve != null ? `<br>Ventil ${best.valve > 0 ? best.valve + ' % auf' : 'zu'}`
             : laneMode === 'demand' && laneVal(best) != null ? `<br>Heizbedarf ${laneVal(best) ? 'ja' : 'nein'} <span class="muted">(abgeleitet)</span>` : '')

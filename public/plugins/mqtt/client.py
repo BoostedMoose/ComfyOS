@@ -12,7 +12,9 @@ One session looks like this:
 4. read packets until the connection ends; a second task sends PINGREQ as keep-alive
 
 When a session ends, :meth:`MqttClient.run` waits (1 s, 2 s, 4 s … up to 60 s) and
-starts the next one. Subscriptions are kept and sent again after every reconnect.
+starts the next one. Only a session that lasted (``STABLE_SESSION_SECONDS``) starts the
+waiting at 1 s again; one that the broker ends right after CONNACK keeps backing off.
+Subscriptions are kept and sent again after every reconnect.
 """
 from __future__ import annotations
 
@@ -34,8 +36,9 @@ CONNECT_TIMEOUT_SECONDS = 8.0
 ACK_TIMEOUT_SECONDS = 5.0                   # how long publish() waits for PUBACK (quality of service 1)
 FIRST_RETRY_SECONDS = 1.0
 LONGEST_RETRY_SECONDS = 60.0
-# Larger packets end the session. Device states are far smaller; the device list of a large
-# Zigbee2MQTT network (bridge/devices) is the one message that reaches a megabyte.
+STABLE_SESSION_SECONDS = 30.0               # a session this long worked: after it ends, try again quickly
+# Larger messages are read past and dropped (other packets this large end the session). Device states are far
+# smaller; the device list of a large Zigbee2MQTT network (bridge/devices) is the one message that reaches a megabyte.
 MAX_PACKET_BYTES = 4 * 1024 * 1024
 SUBSCRIBE_BATCH_SIZE = 50                   # topic filters per SUBSCRIBE packet
 
@@ -84,6 +87,7 @@ class MqttClient:
         self._next_packet_id = 1
         self._last_packet_at = 0.0                                  # time.monotonic() of the last packet from the broker
         self._was_connected_this_session = False                    # the last session got past CONNACK
+        self._connected_at = 0.0                                    # time.monotonic() of that CONNACK
         self.last_error = ""                                        # why the last session ended (shown in the tile)
 
     # -- state ----------------------------------------------------------------
@@ -106,8 +110,8 @@ class MqttClient:
                 self.last_error = str(error)
             except (ProtocolError, asyncio.IncompleteReadError, OSError, asyncio.TimeoutError) as error:
                 self.last_error = f"Verbindung zum Broker unterbrochen ({type(error).__name__})."
-            if self._was_connected_this_session:
-                retry_seconds = FIRST_RETRY_SECONDS             # it worked a moment ago: try again quickly
+            if self._was_connected_this_session and time.monotonic() - self._connected_at >= STABLE_SESSION_SECONDS:
+                retry_seconds = FIRST_RETRY_SECONDS             # it worked until a moment ago: try again quickly
             self._log.info("MQTT session ended: %s; next try in %.0f s", self.last_error, retry_seconds)
             await asyncio.sleep(retry_seconds)
             retry_seconds = min(LONGEST_RETRY_SECONDS, retry_seconds * 2)
@@ -124,7 +128,8 @@ class MqttClient:
     async def publish(self, topic: str, payload: bytes, qos: int = 0, retain: bool = False) -> None:
         """Publish a message. With ``qos=1`` wait until the broker confirms it.
 
-        Raises DeviceUnreachable when there is no connection or the confirmation does not arrive.
+        Raises DeviceUnreachable when there is no connection (also when it breaks while sending) or the
+        confirmation does not arrive.
         """
         writer = self._writer
         if writer is None:
@@ -132,8 +137,11 @@ class MqttClient:
         if not protocol.is_publish_topic(topic):
             raise PluginError("Ungültiges MQTT-Topic.")
         if qos == 0:
-            writer.write(protocol.build_publish(Message(topic=topic, payload=payload, retain=retain)))
-            await writer.drain()
+            try:
+                writer.write(protocol.build_publish(Message(topic=topic, payload=payload, retain=retain)))
+                await writer.drain()
+            except OSError:                                     # the connection broke before the session noticed
+                raise DeviceUnreachable("MQTT-Broker ist nicht verbunden.")
             return
         packet_id = self._take_packet_id()
         acknowledged: asyncio.Future[None] = asyncio.get_running_loop().create_future()
@@ -144,6 +152,8 @@ class MqttClient:
             await asyncio.wait_for(acknowledged, ACK_TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             raise DeviceUnreachable("Der MQTT-Broker hat den Befehl nicht bestätigt.")
+        except OSError:                                         # the connection broke before the session noticed
+            raise DeviceUnreachable("MQTT-Broker ist nicht verbunden.")
         finally:
             self._waiting_for_ack.pop(packet_id, None)
 
@@ -171,14 +181,14 @@ class MqttClient:
             await self._handshake(reader, writer)
             self._writer = writer
             self._was_connected_this_session = True
-            self._last_packet_at = time.monotonic()
+            self._connected_at = self._last_packet_at = time.monotonic()
             writer.write(protocol.build_publish(Message(topic=STATUS_TOPIC, payload=STATUS_ONLINE, retain=True)))
             self._send_subscriptions(writer, self._topic_filters)
             await writer.drain()
             self._on_connection_change(True)
             keep_alive_task = asyncio.create_task(self._keep_alive(writer))
             while True:
-                packet = await protocol.read_packet(reader, MAX_PACKET_BYTES)
+                packet = await protocol.read_packet(reader, MAX_PACKET_BYTES, skip_oversized_publish=True)
                 self._last_packet_at = time.monotonic()
                 self._handle_packet(packet, writer)
         finally:
@@ -217,6 +227,9 @@ class MqttClient:
             message = protocol.parse_publish(packet)
             if message.qos == 1 and message.packet_id is not None:
                 writer.write(protocol.build_puback(message.packet_id))
+            if packet.oversized:                                # its payload was dropped: never hand on an empty one
+                self._log.warning("An MQTT message larger than %d bytes was skipped", MAX_PACKET_BYTES)
+                return
             try:
                 self._on_message(message)
             except Exception as error:                           # one odd message must not end the session

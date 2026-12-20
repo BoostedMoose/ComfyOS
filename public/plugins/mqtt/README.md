@@ -9,7 +9,7 @@ Connects devices that hang on an MQTT broker in the home network. ComfyOS signs 
   - **Zigbee2MQTT's own device list** (`<base topic>/bridge/devices`) – works without the Home Assistant integration of Zigbee2MQTT. A device that shows up both ways appears once and keeps its name and room.
   - **Tasmota's own discovery** (`tasmota/discovery/…`, the default of Tasmota with `SetOption19 0`).
 - **Own devices:** for everything without discovery (Shelly, own scripts) enter the topics by hand.
-- **Device kinds:** lamps (on/off, brightness, white tone, colour), sockets and switches, fans, temperature and humidity, window/door contacts, motion, smoke and presence detectors, radiator thermostats (temperature, target temperature), covers.
+- **Device kinds:** lamps (on/off, brightness, white tone, colour), sockets and switches, fans, temperature and humidity, window/door contacts, motion, smoke, gas, water leak and presence detectors, radiator thermostats (temperature, target temperature), covers.
 - **Further functions:** door locks, choices (e.g. an operating mode), settable numbers, buttons and the speed and mode of a fan appear in the device sheet under "Weitere Funktionen" – each with a fitting control. A lock always asks for confirmation.
 - **Extra values:** battery, power and meter reading are attached to their device; ambient light in lux is a value of its own (flows can compare it, since 1.2.0); further readings (voltage …) are in the device sheet.
 - **Remotes and wall buttons** (since 1.2.0): the `action` of a Zigbee2MQTT device and Home Assistant event entities become presses of named buttons ("1_single" → button 1, short; "on_hold" → button "An", long – once while held; "…_double" → double). The end of a press ("…_release") is left out, and a retained message is never a press. Flows react with the trigger "Taster".
@@ -18,9 +18,9 @@ Connects devices that hang on an MQTT broker in the home network. ComfyOS signs 
 
 ## What it deliberately does not do
 
-- **Templates are never evaluated.** Discovery messages contain Jinja2 templates. Only the form `{{ value_json.key }}` is read – as a path into the JSON message. Everything else is listed in the tile under "Nicht unterstützt".
+- **Templates are never evaluated.** Discovery messages contain Jinja2 templates. Only the form `{{ value_json.key }}` is read – as a path into the JSON message –, also behind the guard Zigbee2MQTT puts around it (`{% if "key" in value_json %}{{ value_json["key"] }}{% endif %}`). Everything else is listed in the tile under "Nicht unterstützt"; an unreadable speed or mode of a fan, or the motor state of a cover that reports its position, only leaves out that value. A Zigbee2MQTT device whose Home Assistant description cannot be read at all is taken from Zigbee2MQTT's own device list instead.
 - ComfyOS does not pose as Home Assistant (`homeassistant/status` stays untouched).
-- Publishing only happens on command topics a device announced or the user entered, and on the topics that ask a Zigbee2MQTT or Tasmota device for its state (`…/get`, `cmnd/…/STATE`) – never on topics with wildcards.
+- Publishing only happens on command topics a device announced or the user entered, and on the topics that ask a Zigbee2MQTT or Tasmota device for its state (`…/get`, `cmnd/…/STATE`, `cmnd/…/STATUS` with `10` for the sensor readings) – never on topics with wildcards.
 - The broker must be in the home network; ComfyOS blocks addresses outside.
 - Locks that need a code are not supported.
 
@@ -30,7 +30,7 @@ Connects devices that hang on an MQTT broker in the home network. ComfyOS signs 
 2. **Zigbee2MQTT** needs nothing further: ComfyOS reads its device list. If its base topic is not `zigbee2mqtt`, enter it under "Zigbee2MQTT-Topic". **Tasmota** and **ESPHome** announce themselves once MQTT is set up on the device.
 3. Found devices appear under **Neu gefunden** and are adopted one by one or all at once.
 
-Devices without discovery: **Eigenes Gerät anlegen** – name, kind, state topic, for switchable devices the command topic, the values for on/off and for JSON messages the key under which the value is found.
+Devices without discovery: **Eigenes Gerät anlegen** – name, kind, state topic, for switchable devices the command topic, the values for on/off and for JSON messages the key under which the value is found. A switchable device that reports its state with other values than the commands it takes (Shelly Plus: `"output": true` on the status topic, `on`/`off` on the command topic) also gets the two reported values ("Gemeldet bei an / aus").
 
 ## Settings
 
@@ -49,8 +49,9 @@ Devices without discovery: **Eigenes Gerät anlegen** – name, kind, state topi
 - **Flows, scenes and voice assistants** only know the well-known values of a device (on, brightness, temperature …). "Weitere Funktionen" are operated in the device sheet.
 - **Multi-gang sockets:** the first switch belongs to the device, every further one appears as a device of its own with the name of the channel.
 - **Settings of a device** (child lock, signal strength, firmware update) are not shown.
-- **Tasmota:** relays, the light (dimmer, white tone, colour), shutters and the sensors temperature, humidity, power and energy are read. Lights with separate channels (`SetOption68 1`) can only be switched on and off. A device that counts energy offers "Zählerstand zurücksetzen" under "Weitere Funktionen": that publishes `EnergyTotal 0` and the device itself counts from zero again (since 1.3.0).
-- **Broker unreachable:** known devices stay visible and show "Kein Kontakt"; ComfyOS reconnects by itself (1 s … 60 s).
+- **Tasmota:** relays, the light (dimmer, white tone, colour), shutters and the sensors temperature, humidity, ambient light, power and energy are read – right after connecting through `STATUS 10`, then from the periodic report. Lights with separate channels (`SetOption68 1`) can only be switched on and off. A device that counts energy offers "Zählerstand zurücksetzen" under "Weitere Funktionen": that publishes `EnergyTotal 0` and the device itself counts from zero again (since 1.3.0).
+- **Broker unreachable:** known devices stay visible and show "Kein Kontakt"; ComfyOS reconnects by itself (1 s … 60 s; a broker that ends every connection right away is tried less and less often, and the event log names the connection once). A device that was removed in the meantime disappears after reconnecting.
+- **Very large messages** (over 4 MiB) are skipped; the connection stays.
 - ComfyOS publishes `comfyos/status` = `online` / `offline` (as its last will), so that others see whether it is connected.
 
 ## Technology

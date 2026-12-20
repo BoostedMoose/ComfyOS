@@ -13,7 +13,8 @@ Device list (``/webservices/homeautoswitch.lua?switchcmd=getdevicelistinfos&sid=
     of a degree (``celsius``) or in half degrees (``hkr``), power in milliwatts, energy in watt hours.
 
 Commands (same address, ``switchcmd=…&ain=…``): ``setswitchon``/``setswitchoff``, ``setsimpleonoff``,
-``setlevelpercentage``, ``sethkrtsoll``, ``setcolortemperature``, ``setunmappedcolor``, ``setblind``.
+``setlevelpercentage``, ``sethkrtsoll``, ``setcolortemperature``, ``setunmappedcolor``, ``setblind``. A lamp without
+free colours (``fullcolorsupport="0"``) takes ``setcolor`` with one of the preset colours ``getcolordefaults`` lists.
 
 Answers are foreign input: documents are limited in size, documents with a DOCTYPE are refused and every value is
 read as text and checked. Written after AVM's documentation of the interface – details are listed as not checked
@@ -32,6 +33,7 @@ from plugin_api import (
     STATE_ALARM,
     STATE_BRIGHTNESS,
     STATE_HUMIDITY,
+    STATE_MOTION,
     STATE_ON,
     STATE_OPEN,
     STATE_POSITION,
@@ -39,6 +41,7 @@ from plugin_api import (
     STATE_TEMPERATURE,
     hex_to_rgb,
     mirek_to_hex,
+    xy_to_hex,
 )
 
 MAX_XML_LENGTH = 2_000_000
@@ -67,6 +70,18 @@ RADIATOR_OFF = 253                  # "hkr" set point: off (frost protection onl
 RADIATOR_ON = 254                   # "hkr" set point: fully open
 MIN_TARGET, MAX_TARGET = 8.0, 28.0  # °C the box accepts as a set point
 MIN_KELVIN, MAX_KELVIN = 2700, 6500
+MAX_COLOR_PRESETS = 100
+BLIND_TARGETS = {"up": "open", "down": "close", "stop": "stop"}    # "cover" command of the tiles -> setblind target
+
+# "errorcode" of the "hkr" block; 4–6 are steps of mounting the thermostat, no fault
+RADIATOR_ERRORS = {1: "Keine Anpassung an das Ventil möglich – sitzt der Regler richtig am Heizkörper?",
+                   2: "Ventilhub zu kurz oder Batterie zu schwach",
+                   3: "Ventil bewegt sich nicht – vielleicht festgefahren"}
+RADIATOR_MOUNTING = (4, 5, 6)
+
+# "unittype" of a HAN-FUN unit (etsiunitinfo): what kind of detector an alert unit is
+UNIT_MOTION = 515
+UNIT_ALARM_SENSORS = (518, 519, 520)            # flood, glass break, vibration: an alarm, no contact
 
 _SID = re.compile(r"^[0-9a-f]{16}$")
 _HEX = re.compile(r"^[0-9a-f]+$")
@@ -197,7 +212,12 @@ class AhaDevice:
     mask: int = 0
     kelvin: int | None = None                   # white tone of a lamp
     color: tuple[int, int] | None = None        # (hue 0–359, saturation 0–255) of a colour lamp
+    mapped_colors_only: bool = False            # the lamp takes only the box's preset colours (fullcolorsupport="0")
     window_open: bool | None = None             # radiator: open window detected
+    radiator_mode: str | None = None            # radiator switched "off" or fully "on" in the box; None = a set point
+    problems: list[str] = field(default_factory=list)       # faults the device reports (German, for the user)
+    notes: dict[str, str] = field(default_factory=dict)     # further facts for the device sheet (German)
+    tx_busy: bool = False                       # the box is still passing a command on to the device
 
     @property
     def can_switch(self) -> bool:
@@ -210,8 +230,9 @@ class AhaDevice:
         return bool(self.mask & BIT_SOCKET)
 
 
-def _kind(mask: int, has_buttons: bool) -> str:
-    """Device kind by what it can do – the most important function decides."""
+def _kind(mask: int, has_buttons: bool, unit_type: int | None = None) -> str:
+    """Device kind by what it can do – the most important function decides. An alert unit is a contact unless its
+    HAN-FUN unit type names a motion detector or an alarm sensor (flood, glass break, vibration)."""
     if mask & BIT_BLIND:
         return "cover"
     if mask & BIT_RADIATOR:
@@ -221,7 +242,9 @@ def _kind(mask: int, has_buttons: bool) -> str:
     if mask & (BIT_SOCKET | BIT_ON_OFF):
         return "switch"
     if mask & BIT_ALARM:
-        return "contact"
+        if unit_type == UNIT_MOTION:
+            return "motion"
+        return "sensor" if unit_type in UNIT_ALARM_SENSORS else "contact"
     if has_buttons:
         return "button"
     if mask & (BIT_TEMPERATURE | BIT_HUMIDITY):
@@ -250,7 +273,8 @@ def _device(element: ElementTree.Element) -> AhaDevice | None:
     buttons = [AhaButton(id=_clip(button.get("id"), 12), name=_clip(_text(button, "name") or "Taste", 60),
                          last_pressed=_int(button, "lastpressedtimestamp"))
                for button in element.findall("button")[:MAX_BUTTONS] if (button.get("id") or "").isdigit()]
-    device = AhaDevice(ain=ain, name=_clip(_text(element, "name") or ain), kind=_kind(mask, bool(buttons)),
+    unit_type = _int(element, "etsiunitinfo/unittype")
+    device = AhaDevice(ain=ain, name=_clip(_text(element, "name") or ain), kind=_kind(mask, bool(buttons), unit_type),
                        present=_text(element, "present") == "1", product=_clip(element.get("productname")) or None,
                        manufacturer=_clip(element.get("manufacturer")) or None, firmware=_clip(element.get("fwversion"), 20) or None,
                        buttons=buttons, mask=mask)
@@ -283,6 +307,13 @@ def _read_values(element: ElementTree.Element, device: AhaDevice) -> None:
         device.battery = _int(radiator, "battery")
         device.low_battery = _text(radiator, "batterylow") == "1"
         device.window_open = _text(radiator, "windowopenactiv") == "1"
+        device.radiator_mode = "off" if target == RADIATOR_OFF else "on" if target == RADIATOR_ON else None
+        error = _int(radiator, "errorcode")
+        if error and error not in RADIATOR_MOUNTING:
+            device.problems.append(RADIATOR_ERRORS.get(error, f"Heizkörperregler meldet Fehler {error}"))
+        for tag, label in (("boostactive", "Boost"), ("holidayactive", "Urlaubsschaltung"), ("summeractive", "Sommerpause")):
+            if _text(radiator, tag) == "1":
+                device.notes[label] = "aktiv"
     level = element.find("levelcontrol")
     percent = _int(level, "levelpercentage")
     if percent is not None and 0 <= percent <= 100:
@@ -293,11 +324,11 @@ def _read_values(element: ElementTree.Element, device: AhaDevice) -> None:
         device.kelvin = kelvin if kelvin is not None and 1000 <= kelvin <= 10000 else None
         if color.get("current_mode") == "1" and hue is not None and saturation is not None:
             device.color = (hue % 360, max(0, min(255, saturation)))
+        device.mapped_colors_only = color.get("fullcolorsupport") == "0"
     alert = _text(element.find("alert"), "state")
-    if alert in ("0", "1") and device.kind == "contact":
-        state[STATE_OPEN] = alert == "1"
-    elif alert in ("0", "1"):
-        state[STATE_ALARM] = alert == "1"
+    if alert in ("0", "1"):
+        state[{"contact": STATE_OPEN, "motion": STATE_MOTION}.get(device.kind, STATE_ALARM)] = alert == "1"
+    device.tx_busy = _text(element, "txbusy") == "1"
     humidity = _int(element.find("humidity"), "rel_humidity")
     if humidity is not None and 0 <= humidity <= 100:
         state[STATE_HUMIDITY] = humidity
@@ -349,14 +380,19 @@ def _number(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
 
 
-def commands(device: AhaDevice, wanted: Mapping[str, Any]) -> list[Command]:
-    """The commands that bring the device to the wanted values. Raises ``ValueError`` (German text for the user)
-    when the device cannot do what is asked."""
+def commands(device: AhaDevice, wanted: Mapping[str, Any],
+             color_presets: list[tuple[int, int]] | None = None) -> list[Command]:
+    """The commands that bring the device to the wanted values. ``color_presets`` are the colours of
+    ``getcolordefaults`` for a lamp without free colours. Raises ``ValueError`` (German text for the user) when the
+    device cannot do what is asked."""
     out: list[Command] = []
     if device.kind == "cover":
         position = _number(wanted.get(STATE_POSITION))
         if position is None:
-            raise ValueError(f"{device.name} kennt nur eine Position.")
+            target = BLIND_TARGETS.get(str(wanted.get("cover") or "").lower())
+            if target is None:
+                raise ValueError(f"{device.name} kennt nur Auf, Zu, Stopp und eine Position.")
+            return [("setblind", {"target": target})]
         position = round(max(0.0, min(100.0, position)))
         if position <= 0:
             return [("setblind", {"target": "open"})]
@@ -364,10 +400,20 @@ def commands(device: AhaDevice, wanted: Mapping[str, Any]) -> list[Command]:
             return [("setblind", {"target": "close"})]
         return [("setlevelpercentage", {"level": str(position)})]
     if device.kind == "thermostat":
-        target = _number(wanted.get(STATE_TARGET))
+        target, delta = _number(wanted.get(STATE_TARGET)), _number(wanted.get("delta"))
+        if target is None and delta is not None:
+            current = _number(device.state.get(STATE_TARGET))
+            if current is None:
+                raise ValueError(f"Solltemperatur von {device.name} ist noch unbekannt.")
+            target = current + delta
         if target is None:
             raise ValueError(f"{device.name} kennt nur eine Solltemperatur.")
         target = max(MIN_TARGET, min(MAX_TARGET, round(target * 2) / 2))
+        # "off" shows as 8 °C and "on" as 28 °C: asking for that limit again keeps the radiator off or fully open
+        if device.radiator_mode == "off" and target <= MIN_TARGET:
+            return [("sethkrtsoll", {"param": str(RADIATOR_OFF)})]
+        if device.radiator_mode == "on" and target >= MAX_TARGET:
+            return [("sethkrtsoll", {"param": str(RADIATOR_ON)})]
         return [("sethkrtsoll", {"param": str(int(target * 2))})]
     if wanted.get(STATE_ON) is not None and device.can_switch:
         if device.is_socket:
@@ -379,21 +425,28 @@ def commands(device: AhaDevice, wanted: Mapping[str, Any]) -> list[Command]:
         if not device.mask & BIT_LEVEL:
             raise ValueError(f"{device.name} lässt sich nicht dimmen.")
         out.append(("setlevelpercentage", {"level": str(round(max(0.0, min(100.0, brightness))))}))
-    out += _light_commands(device, wanted)
+    out += _light_commands(device, wanted, color_presets)
     if not out:
+        if any(wanted.get(key) is not None for key in ("kelvin", "mirek", "color", "xy")):
+            raise ValueError(f"{device.name} kennt keine Farben und Weißtöne.")
         raise ValueError(f"{device.name} lässt sich so nicht schalten.")
     return out
 
 
-def _light_commands(device: AhaDevice, wanted: Mapping[str, Any]) -> list[Command]:
-    """White tone and colour of a FRITZ!DECT lamp."""
+def _light_commands(device: AhaDevice, wanted: Mapping[str, Any],
+                    color_presets: list[tuple[int, int]] | None = None) -> list[Command]:
+    """White tone and colour of a FRITZ!DECT lamp (colour also as CIE ``xy``). A lamp without colours gets none:
+    what it cannot show is left out, as scenes ask every lamp for a white tone or colour."""
+    if not device.mask & BIT_COLOR:
+        return []
     kelvin = _number(wanted.get("kelvin"))
     mirek = _number(wanted.get("mirek"))
     if kelvin is None and mirek is not None and mirek > 0:
         kelvin = 1_000_000 / mirek
     color = wanted.get("color")
-    if (kelvin is not None or color) and not device.mask & BIT_COLOR:
-        raise ValueError(f"{device.name} kennt keine Farben und Weißtöne.")
+    xy = wanted.get("xy")
+    if not color and isinstance(xy, (list, tuple)) and len(xy) == 2 and all(_number(value) is not None for value in xy):
+        color = xy_to_hex(*xy)
     out: list[Command] = []
     if kelvin is not None:
         out.append(("setcolortemperature", {"temperature": str(int(max(MIN_KELVIN, min(MAX_KELVIN, kelvin)))),
@@ -404,9 +457,62 @@ def _light_commands(device: AhaDevice, wanted: Mapping[str, Any]) -> list[Comman
         except ValueError as error:
             raise ValueError("Farbe muss als #rrggbb angegeben sein.") from error
         hue, saturation, _ = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
-        out.append(("setunmappedcolor", {"hue": str(round(hue * 359)), "saturation": str(round(saturation * 255)),
-                                         "duration": "0"}))
+        hue_degrees, saturation_steps = round(hue * 360) % 360, round(saturation * 255)
+        if device.mapped_colors_only and color_presets:
+            hue_degrees, saturation_steps = nearest_color(color_presets, hue_degrees, saturation_steps)
+            out.append(("setcolor", {"hue": str(hue_degrees), "saturation": str(saturation_steps), "duration": "0"}))
+        else:
+            out.append(("setunmappedcolor", {"hue": str(hue_degrees), "saturation": str(saturation_steps),
+                                             "duration": "0"}))
     return out
+
+
+def parse_color_presets(text: str) -> list[tuple[int, int]]:
+    """The preset colours of ``getcolordefaults`` as (hue 0–359, saturation 0–255). Raises ``AhaError`` when the
+    answer is no list of colour defaults."""
+    root = parse_xml(text)
+    if root.tag != "colordefaults":
+        raise AhaError("no colordefaults")
+    presets: list[tuple[int, int]] = []
+    for element in root.iter("color"):
+        try:
+            hue, saturation = int(element.get("hue") or ""), int(element.get("sat") or "")
+        except ValueError:
+            continue                    # an entry without numbers is no colour the lamp could take
+        if 0 <= hue < 360 and 0 <= saturation <= 255 and len(presets) < MAX_COLOR_PRESETS:
+            presets.append((hue, saturation))
+    return presets
+
+
+def nearest_color(presets: list[tuple[int, int]], hue: int, saturation: int) -> tuple[int, int]:
+    """The preset colour closest to the wanted one (hue around the circle, saturation as a share)."""
+    def distance(preset: tuple[int, int]) -> float:
+        """How far a preset lies from the wanted colour."""
+        turn = abs(preset[0] - hue) % 360
+        return min(turn, 360 - turn) / 180 + abs(preset[1] - saturation) / 255
+    return min(presets, key=distance)
+
+
+def assume(device: AhaDevice, steps: list[Command]) -> None:
+    """Take over the values the commands just sent – already within the limits – as the box will list them once it
+    has passed them on."""
+    for switchcmd, params in steps:
+        if switchcmd in ("setswitchon", "setswitchoff"):
+            device.state[STATE_ON] = switchcmd == "setswitchon"
+        elif switchcmd == "setsimpleonoff":
+            device.state[STATE_ON] = params.get("onoff") == "1"
+        elif switchcmd == "setlevelpercentage":
+            device.state[STATE_POSITION if device.kind == "cover" else STATE_BRIGHTNESS] = int(params["level"])
+        elif switchcmd == "setblind" and params.get("target") in ("open", "close"):
+            device.state[STATE_POSITION] = 0 if params["target"] == "open" else 100
+        elif switchcmd == "sethkrtsoll":
+            raw = int(params["param"])
+            device.radiator_mode = "off" if raw == RADIATOR_OFF else "on" if raw == RADIATOR_ON else None
+            device.state[STATE_TARGET] = MIN_TARGET if raw == RADIATOR_OFF else MAX_TARGET if raw == RADIATOR_ON else raw / 2
+        elif switchcmd == "setcolortemperature":
+            device.kelvin, device.color = int(params["temperature"]), None
+        elif switchcmd in ("setcolor", "setunmappedcolor"):
+            device.color = (int(params["hue"]), int(params["saturation"]))
 
 
 def color_hex(device: AhaDevice) -> str | None:

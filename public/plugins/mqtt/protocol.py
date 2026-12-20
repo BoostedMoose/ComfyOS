@@ -27,6 +27,7 @@ PROTOCOL_LEVEL = 4                          # the protocol level byte of MQTT 3.
 MAX_REMAINING_LENGTH = 268_435_455          # largest number the length field can carry
 MAX_PACKET_ID = 65_535
 MAX_TOPIC_BYTES = 65_535
+_SKIP_CHUNK_BYTES = 64 * 1024               # piece size when the payload of an oversized message is read past
 
 # Control packet types (upper four bits of the first byte)
 CONNECT = 1
@@ -67,6 +68,8 @@ class Packet:
     packet_type: int
     flags: int
     body: bytes
+    # A PUBLISH larger than the limit that was skipped: the body holds topic and packet id, the payload is gone.
+    oversized: bool = False
 
 
 @dataclass(frozen=True)
@@ -259,11 +262,14 @@ def build_pingresp() -> bytes:
 # Reading
 # ---------------------------------------------------------------------------
 
-async def read_packet(reader: asyncio.StreamReader, max_packet_bytes: int) -> Packet:
+async def read_packet(reader: asyncio.StreamReader, max_packet_bytes: int, skip_oversized_publish: bool = False) -> Packet:
     """Read exactly one control packet from ``reader``.
 
     Raises ProtocolError for a malformed length or a packet larger than ``max_packet_bytes``,
-    and ``asyncio.IncompleteReadError`` when the connection ends.
+    and ``asyncio.IncompleteReadError`` when the connection ends. With ``skip_oversized_publish``
+    a PUBLISH larger than the limit is read past instead, without keeping its payload, and comes
+    back with ``oversized`` set (so it can be acknowledged; the broker would otherwise send it
+    again with every new session).
     """
     first_byte = (await reader.readexactly(1))[0]
     remaining_length = 0
@@ -275,9 +281,25 @@ async def read_packet(reader: asyncio.StreamReader, max_packet_bytes: int) -> Pa
     else:
         raise ProtocolError("Length field is longer than four bytes.")
     if remaining_length > max_packet_bytes:
-        raise ProtocolError("Packet is larger than the limit.")
+        if not skip_oversized_publish or first_byte >> 4 != PUBLISH:
+            raise ProtocolError("Packet is larger than the limit.")
+        return await _skip_publish(reader, first_byte, remaining_length)
     body = await reader.readexactly(remaining_length) if remaining_length else b""
     return Packet(packet_type=first_byte >> 4, flags=first_byte & 0x0F, body=body)
+
+
+async def _skip_publish(reader: asyncio.StreamReader, first_byte: int, remaining_length: int) -> Packet:
+    """Read topic and packet id of a PUBLISH and discard its payload piece by piece, never holding it in memory."""
+    flags = first_byte & 0x0F
+    topic_length_bytes = await reader.readexactly(2)
+    head_length = 2 + int.from_bytes(topic_length_bytes, "big") + (2 if (flags >> 1) & 0x03 else 0)
+    if head_length > remaining_length:
+        raise ProtocolError("Topic length beyond the packet.")
+    head = topic_length_bytes + await reader.readexactly(head_length - 2)
+    left = remaining_length - head_length
+    while left > 0:
+        left -= len(await reader.readexactly(min(left, _SKIP_CHUNK_BYTES)))
+    return Packet(packet_type=PUBLISH, flags=flags, body=head, oversized=True)
 
 
 def parse_connack(packet: Packet) -> int:

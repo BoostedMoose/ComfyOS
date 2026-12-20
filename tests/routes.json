@@ -67,7 +67,6 @@
  "GET /api/status",
  "GET /api/stream",
  "GET /api/sync/status",
- "GET /api/system/devices",
  "GET /api/system/egress",
  "GET /api/system/info",
  "GET /api/update",

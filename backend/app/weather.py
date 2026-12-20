@@ -244,8 +244,13 @@ def fx(cur: dict) -> dict:
         code = -1
     raw_cloud = cur.get("cloud_cover")
     cloud_pct = _f(raw_cloud) if raw_cloud is not None else None
-    rain_mm = max(_f(cur.get("rain")) + _f(cur.get("showers")), _f(cur.get("precipitation")) - _f(cur.get("snowfall")) * 0.7)
-    snow_cm = _f(cur.get("snowfall"))
+    # Open-Meteo gives what fell during the interval of its current values (`interval`, 900 s = the preceding 15
+    # minutes) – turned into a rate per hour for RAIN_MAX_MM/SNOW_MAX_CM. Without an interval the values count per hour.
+    interval = _number(cur.get("interval"))
+    per_hour = 3600 / interval if interval is not None and 60 <= interval <= 3600 else 1.0
+    rain_mm = max(_f(cur.get("rain")) + _f(cur.get("showers")),
+                  _f(cur.get("precipitation")) - _f(cur.get("snowfall")) * 0.7) * per_hour
+    snow_cm = _f(cur.get("snowfall")) * per_hour
     gusts, wind = _f(cur.get("wind_gusts_10m")), _f(cur.get("wind_speed_10m"))
     if 95 <= code <= 99:
         kind = "thunder"

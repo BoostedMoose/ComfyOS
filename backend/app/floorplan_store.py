@@ -134,9 +134,16 @@ def _pt(v, width, height):
     return [max(0.0, min(width, round(x, 3))), max(0.0, min(height, round(y, 3)))]
 
 
+def _items(raw: dict, key: str) -> list:
+    """A list of the plan, or an empty one if it is missing or of another type – a damaged or restored file and a
+    request of any shape must not break the plan."""
+    value = raw.get(key)
+    return value if isinstance(value, list) else []
+
+
 def _wall(r: dict, width, height):
     """Wall as an open polyline (bend[i] = control point of a quadratic curve for edge i)."""
-    pts = [p for p in (_pt(q, width, height) for q in (r.get("pts") or [])[:MAX_PTS]) if p]
+    pts = [p for p in (_pt(q, width, height) for q in _items(r, "pts")[:MAX_PTS]) if p]
     if len(pts) < 2:
         return None
     raw = r.get("bend") if isinstance(r.get("bend"), list) else []
@@ -249,12 +256,12 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
     own and dock nowhere. `taken` = devices that stand on another floor already – they are dropped here, and the devices
     of this floor are added to it; `room_ids`/`group_ids`/`load_ids` = ids used on other floors."""
     walls, rooms, openings, decks, stairs, docked = [], [], [], [], [], set()
-    for w in list(raw.get("walls") or []):
+    for w in _items(raw, "walls"):
         if isinstance(w, dict) and len(walls) < MAX_WALLS:
             sh = _wall(w, width, height)
             if sh:
                 walls.append({"id": str(w.get("id") or "")[:40] or f"w{len(walls)}", **sh})
-    for r in (raw.get("rooms") or [])[:MAX_ROOMS]:
+    for r in _items(raw, "rooms")[:MAX_ROOMS]:
         if not isinstance(r, dict):
             continue
         if r.get("x") is not None and r.get("y") is not None:
@@ -263,7 +270,7 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
         if r["id"] == "r":
             r["id"] = f"r{i}"
         r["id"] = _unique(r["id"], room_ids)
-    for o in (raw.get("openings") or [])[:MAX_OPENINGS]:
+    for o in _items(raw, "openings")[:MAX_OPENINGS]:
         if not isinstance(o, dict):
             continue
         a, b = _pt(o.get("a"), width, height), _pt(o.get("b"), width, height)
@@ -281,7 +288,8 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
                 _set_docked(entry, _docked(entry) + [did])
         openings.append(entry)
     devices = {}
-    for did, pos in list((raw.get("devices") or {}).items())[:MAX_DEVICES]:
+    positions = raw.get("devices") if isinstance(raw.get("devices"), dict) else {}
+    for did, pos in list(positions.items())[:MAX_DEVICES]:
         if isinstance(pos, dict) and str(did)[:160] not in taken:
             entry = {"x": _num(pos.get("x"), 0, width, 0), "y": _num(pos.get("y"), 0, height, 0)}
             if pos.get("t") is not None:
@@ -296,11 +304,11 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
             entry.update(_symbol(pos))
             devices[str(did)[:160]] = entry
     groups, grouped = [], set()
-    for g in (raw.get("groups") or [])[:MAX_GROUPS]:
+    for g in _items(raw, "groups")[:MAX_GROUPS]:
         if not isinstance(g, dict):
             continue
         members = []
-        for did in g.get("members") or []:
+        for did in _items(g, "members"):
             did = str(did)[:160]
             if did and did not in grouped and did not in taken and len(members) < MAX_MEMBERS:
                 grouped.add(did)
@@ -316,7 +324,7 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
         devices.pop(did, None)
     for o in openings:                                      # … and dock nowhere
         _set_docked(o, [did for did in _docked(o) if did not in grouped])
-    for d in list(raw.get("decks") or [])[:MAX_DECKS]:
+    for d in _items(raw, "decks")[:MAX_DECKS]:
         if isinstance(d, dict):
             sh = _deck(d, width, height)
             if sh:
@@ -324,7 +332,7 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
                 if d.get("surface") in DECK_SURFACES:       # planks of wood are the standard and are not stored
                     entry["surface"] = d["surface"]
                 decks.append(entry)
-    for t in list(raw.get("stairs") or [])[:MAX_STAIRS]:
+    for t in _items(raw, "stairs")[:MAX_STAIRS]:
         if not isinstance(t, dict):
             continue
         a, b = _pt(t.get("a"), width, height), _pt(t.get("b"), width, height)
@@ -332,7 +340,7 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
             stairs.append({"id": str(t.get("id") or "")[:40] or f"s{len(stairs)}", "a": a, "b": b,
                            "width": _num(t.get("width"), STAIR_WIDTH[0], STAIR_WIDTH[1], STAIR_WIDTH[2])})
     loads = []
-    for item in list(raw.get("loads") or [])[:MAX_LOADS]:
+    for item in _items(raw, "loads")[:MAX_LOADS]:
         if isinstance(item, dict):
             entry = _load(item, width, height)
             entry["id"] = _unique(entry["id"] if entry["id"] != "l" else f"l{len(loads)}", load_ids)
@@ -363,7 +371,7 @@ def _level(raw: dict) -> int:
     """Level of a further floor as stored: a whole number, 0 if it is missing or unreadable."""
     try:
         return int(raw.get("level"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

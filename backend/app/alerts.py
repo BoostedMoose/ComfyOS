@@ -25,7 +25,7 @@ import asyncio
 import time
 from typing import Any
 
-from . import alerts_store, core, demo, events, home_store, push, tasks, weather
+from . import alerts_store, core, demo, events, heating_sync, home_store, push, tasks, weather
 
 TICK = 30.0              # s – how often the watchers compare
 TASK = "wächter"         # name of the background task and of its reports
@@ -79,9 +79,10 @@ def _low_battery(d: dict[str, Any]) -> bool:
 
 
 def context(devices: list[dict[str, Any]], away: bool, outdoor: float | None,
-            plugins: list[dict[str, Any]], complete: bool = True) -> dict[str, Any]:
+            plugins: list[dict[str, Any]], complete: bool = True, sync: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the conditions need besides the device itself: home or away, outdoor temperature, rooms with an open
-    window, the highest target per room, the plugins and their connection, whether the device list is complete."""
+    window, the highest target per room, the plugins and their connection, whether the device list is complete and
+    the state of the heating sync (`heating_sync.public_status()`; None = not asked, as in the demo)."""
     open_rooms = {d.get("room_id") for d in devices
                   if d.get("kind") == "contact" and d.get("open") is True and d.get("online") and d.get("room_id")}
     heat: dict[str, float] = {}
@@ -91,7 +92,7 @@ def context(devices: list[dict[str, Any]], away: bool, outdoor: float | None,
             heat[d["room_id"]] = max(target, heat.get(d["room_id"], target))
     down = {p["id"] for p in plugins if not p.get("connected")}
     return {"away": away, "outdoor": outdoor, "open_rooms": open_rooms, "heat": heat, "plugins": plugins,
-            "down": down, "complete": complete}
+            "down": down, "complete": complete, "sync": sync or {}}
 
 
 def _check(rule: dict[str, Any], p: dict[str, Any], d: dict[str, Any], ctx: dict[str, Any]
@@ -184,6 +185,18 @@ def findings(devices: list[dict[str, Any]], rules: list[dict[str, Any]], ctx: di
                     "rule": rule["id"], "device": "", "cond": cond, "sig": None, "hold": rule["hold"], "title": title,
                     "place": str(pl.get("name") or pl["id"]), "detail": "Verbindung gestört", "level": "warn"}
             continue
+        if rule["type"] == "sync":
+            # the heating sync of a plugin (Magenta): only while one is configured; no result yet = unknown. Never the
+            # plugin's error text – a fixed line (rule "error texts of foreign code name the kind only")
+            st = ctx["sync"]
+            if st.get("configured"):
+                ok = st.get("ok")
+                out[f"{rule['id']}|sync:heating"] = {
+                    "rule": rule["id"], "device": "", "cond": None if ok is None else ok is False, "sig": None,
+                    "hold": rule["hold"], "title": title,
+                    "place": str(st.get("name") or "Heizungsabgleich")[:alerts_store.MAX_NAME],
+                    "detail": "Abgleich gestört", "level": "warn"}
+            continue
         for d in devices:
             if not d.get("id") or d.get("link_missing") or not _watched(rule, d):
                 continue
@@ -204,7 +217,8 @@ def findings(devices: list[dict[str, Any]], rules: list[dict[str, Any]], ctx: di
 def _step(home: bool, found: dict[str, dict[str, Any]], active: dict[str, dict[str, Any]], now: float,
           complete: bool = True) -> tuple[list[str], list[str]]:
     """Move the timers on and decide: (keys to raise, keys to end). A notice whose watcher no longer looks at it ends
-    at once – unless the device list is incomplete (a plugin did not answer): then it waits."""
+    at once – unless the device list is incomplete (a plugin did not answer): then it waits; a notice of a plugin or
+    of the heating sync does not depend on the device list."""
     pending, clearing = _pending[home], _clearing[home]
     raise_, end = [], []
     for key, f in found.items():
@@ -232,7 +246,7 @@ def _step(home: bool, found: dict[str, dict[str, Any]], active: dict[str, dict[s
                     clearing.pop(key, None)
                     end.append(key)
     for key in list(active):
-        if key not in found and (complete or key.split("|", 1)[1].startswith("plugin:")):
+        if key not in found and (complete or key.split("|", 1)[1].startswith(("plugin:", "sync:"))):
             end.append(key)
     for memo in (pending, clearing):
         for key in [k for k in memo if k not in found]:
@@ -259,7 +273,7 @@ async def _send(new: list[dict[str, Any]], rules: dict[str, dict[str, Any]]) -> 
         return
     if len(items) == 1:
         a = items[0]
-        hold = rules[a["rule"]]["hold"]
+        hold = a.get("hold", rules[a["rule"]]["hold"])   # the device's own waiting time if it has one
         body = text(a) + (f" – seit {duration(hold)}." if hold else "")
         title = a["title"]
     elif len(items) <= PUSH_BUNDLE:
@@ -277,8 +291,10 @@ async def _round(home: bool, now: float | None = None) -> dict[str, int]:
     merge = core.last_merge()
     data = alerts_store.get()
     rules = {r["id"]: r for r in data["rules"]}
+    # the heating sync only for the real home and only while its watcher is on (the demo has no sync)
+    sync = None if home or not any(r["type"] == "sync" and r["on"] for r in data["rules"]) else heating_sync.public_status()
     ctx = context(devices, home_store.get().get("state") == "AWAY", weather.outdoor_temperature(),
-                  [] if home else core.integrations(), complete=bool(merge is None or merge.complete))
+                  [] if home else core.integrations(), complete=bool(merge is None or merge.complete), sync=sync)
     found = findings(devices, data["rules"], ctx)
     active = data["active"]
     raise_, end = _step(home, found, active, now, ctx["complete"])
@@ -289,7 +305,7 @@ async def _round(home: bool, now: float | None = None) -> dict[str, int]:
         f = found[key]
         active[key] = {"rule": f["rule"], "device": f["device"], "since": now, "dismissed": False, "title": f["title"],
                        "place": f["place"], "detail": f["detail"], "level": f["level"]}
-        new.append(active[key])
+        new.append({**active[key], "hold": f["hold"]})   # the waiting time in force for the push text, not stored
         events.log("alert", f"{f['title']}: {text(f)}")
     for key in end:
         gone = active.pop(key, None)

@@ -359,13 +359,14 @@ existing class, never a copy under a new name.
 | Component | Class | Use and rules |
 |---|---|---|
 | Sheet | `HO.sheet`, `.sheet` | every dialog: bottom sheet below 700 px, centred dialog above; grip, title, ✕, body, foot. Sizes (`HO.sheet({size})`): normal 560 px for forms and questions, `wide` 760 px for tables and pickers, `xl` 1040 px for a whole working view opened from elsewhere (a board of the pinboard) – there it also starts tall (`min-height` 60 vh), so it does not jump while its content grows. Below 700 px every size is the same bottom sheet |
-| Confirm, prompt | `HO.confirm`, `HO.prompt` | section 5.2 |
+| Confirm, prompt | `HO.confirm`, `HO.prompt` (`secret: true` for passwords, `max` for the length limit) | section 5.2 |
 | Popover on a canvas | `.pv-peek` + `.pull-grip` | short info that stays while the canvas is used; glass, shadow level 2 |
 | Blocking overlay | `.overlay` | only while the server restarts |
 | Navigation | `.bottomnav` (phone), `.sidebar` (from 900 px) | at most six destinations; icon + word; active: word `--text`, icon accent |
 | Top bar | `.topbar` | page title left, connection pill, pinboard (with `.memo-count`) and refresh right |
 | Tabs of a page | `.seg.sys-tabs` | two or three sub-pages; the choice is kept in the hash |
 | Capsule | `.cp-bar`, `.cp-glyph` | the one control group of the full screen of "Klassisch" (the former view "Home") |
+| Satellite | `.sp-sat` (a `.cp-glyph` as a single floating button: pill, glass) | view "Spatial" only (since 0.41.0): one key figure of the capsule on the ring of the day; `.sel` while its devices are shown; it stands still under the pointer, the keyboard focus and with reduced motion. In `.sp-tags` the same pill, 32 px high and not tappable, shows the figures of one floor while the floors are apart |
 | Context menu | `HO.contextMenu`, `.ctx-menu`, `.ctx-sep` | the menu at the pointer on a canvas (right button): a card of radius 14 with rows of radius 10, icon + word, destructive entries in `--bad` with the trash icon; at most about ten entries in groups; never the only way to an action |
 
 ## 5. Patterns
@@ -478,7 +479,8 @@ The measure is WCAG 2.2 AA where a home interface can meet it; these points are 
 - **Fixed verbs:** *Anlegen* (new object) · *Speichern* (keep changes) · *Übernehmen* (apply a choice) · *Fertig*
   (close something that saved as it went) · *Abbrechen* (leave without change) · *Löschen* (the data is gone) ·
   *Entfernen* (taken out of ComfyOS, the thing itself stays) · *Trennen* (end a connection) · *Zurücksetzen* (back to
-  the start value) · *Bearbeiten* · *Umbenennen* · *Duplizieren* · *Erneut versuchen*.
+  the start value) · *Verwerfen* (leave and drop changes that could not be saved) · *Bearbeiten* · *Umbenennen* ·
+  *Duplizieren* · *Erneut versuchen*.
 - **Fixed terms:** Plugin · Gerät · Raum · Szene · Flow · Heizplan/Heizroutine · Grundriss · Zuhause/Abwesend ·
   Online · "Kein Kontakt" (device offline) · Basic/Pro · Objekt (something placed on the plan without a device of its
   own – a lamp, an appliance, the fridge that carries a list; before 0.35.1 "Verbraucher") · Board (a list, notes or Kanban of the pinboard). One thing, one word.

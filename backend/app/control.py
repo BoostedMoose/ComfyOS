@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Callable
 
 from fastapi import HTTPException
 
@@ -56,9 +57,13 @@ def _command_text(state: dict, new: dict | None = None, kind: str | None = None)
     parts = []
     if state.get("brightness") is not None:
         parts.append(f"{round(float(state['brightness']))} %")
-    if state.get("kelvin") is not None or state.get("mirek") is not None:
-        k = state.get("kelvin") or 1_000_000 / float(state["mirek"])
-        parts.append(f"Weißton {round(float(k) / 100) * 100} K")
+    try:   # kelvin 0 or mirek 0 would raise here – after the lamp has already switched
+        k = float(state["kelvin"]) if state.get("kelvin") else \
+            1_000_000 / float(state["mirek"]) if state.get("mirek") else 0
+    except (TypeError, ValueError, ZeroDivisionError):
+        k = 0   # not a number: the plugin has dealt with it, the log only holds the rest
+    if 0 < k < 1_000_000:   # also leaves out NaN and infinity
+        parts.append(f"Weißton {round(k / 100) * 100} K")
     if state.get("color") or state.get("xy"):
         parts.append("Farbe " + (state.get("color") or ""))
     if state.get("gradient") or state.get("gradient_xy"):
@@ -191,8 +196,9 @@ def _lamp(d: dict) -> bool:
 async def apply_lights(on: bool, room_ids: list[str] | None, source: str = "command",
                        brightness: float | None = None, only_on: bool = False) -> dict:
     """Switch all lamps (optionally only of certain rooms) on/off or dim them. Sockets stay untouched.
-    Switching off ends active scenes of these rooms (without restoring). `only_on` (since 0.31) leaves lamps
-    that are off untouched – the brightness slider of a room dims what shines and switches nothing on."""
+    Switching off ends active scenes of these rooms and of floor-plan groups with their lamps (without restoring).
+    `only_on` (since 0.31) leaves lamps that are off untouched – the brightness slider of a room dims what shines and
+    switches nothing on."""
     targets = [d for d in await core.all_devices() if _lamp(d) and (room_ids is None or d.get("room_id") in room_ids)
                and (not only_on or d.get("on"))]
     switched, failed = 0, []
@@ -208,7 +214,11 @@ async def apply_lights(on: bool, room_ids: list[str] | None, source: str = "comm
             continue   # locked just now: skipped, no error
         except HTTPException as exc:
             failed.append(f"{d.get('name')}: {exc.detail}")
-    if not on and scenes_store.clear(room_keys(room_ids)):
+    keys = room_keys(room_ids)
+    if not on and keys is not None:   # a floor-plan group with lamps that were just switched off ends as well
+        off = {d["id"] for d in targets}
+        keys += [k for k, v in scenes_store.get()["active"].items() if k not in keys and off & set(v["devices"])]
+    if not on and scenes_store.clear(keys):
         publish_scenes()
     if not on and effects_store.clear(room_ids):
         publish_effects()
@@ -257,11 +267,15 @@ def scene_targets(devs: list[dict], room_ids: list[str] | None = None, device_id
     return out
 
 
-async def _run_states(plan: list[tuple[dict, dict]]) -> tuple[int, list[str]]:
+async def _run_states(plan: list[tuple[dict, dict]],
+                      keep: Callable[[dict], bool] | None = None) -> tuple[int, list[str]]:
     """Set lamps to their target states one after the other, with the pause the plugin asks for between commands.
-    Locked lamps are skipped. Returns the number of switched lamps and the error texts."""
+    Locked lamps are skipped, and lamps for which `keep` (asked right before each command) says no. Returns the number
+    of switched lamps and the error texts."""
     ok, failed = 0, []
     for d, st in plan:
+        if keep is not None and not keep(d):
+            continue
         try:
             await send_light(d, st)
             ok += 1
@@ -330,6 +344,9 @@ async def apply_scene(sid: str, room_ids: list[str] | None = None, device_ids: l
         switched, failed = switched + ok, failed + bad
         if key:
             scenes_store.activate(key, sid, [d["id"] for d in lamps], snapshot, brightness)
+        else:   # single lamps are set individually: a dynamic scene of their room leaves them alone
+            for d in lamps:
+                scenes_store.exclude(d["id"])
         if rid and effects_store.room(rid):
             fx_rooms.append(rid)
         names.append(name or ", ".join(str(d.get("name") or "") for d in lamps[:3]))
@@ -422,8 +439,14 @@ async def _send_effect(room_id: str, entry: dict, devs: list[dict]) -> tuple[int
     if entry["color_source"] == "scene":
         act = scenes_store.get()["active"].get("room:" + room_id)
         sc = scenes_store.scene(act["scene"]) if act else None
-        if sc:
-            colours = {d["id"]: st for d, st in light_model.scene_states(sc["palette"], able)}
+        if sc:   # the colour each lamp has in the scene: same lamps, order, offset and room variant as apply_scene
+            by_id = {d["id"]: d for d in devs}
+            states = light_model.scene_states(sc["palette"], [by_id[i] for i in act["devices"] if i in by_id],
+                                              act["offset"], act["brightness"])
+            variant = (sc.get("variants") or {}).get(room_id)
+            if variant and not (sc.get("dynamic") and act["offset"]):   # a moving scene shows it only at the start
+                states = _with_variant(states, variant["lamps"], act["brightness"])
+            colours = {d["id"]: st for d, st in states}
     base: dict = {"on": True, "effect": entry["effect"]}
     if entry.get("speed") is not None:
         base["effect_speed"] = entry["speed"] / 100
@@ -439,6 +462,8 @@ async def _send_effect(room_id: str, entry: dict, devs: list[dict]) -> tuple[int
             c = colours[d["id"]]
             if c.get("color") or c.get("gradient"):
                 st["effect_color"] = c.get("color") or c["gradient"][0]
+            elif c.get("xy") or c.get("gradient_xy"):   # stored in a room variant as CIE xy
+                st["effect_color"] = light_model.xy_to_hex(*(c.get("xy") or c["gradient_xy"][0]))
             elif c.get("mirek"):
                 st["effect_mirek"] = c["mirek"]
         plan.append((d, st))
@@ -504,6 +529,15 @@ async def stop_scene(keys: list[str] | None, restore: bool = True, source: str =
 SCENE_TICK = 2.0
 
 
+def _still_active(key: str, entry: dict, device_id: str | None = None) -> bool:
+    """Is the scene a dynamic step started with still running for this target – not ended or replaced while the
+    step was sending? With a device: and the lamp has not been adjusted individually since."""
+    cur = scenes_store.get()["active"].get(key)
+    if not cur or cur["scene"] != entry["scene"] or cur["since"] != entry["since"]:
+        return False
+    return device_id is None or device_id not in cur["excluded"]
+
+
 async def scene_step(now: float | None = None) -> int:
     """Turn dynamic scenes one colour further when their interval is up. Only lamps that are on and not adjusted
     individually; brightness and on/off stay as they are."""
@@ -525,9 +559,11 @@ async def scene_step(now: float | None = None) -> int:
                     or d.get("locked") or d["light"].get("effect"):   # locked or an effect is running: do not paint over
                 continue
             plan.append((d, {k: x for k, x in st.items() if k not in ("on", "brightness")}))
-        ok, _ = await _run_states(plan)
+        # ended or replaced while the lamps before were sent: stop painting, do not touch the new entry
+        ok, _ = await _run_states(plan, lambda d, key=key, v=v: _still_active(key, v, d["id"]))
         sent += ok
-        scenes_store.step(key, offset, now)
+        if _still_active(key, v):
+            scenes_store.step(key, offset, now)
     return sent
 
 

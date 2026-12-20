@@ -94,7 +94,7 @@ async def scene_stop(body: SceneStop):
 
 def _scene_sources() -> list[plugins.Record]:
     """Configured plugins that offer scenes to take over (today: Hue Bridge)."""
-    return [r for r in plugins.records() if r.origin != "core" and r.active
+    return [r for r in plugins.records() if r.active
             and type(r.plugin).scenes is not plugin_api.Plugin.scenes and core.plugin_status(r.id)["configured"]]
 
 
@@ -102,7 +102,7 @@ async def _bridge_scenes() -> list[dict[str, Any]]:
     """Scenes of all sources in the form of the interface (name, room/zone, colours, image)."""
     sources = _scene_sources()
     if not sources:
-        raise HTTPException(400, "Keine Hue Bridge verbunden.")
+        raise HTTPException(400, "Kein Plugin mit Szenen verbunden.")
     out = []
     for rec in sources:
         try:
@@ -113,7 +113,8 @@ async def _bridge_scenes() -> list[dict[str, Any]]:
             raise HTTPException(502, f"Szenen von {rec.name} nicht lesbar ({type(exc).__name__}).")
         for s in found:
             entry: dict[str, Any] = {"id": s.id, "name": s.name, "group": s.groups[0] if s.groups else None,
-                                     "groups": list(s.groups), "palette": s.palette, "dynamic": bool(s.dynamic)}
+                                     "groups": list(s.groups), "palette": s.palette, "dynamic": bool(s.dynamic),
+                                     "plugin": rec.id, "plugin_name": rec.name}
             if s.image_id:
                 entry["image_rid"] = s.image_id
             out.append(entry)
@@ -130,7 +131,7 @@ async def scenes_bridge():
 async def scenes_bridge_import(body: BridgeImport):
     """Take over selected scenes of a plugin as ComfyOS scenes – without a room, that is assigned in the scene studio."""
     found = {s["id"]: s for s in await _bridge_scenes()}
-    created = []
+    created, origins = [], []
     for sid in body.ids:
         src = found.get(sid)
         if src is None:
@@ -144,8 +145,10 @@ async def scenes_bridge_import(body: BridgeImport):
             created.append(scenes_store.create(sc_data))
         except ValueError as exc:
             raise HTTPException(400, str(exc))
+        if src["plugin_name"] not in origins:
+            origins.append(src["plugin_name"])
     if created:
-        events.log("scene", f"{len(created)} Szene(n) von der Hue Bridge übernommen")
+        events.log("scene", f"{len(created)} Szene(n) von {', '.join(origins)} übernommen")
         core.publish_scenes()
     return {"ok": True, "created": [s["id"] for s in created]}
 

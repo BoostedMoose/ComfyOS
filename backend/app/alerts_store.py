@@ -38,13 +38,13 @@ import secrets
 import threading
 from typing import Any
 
-from . import jsonfile
+from . import jsonfile, push
 from .paths import DATA_DIR, ensure_dirs
 
 ALERTS_FILE = DATA_DIR / "alerts.json"
 VERSION = 1
 TYPES = ("below_target", "above_target", "window_heating", "range", "state", "alarm", "offline", "battery", "fault",
-         "away_open", "away_on", "plugin")
+         "away_open", "away_on", "plugin", "sync")
 CUSTOM_TYPES = ("range", "state")
 KINDS = ("thermostat", "contact", "motion", "light", "switch", "sensor", "smoke", "media", "cover", "presence",
          "button", "unknown")
@@ -68,11 +68,11 @@ STATES: dict[str, tuple[str, str]] = {
 PARAMS: dict[str, tuple[str, ...]] = {
     "below_target": ("delta",), "above_target": ("delta",), "range": ("below", "above"), "state": ("value",),
 }
-# types that watch no device but a plugin
-PLUGIN_TYPES = ("plugin",)
+# types that watch no device: a plugin's connection, the heating sync of a plugin (since 0.41.0)
+PLUGIN_TYPES = ("plugin", "sync")
 DELTA = (0.5, 10.0)             # K – how far from the target a room may stay
 HOLD_MAX = 10_080               # minutes – a week
-MAX_RULES = 60
+MAX_RULES = 61                  # one more with the built-in "sync" (0.41.0): room for 47 own watchers as before
 MAX_DEVICES = 50                # chosen devices per watcher
 MAX_EXCEPTIONS = 100            # devices with their own values per watcher
 MAX_MUTE = 20                   # as many as push.MAX_SUBS
@@ -103,6 +103,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "away_on": {"name": "Licht an bei Abwesenheit", "type": "away_on", "on": True, "push": True, "hold": 30,
                 "kinds": ["light"]},
     "plugin": {"name": "Verbindung gestört", "type": "plugin", "on": True, "push": True, "hold": 30},
+    # since 0.41.0: took over from the former key figure "Geräte online" ("Magenta-Sync gestört")
+    "sync": {"name": "Heizungsabgleich gestört", "type": "sync", "on": True, "push": False, "hold": 30},
 }
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
@@ -335,11 +337,14 @@ def set_mute(sub_id: str, push_on: bool) -> bool:
     """Push of the watchers on or off for one push subscription. Returns whether it is on now."""
     if not _SUB.match(sub_id or ""):
         raise AlertError("Unbekanntes Gerät.", 404)
+    live = None if push_on else {s["id"] for s in push.subscriptions()}
 
     def run(data: dict[str, Any]) -> bool:
         """Add or remove the subscription from the mutes."""
         mute = set(data["mute"]) - {sub_id}
         if not push_on:
+            if len(mute) >= MAX_MUTE:
+                mute &= live      # browsers whose subscription is gone (expired, renewed, signed off) free their place
             if len(mute) >= MAX_MUTE:
                 raise AlertError("Zu viele Geräte.")
             mute.add(sub_id)

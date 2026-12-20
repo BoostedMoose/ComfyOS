@@ -10,7 +10,7 @@ Ein Hinweis kommt erst, wenn der Zustand eine Weile ohne Unterbrechung anhält �
 
 - **am Gerät:** im Gerätefenster oben, mit **Ausblenden**,
 - **im Grundriss:** das Gerät ist markiert wie bei einer Störung,
-- **auf der Startseite** in der Kachel „Wächter“ direkt neben „Geräte online“ (Antippen zeigt alle Hinweise); in der Widget-Ansicht unter „Handlungsbedarf“,
+- **auf der Startseite** in der Kachel „Wächter“ direkt neben „Geräte online“ (Antippen zeigt alle Hinweise); in der Widget-Ansicht im Widget „Geräte und Wächter“,
 - **unter *System → Wächter*** in der eingeklappten Liste „Gerade gemeldet“,
 - **im Ereignisprotokoll** (Filter „Wächter“) – auch, wenn er behoben ist,
 - **als Push-Nachricht**, wenn der Wächter Push sendet und dieses Gerät Push eingeschaltet hat.
@@ -33,6 +33,9 @@ Ein Hinweis verschwindet von selbst, wenn der Zustand etwa zehn Minuten lang wie
 | | Gerät ohne Kontakt, Batterie schwach, Gerät meldet Fehler | genau das |
 | | Fenster offen / Licht an bei Abwesenheit | du auf „Abwesend“ stehst und noch etwas offen oder an ist |
 | | Verbindung gestört | ein Plugin seine Verbindung verliert |
+| | Heizungsabgleich gestört | der Magenta-Sync der Home Base länger nicht klappt (ohne Push voreingestellt) |
+
+Die Wächter sind die einzige Stelle für Warnungen: Was früher „Handlungsbedarf“ unter „Geräte online“ meldete, melden jetzt sie.
 
 Eingebaute Wächter kannst du ausschalten und anpassen (**Bearbeiten**): Grenzen, Dauer, Gerätetypen oder einzelne Geräte, Push an oder aus. **Zurücksetzen** holt die Ausgangswerte zurück.
 

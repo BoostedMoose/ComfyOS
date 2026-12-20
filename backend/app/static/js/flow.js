@@ -240,9 +240,9 @@
       const gone = (t.devices || []).filter(id => !devOf(id)).length
       const names = [...new Set(list.map(d => d.room || 'Ohne Raum'))].sort(HO.byName)
       return `<div class="fl-target">
-        ${f.all && FS.when(n, f.all_when) ? `<div class="chips"><span class="chip ${t.all ? 'active' : ''}" data-tall>${HO.esc(f.all)}</span></div>` : ''}
-        ${rooms.length ? `<div class="fl-tlabel">Räume</div><div class="chips">${rooms.map(r => `<span class="chip ${selR.has(r.room_id) ? 'active' : ''}" data-troom="${HO.esc(r.room_id)}">${HO.esc(r.name)}</span>`).join('')}</div>` : ''}
-        ${groups.length ? `<div class="fl-tlabel">Gerätegruppen</div><div class="chips">${groups.map(g => `<span class="chip ${selG.has(g.id) ? 'active' : ''}" data-tgroup="${HO.esc(g.id)}">${HO.esc(g.name || 'Gruppe')}</span>`).join('')}</div>` : ''}
+        ${f.all && FS.when(n, f.all_when) ? `<div class="chips"><button type="button" class="chip ${t.all ? 'active' : ''}" data-tall aria-pressed="${!!t.all}">${HO.esc(f.all)}</button></div>` : ''}
+        ${rooms.length ? `<div class="fl-tlabel">Räume</div><div class="chips">${rooms.map(r => `<button type="button" class="chip ${selR.has(r.room_id) ? 'active' : ''}" data-troom="${HO.esc(r.room_id)}" aria-pressed="${selR.has(r.room_id)}">${HO.esc(r.name)}</button>`).join('')}</div>` : ''}
+        ${groups.length ? `<div class="fl-tlabel">Gerätegruppen</div><div class="chips">${groups.map(g => `<button type="button" class="chip ${selG.has(g.id) ? 'active' : ''}" data-tgroup="${HO.esc(g.id)}" aria-pressed="${selG.has(g.id)}">${HO.esc(g.name || 'Gruppe')}</button>`).join('')}</div>` : ''}
         <div class="fl-tlabel">Einzelne Geräte${selD.size ? ` (${selD.size} gewählt)` : ''}</div>
         ${names.length > 1 ? `<select class="fl-dfilter">${opt('', 'Alle Räume', true)}${names.map(r => opt(r, r)).join('')}</select>` : ''}
         <div class="fl-devlist">${list.map(d =>
@@ -269,7 +269,7 @@
     // Field "Räume": chips for selecting and deselecting; without a selection the node applies to all.
     rooms(f, v) {
       const sel = new Set(v || [])
-      return D.rooms.length ? `<div class="chips">${D.rooms.map(r => `<span class="chip ${sel.has(r.room_id) ? 'active' : ''}" data-room="${HO.esc(r.room_id)}">${HO.esc(r.name)}</span>`).join('')}</div>`
+      return D.rooms.length ? `<div class="chips">${D.rooms.map(r => `<button type="button" class="chip ${sel.has(r.room_id) ? 'active' : ''}" data-room="${HO.esc(r.room_id)}" aria-pressed="${sel.has(r.room_id)}">${HO.esc(r.name)}</button>`).join('')}</div>`
         : '<span class="hint">Keine Räume bekannt – gilt für alle.</span>'
     },
     time(f, v) { return `<input type="time" value="${HO.esc(v || '')}" step="60">` },
@@ -283,8 +283,8 @@
     // Field "Wochentage": one chip per day, plus "Werktage", "Wochenende" and "Alle".
     weekday(f, v) {
       const sel = new Set((v || []).map(Number))
-      return `<div class="chips">${HO.dayNames.map((n, d) => `<span class="chip ${sel.has(d) ? 'active' : ''}" data-day="${d}">${n}</span>`).join('')}</div>
-        <div class="chips mt6"><span class="chip" data-days="0,1,2,3,4">Werktage</span><span class="chip" data-days="5,6">Wochenende</span><span class="chip" data-days="0,1,2,3,4,5,6">Alle</span></div>`
+      return `<div class="chips">${HO.dayNames.map((n, d) => `<button type="button" class="chip ${sel.has(d) ? 'active' : ''}" data-day="${d}" aria-pressed="${sel.has(d)}">${n}</button>`).join('')}</div>
+        <div class="chips mt6"><button type="button" class="chip" data-days="0,1,2,3,4">Werktage</button><button type="button" class="chip" data-days="5,6">Wochenende</button><button type="button" class="chip" data-days="0,1,2,3,4,5,6">Alle</button></div>`
     },
     number(f, v) {
       return `<div class="fl-num">${numInput(f, v)}${f.unit ? `<span>${HO.esc(f.unit)}</span>` : ''}</div>`
@@ -431,7 +431,10 @@
       }
       if (f.widget === 'property') {
         const avail = propsFor(n), tf = (sp.fields || []).find(x => x.widget === 'target')
-        if (tf && !targetEmpty(cfg[tf.key]) && (!cfg[f.key] || avail.indexOf(cfg[f.key]) < 0)) cfg[f.key] = avail[0] || null
+        // a chosen property is only replaced when the devices or "match" changed – not when another field did, even if
+        // the devices report no value for it right now (the field keeps it visible as "nicht vorhanden")
+        const moved = tf && (!same(before[tf.key], cfg[tf.key]) || before.match !== cfg.match)
+        if (tf && !targetEmpty(cfg[tf.key]) && (!cfg[f.key] || (moved && avail.indexOf(cfg[f.key]) < 0))) cfg[f.key] = avail[0] || null
         if (before[f.key] !== cfg[f.key]) delete cfg.value       // new property: its default value applies
       }
     }
@@ -482,7 +485,7 @@
       nodes: [N('interval', 0, 0, { role: 'trigger', every: 3600 }), N('when', 1, 0), N('stale', 0, 1, { target: T(['thermostat', 'sensor', 'motion', 'contact']), for: 21600 }),
         N('rate', 2, 0, { mode: 'throttle', wait: 86400 }), N('notify', 3, 0, { text: 'Ein Sensor meldet seit 6 Stunden nichts – Batterie/Funk prüfen', toast: true, push: true })],
       edges: [[0, 'out', 1, 'in'], [2, 'val', 1, 'c1'], [1, 'yes', 3, 'in'], [3, 'out', 4, 'in']] },
-    { name: 'Fehler-Alarm', desc: 'Scheitert eine Automatisierung, kommt sofort ein Hinweis',
+    { name: 'Fehler-Alarm', desc: 'Scheitert ein Flow, kommt sofort ein Hinweis',
       nodes: [N('flow_error', 0, 0, { role: 'trigger' }), N('notify', 1, 0, { text: 'Flow „{trigger}“: {value}', toast: true, push: true })], edges: [[0, 'out', 1, 'in']] }
   ]
   // Create a flow from a template: placeholders for devices are filled with the first fitting device.
@@ -501,13 +504,14 @@
 
   /* ---------- Live connection (SSE): steps of the engine for list and editor */
   let stream = null, onFlow = null
-  // Subscribe to the live messages of the flows (one subscription for list and editor).
+  // Subscribe to the live messages of the flows (one subscription for list and editor). "reload" goes to the handler
+  // too: after a gap in the stream (phone asleep, restart) list and editor read their live state once more. The
+  // message "toast" of the node "Benachrichtigung" is shown by HO.live itself, on every page.
   function openStream(handler) {
     onFlow = handler
     if (stream) return
     stream = HO.live.on(m => {
-      if (m.type === 'toast') return HO.toast(m.text, 'ok', 6000)
-      if (m.type === 'flow' && onFlow) onFlow(m)
+      if ((m.type === 'flow' || m.type === 'reload') && onFlow) onFlow(m)
     })
   }
   // Abo der Live-Meldungen beenden.
@@ -516,7 +520,7 @@
   /* ---------- Liste */
   let gen = 0
   let lastList = null     // the list of flows as loaded last: a later visit of the page draws from it at once
-  const L = { fired: {}, refreshT: null }
+  const L = { fired: {}, refreshT: null, full: false }
   // Open a flow in the editor (the id survives a reload of the page).
   function openEditor(id) {
     HO.state.flowId = id
@@ -611,11 +615,11 @@
     return mates[step < 0 ? 0 : mates.length - 1] === f
   }
 
-  // Page "Automatisierungen": head with templates and import, the cards of the flows, below them the variables.
+  // Page "Flows": head with templates and import, the cards of the flows, below them the variables.
   function listHTML(list) {
     const flows = list.flows || []
     const vars = Object.entries(list.vars || {})
-    return `<div class="section-head"><div><h2 class="m0">Automatisierungen</h2>
+    return `<div class="section-head"><div><h2 class="m0">Flows</h2>
         <div class="small muted">Laufen in ComfyOS, solange ComfyOS läuft (auf dem Pi rund um die Uhr). Hue reagiert sofort, Home-Base-Sensoren nach etwa 3 Sekunden.</div></div>
         <div class="row wrap"><button class="btn sm" data-act="templates">${HO.icon('star', 'sm')} Vorlagen</button>
         <button class="btn sm" data-act="import">${HO.icon('upload', 'sm')} Import</button>
@@ -623,12 +627,12 @@
         <button class="btn sm primary" data-act="new">${HO.icon('plus', 'sm')} Neu</button></div></div>
       ${list.problems && list.problems.length ? `<div class="notice warn mb12">${HO.icon('warn', 'sm')}<div>Bausteine unvollständig: ${HO.esc(list.problems.join('; '))}</div></div>` : ''}
       ${flows.length ? groupedHTML(flows)
-      : `<div class="card empty">${HO.icon('workflow', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Automatisierungen</h3>
+      : `<div class="card empty">${HO.icon('workflow', 'lg')}<h3 class="m0 mt8 mb8">Noch keine Flows</h3>
           <p class="muted">Baue aus Auslösern, Bedingungen und Aktionen eigene Abläufe – oder starte mit einer Vorlage.</p>
           <div class="row jc-center fwrap"><button class="btn primary" data-act="templates">${HO.icon('star', 'sm')} Vorlage wählen</button>
           <button class="btn" data-act="new">${HO.icon('plus', 'sm')} Leer beginnen</button></div></div>`}
       ${vars.length ? `<section class="card section"><div class="eyebrow mb8">Variablen</div><div class="chips">${vars.map(([k, v]) =>
-        `<span class="chip ${v === true ? 'active' : ''}" data-var="${HO.esc(k)}" title="${typeof v === 'boolean' ? 'Antippen zum Umschalten' : ''}">${HO.esc(k)}: <b>${typeof v === 'boolean' ? (v ? 'Ja' : 'Nein') : typeof v === 'number' ? HO.num(v) : HO.esc(v)}</b></span>`).join('')}</div></section>` : ''}`
+        `${typeof v === 'boolean' ? `<button type="button" class="chip ${v ? 'active' : ''}" data-var="${HO.esc(k)}" aria-pressed="${v}" title="Antippen zum Umschalten">` : `<span class="chip" data-var="${HO.esc(k)}">`}${HO.esc(k)}: <b>${typeof v === 'boolean' ? (v ? 'Ja' : 'Nein') : typeof v === 'number' ? HO.num(v) : HO.esc(v)}</b>${typeof v === 'boolean' ? '</button>' : '</span>'}`).join('')}</div></section>` : ''}`
   }
   /* ---------- Import / export (JSON, e.g. created by an AI) */
   function downloadJSON(obj, name) {
@@ -691,9 +695,13 @@
     const txt = s.el.querySelector('#flImpText'), out = s.el.querySelector('#flImpResult'), applyBtn = s.el.querySelector('[data-imp="apply"]')
     const invalidate = () => { checked = null; applyBtn.disabled = true }
     txt.addEventListener('input', invalidate)
-    s.el.querySelector('#flImpFile').addEventListener('change', async e => {
+    // a chosen file is read with FileReader – Blob.text() is missing before Safari 14.1
+    s.el.querySelector('#flImpFile').addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return
-      txt.value = await f.text(); invalidate(); check()
+      const rd = new FileReader()
+      rd.onload = () => { txt.value = String(rd.result || ''); invalidate(); check() }
+      rd.onerror = () => HO.toast('Die Datei ließ sich nicht lesen – bitte erneut wählen oder den Inhalt einfügen.', 'bad')
+      rd.readAsText(f)
     })
     const result = r => (r.flows || []).map(e => `<div class="li block">
         <div class="row between"><b>${HO.esc(e.name)}</b><span class="badge ${e.errors && e.errors.length ? 'bad' : e.action === 'create' ? 'accent' : 'warn'}">${e.errors && e.errors.length ? 'Fehler' : e.action === 'create' ? 'wird angelegt' : 'wird ersetzt'}</span></div>
@@ -734,7 +742,7 @@
 
   // Dialog "Vorlagen": tapping a template creates the flow and opens it in the editor.
   function templatesSheet() {
-    const s = HO.sheet({ title: 'Vorlagen', wide: true, body: `<p class="small muted mt0">Geräte sind mit dem ersten passenden vorbelegt – im Editor antippen zum Anpassen. Neue Automatisierungen starten ausgeschaltet.</p>
+    const s = HO.sheet({ title: 'Vorlagen', wide: true, body: `<p class="small muted mt0">Geräte sind mit dem ersten passenden vorbelegt – im Editor antippen zum Anpassen. Neue Flows starten ausgeschaltet.</p>
       <div class="menu-list">${TEMPLATES.map((t, i) => `<button data-t="${i}">${HO.icon('wand')}<span><b>${HO.esc(t.name)}</b>${t.nodes.some(n => byType[n.type].pro) ? ' ' + HO.proTag('flow_pro_nodes') : ''}<br><span class="small muted">${HO.esc(t.desc)}</span></span></button>`).join('')}</div>` })
     s.el.querySelector('.menu-list').addEventListener('click', async e => {
       const b = e.target.closest('[data-t]')
@@ -754,6 +762,16 @@
     if (my !== gen) return
     lastList = list
     HO.setHTML(page, listHTML(list))     // written only if it differs (a refresh that finds nothing new changes nothing)
+  }
+  // Refresh after a live message: only the flows change (last run, error, wait times) – the choice lists of the nodes
+  // (devices, rooms, floor plan …) stay as loaded, so a busy flow does not reload seven sources every few seconds.
+  async function refreshList(page) {
+    const my = gen
+    const list = await HO.api('flows')
+    if (my !== gen) return
+    D.flows = list.flows || []; D.vars = list.vars || {}
+    lastList = list
+    HO.setHTML(page, listHTML(list))
   }
   // Menu of a flow: edit, group, move, rename, test, copy, delete.
   function flowMenu(page, f) {
@@ -795,7 +813,7 @@
 
   HO.pages.flow = {
     title: 'Flow',
-    // Open the page "Automatisierungen": draw the list, subscribe to live messages (triggered flows light up),
+    // Open the page "Flows": draw the list, subscribe to live messages (triggered flows light up),
     // set up the controls.
     async render(page) {
       gen++
@@ -816,9 +834,16 @@
           const card = page.querySelector(`.fl-item[data-flow="${CSS.escape(m.flow)}"]`)
           if (card) { card.classList.remove('fired'); void card.offsetWidth; card.classList.add('fired') }
         }
-        if (m.ev === 'end' || m.ev === 'wait' || m.ev === 'idle' || m.ev === 'state') {
+        // after a gap ("reload") everything may be old – devices included; otherwise only the flows changed
+        if (m.type === 'reload') L.full = true
+        if (m.type === 'reload' || m.ev === 'end' || m.ev === 'wait' || m.ev === 'idle' || m.ev === 'state') {
           clearTimeout(L.refreshT)
-          L.refreshT = setTimeout(() => { if (my === gen && !document.querySelector('.sheet-bg')) renderList(page) }, 900)
+          L.refreshT = setTimeout(() => {
+            if (my !== gen || document.querySelector('.sheet-bg')) return
+            const full = L.full
+            L.full = false
+            ;(full ? renderList(page) : refreshList(page)).catch(() => { if (full) L.full = true })   // the shown state stays; the next message asks again
+          }, 900)
         }
       })
       // remember the opening and collapsing of a group ("toggle" does not bubble – therefore in the capture phase)
@@ -834,7 +859,7 @@
         const f = id => D.flows.find(x => x.id === id)
         try {
           if (t.dataset.act === 'new') {
-            const name = await HO.prompt('Neue Automatisierung', '', { ok: 'Anlegen' })
+            const name = await HO.prompt('Neuer Flow', '', { ok: 'Anlegen' })
             if (!name) return
             const r = await HO.api('flows', { method: 'POST', body: { name } })
             openEditor(r.id)
@@ -895,7 +920,7 @@
           <button class="pv-chip fl-descbtn" data-act="desc" title="Beschreibung bearbeiten"><span class="small muted" id="flDesc">${HO.esc(f.description || '')}</span></button></div>
         <div class="row g8 fnone">
           <button class="pv-btn" data-act="replay" title="Letzten Durchgang zeigen" aria-label="Letzten Durchgang zeigen">${HO.icon('activity', 'sm')}</button>
-          <div class="pv-chip fl-on"><span class="small">Aktiv</span><button class="room-switch ${f.enabled ? 'on' : ''}" data-act="enable" role="switch" aria-checked="${!!f.enabled}" aria-label="Automatisierung ein/aus"></button></div></div></div>
+          <div class="pv-chip fl-on"><span class="small">Aktiv</span><button class="room-switch ${f.enabled ? 'on' : ''}" data-act="enable" role="switch" aria-checked="${!!f.enabled}" aria-label="Flow ein/aus"></button></div></div></div>
       <div class="pv-bar fl-edit" id="flEdit">
         ${tool('undo', 'undo', 'Rückgängig')}${tool('redo', 'redo', 'Wiederholen')}<span class="fl-sep"></span>
         ${tool('pick', 'select', 'Auswählen: mehrere Bausteine antippen oder einen Rahmen ziehen')}${tool('copy', 'copy', 'Kopieren')}${tool('paste', 'paste', 'Einfügen')}${tool('del', 'trash', 'Auswahl löschen')}</div>
@@ -926,38 +951,45 @@
   }
   // The flow was changed: show the state and save shortly.
   function dirty() {
-    if (!E) return
-    setSaved('Ungespeichert …')
-    const empty = document.getElementById('flEmpty')
-    if (empty) empty.classList.toggle('hidden', E.flow.nodes.length > 0)
-    clearTimeout(E.saveT)
-    E.saveT = setTimeout(save, 700)
-  }
-  // Save the flow. If a save is already running, another follows afterwards – no change is ever lost.
-  async function save() {
     const ed = E
     if (!ed) return
+    setSaved('Ungespeichert …')
+    const empty = document.getElementById('flEmpty')
+    if (empty) empty.classList.toggle('hidden', ed.flow.nodes.length > 0)
+    clearTimeout(ed.saveT)
+    ed.saveT = setTimeout(() => save(ed), 700)
+  }
+  // Save the flow of this editor (never the global E: it may belong to another flow by the time a save follows).
+  // If a save is already running, another follows afterwards and the returned promise covers it too. A failed save
+  // stays marked (ed.failed), so that flush() tries again and leaving asks first – no change is lost silently.
+  function save(ed) {
+    if (!ed) return Promise.resolve()
     clearTimeout(ed.saveT); ed.saveT = null
     if (ed.saving) { ed.again = true; return ed.saving }
-    setSaved('Speichert …')
     ed.saving = (async () => {
-      try {
-        const r = await HO.api(`flows/${encodeURIComponent(ed.flow.id)}`, { method: 'PUT', body: { name: ed.flow.name, description: ed.flow.description || '', nodes: ed.flow.nodes, edges: ed.flow.edges } })
-        // take over webhook tokens created by the server
-        for (const n of r.nodes) { const m = ed.flow.nodes.find(x => x.id === n.id); if (m && n.config.token) m.config.token = n.config.token }
-        ed.state = r.state || ed.state
-        if (E === ed) setSaved('Gespeichert')
-      } catch (e) { if (E === ed) setSaved('Nicht gespeichert'); HO.toast(e.message, 'bad') }
+      do {
+        ed.again = false
+        if (E === ed) setSaved('Speichert …')
+        try {
+          const r = await HO.api(`flows/${encodeURIComponent(ed.flow.id)}`, { method: 'PUT', body: { name: ed.flow.name, description: ed.flow.description || '', nodes: ed.flow.nodes, edges: ed.flow.edges } })
+          // take over webhook tokens created by the server
+          for (const n of r.nodes) { const m = ed.flow.nodes.find(x => x.id === n.id); if (m && n.config.token) m.config.token = n.config.token }
+          ed.state = r.state || ed.state
+          ed.failed = false
+        } catch (e) { ed.failed = true; HO.toast(e.message, 'bad') }
+      } while (ed.again)
+      ed.saving = null
+      if (E === ed) setSaved(ed.failed ? 'Nicht gespeichert' : ed.saveT ? 'Ungespeichert …' : 'Gespeichert')
     })()
-    await ed.saving
-    ed.saving = null
-    if (ed.again) { ed.again = false; return save() }
+    return ed.saving
   }
-  // Wait until a pending or running save is done.
-  async function flush() {
-    if (!E) return
-    if (E.saveT) await save()
-    else if (E.saving) await E.saving
+  // Wait until a pending or running save is done and try a failed one once more; true = the server has every change.
+  async function flush(ed) {
+    ed = ed || E
+    if (!ed) return true
+    if (ed.failed && !ed.saving) await save(ed)
+    while (ed.saveT || ed.saving) await (ed.saveT ? save(ed) : ed.saving)
+    return !ed.failed
   }
   // start a trigger by hand (test): ▶ on the card or buttons in the node dialog
   async function fireNode(n, port) {
@@ -965,9 +997,36 @@
     await flush()
     try {
       const r = await HO.api(`flows/${encodeURIComponent(E.flow.id)}/fire/${encodeURIComponent(n.id)}`, { method: 'POST', body: port ? { port } : {} })
-      showResult(r, 'Ausgelöst – keine Aktion lief (Bedingungen nicht erfüllt oder nichts verbunden).')
+      const err = r.info && r.info.last_error
+      if (err) runError(err)        // the live message of the same run names it too – shown once
+      else showResult(r, 'Ausgelöst – keine Aktion lief (Bedingungen nicht erfüllt oder nichts verbunden).')
       if (E && r.live) E.canvas.setLive(r.live)
     } catch (err) { HO.toast(err.message, 'bad') }
+  }
+  // Show the error of a run once: the answer of a test and the live message "end" of the same run carry the same
+  // text, in either order – the second within a few seconds is left out.
+  function runError(text) {
+    if (!E) return
+    const now = Date.now()
+    if (E.lastErr && E.lastErr.text === text && now - E.lastErr.at < 5000) return
+    E.lastErr = { text, at: now }
+    HO.toast('Fehler im Ablauf: ' + text, 'bad', 6000)
+  }
+  // Nodes were copied (toolbar or Ctrl+C): say so and offer "Einfügen".
+  function copied(k) {
+    HO.toast(`${k} Baustein${k > 1 ? 'e' : ''} kopiert`)
+    tools()
+  }
+  // After a gap in the live stream: read wait times and held states of this flow once more – a missed "idle" would
+  // otherwise leave "noch 0:00" on a card until the editor is opened again.
+  function reloadLive() {
+    const ed = E
+    if (!ed) return
+    HO.api(`flows/${encodeURIComponent(ed.flow.id)}`).then(r => {
+      if (E !== ed) return
+      ed.state = r.state || ed.state
+      ed.canvas.setLive(r.live || {})
+    }).catch(() => { /* the shown state stays; the next live message or opening again brings it */ })
   }
   // What the engine currently knows about the node: whether its state holds, what passed last.
   function inspectHTML(n) {
@@ -1056,10 +1115,10 @@
         if (inp.value === '-') { inp.focus(); return }
       } else if (c.dataset.days) {
         const want = new Set(c.dataset.days.split(',').map(Number))
-        box.querySelectorAll('[data-day]').forEach(x => x.classList.toggle('active', want.has(+x.dataset.day)))
+        box.querySelectorAll('[data-day]').forEach(x => x.setAttribute('aria-pressed', x.classList.toggle('active', want.has(+x.dataset.day))))
       } else if (c.dataset.opt !== undefined) {
         c.parentElement.querySelectorAll('[data-opt]').forEach(x => x.classList.toggle('active', x === c))
-      } else c.classList.toggle('active')
+      } else c.setAttribute('aria-pressed', c.classList.toggle('active'))
       apply(box && box.dataset.k)
     })
     // fetch the live state (inspector, toggle, state) fresh on opening
@@ -1122,15 +1181,41 @@
     pal.addEventListener('pointermove', onMove)
     pal.addEventListener('pointerup', onUp)
     pal.addEventListener('pointercancel', e => { if (d && e.pointerId === d.id) d = null })
+    // Enter or Space on a node of the palette (a click with detail 0 – pointer clicks were handled on pointerup)
+    pal.addEventListener('click', e => {
+      const it = e.detail === 0 ? e.target.closest('.fl-pal-item') : null
+      if (!it || !E) return
+      E.canvas.addNode(it.dataset.type)
+      close()
+    })
   }
 
+  // Dialog "Beschreibung": up to 1000 characters like the API; an empty field removes the description. null = cancelled.
+  function descSheet(value) {
+    return new Promise(res => {
+      let done = false
+      const end = v => { if (!done) { done = true; res(v) } }
+      const s = HO.sheet({ title: 'Beschreibung', body: `<label class="field"><span>Beschreibung</span><textarea id="flDescVal" rows="4" maxlength="1000">${HO.esc(value)}</textarea>
+        <span class="hint">Ein leeres Feld entfernt die Beschreibung.</span></label>`,
+        actions: [{ label: 'Abbrechen', kind: 'ghost', onClick: () => end(null) },
+          { label: 'Speichern', kind: 'primary', onClick: api => end(api.el.querySelector('#flDescVal').value.trim()) }] })
+      s.el.addEventListener('click', e => { if (e.target === s.el || e.target.closest('[data-close]')) end(null) })
+    })
+  }
+  // Escape leaves the editor – unless the surface used it up to clear a selection (defaultPrevented).
   function editorKey(e) {
-    if (document.querySelector('.sheet-bg') || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return
+    if (e.defaultPrevented || document.querySelector('.sheet-bg') || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return
     if (e.key === 'Escape' && E && !E.canvas.selected()) leave()
   }
-  // Leave the editor: save first, then back to the list.
+  // Leave the editor: save first, then back to the list. If the last change cannot be saved, only after a question –
+  // otherwise it would be gone without a word.
   async function leave() {
-    await flush()
+    const ed = E
+    if (ed && !await flush(ed)) {
+      if (!await HO.confirm('Die letzten Änderungen konnten nicht gespeichert werden. Ohne sie zurück zur Liste?', { title: 'Nicht gespeichert', ok: 'Verwerfen', danger: true })) return
+      if (E !== ed) return
+      clearTimeout(ed.saveT); ed.saveT = null; ed.failed = false   // discarded: leaving must not save it after all
+    }
     if (HO.prevTab === 'flow' && history.length > 1) history.back()
     else location.hash = 'flow'
   }
@@ -1156,11 +1241,11 @@
       }
       if (my !== gen) return
       if (flow.outdated) {
-        HO.toast('Diese Automatisierung ist veraltet und lässt sich nicht mehr bearbeiten – bitte neu bauen.', 'warn', 6000)
+        HO.toast('Dieser Flow ist veraltet und lässt sich nicht mehr bearbeiten – bitte neu bauen.', 'warn', 6000)
         location.hash = 'flow'
         return
       }
-      E = { flow, state: flow.state || {}, saveT: null, saving: null, again: false, canvas: null,
+      E = { flow, state: flow.state || {}, saveT: null, saving: null, again: false, failed: false, canvas: null,
         canUndo: false, canRedo: false, selNodes: 0, selEdge: false, picking: false }
       page.innerHTML = editorHTML(flow)
       const stageEl = page.querySelector('#flStage')
@@ -1170,7 +1255,8 @@
         onChange: dirty,
         onNodeTap: n => nodeSheet(n),
         onFire: n => fireNode(n),
-        onHint: t => HO.toast(t, 'warn', 2200),
+        onHint: t => HO.toast(t, 'info', 2200),
+        onCopy: copied,
         onSelect: (nodes, edge) => { if (E) { E.selNodes = nodes; E.selEdge = edge; tools() } },
         onHistory: (u, r) => { if (E) { E.canUndo = u; E.canRedo = r; tools() } }
       })
@@ -1180,9 +1266,11 @@
       document.addEventListener('keydown', editorKey)
       // live: show the steps of this flow on the surface
       openStream(m => {
-        if (!E || m.flow !== E.flow.id) return
+        if (!E) return
+        if (m.type === 'reload') return reloadLive()
+        if (m.flow !== E.flow.id) return
         E.canvas.live(m)
-        if (m.ev === 'end' && m.error && !document.querySelector('.sheet-bg')) HO.toast('Fehler im Ablauf: ' + m.error, 'bad', 6000)
+        if (m.ev === 'end' && m.error && !document.querySelector('.sheet-bg')) runError(m.error)
       })
       page.onclick = async e => {
         const t = e.target.closest('[data-act]')
@@ -1197,7 +1285,7 @@
         if (act === 'undo') return c.undo()
         if (act === 'redo') return c.redo()
         if (act === 'del') return c.removeSelected()
-        if (act === 'copy') { const k = c.copy(); if (k) HO.toast(`${k} Baustein${k > 1 ? 'e' : ''} kopiert`); return tools() }
+        if (act === 'copy') { const k = c.copy(); if (k) copied(k); return tools() }
         if (act === 'paste') { if (!c.paste()) HO.toast('Nichts zum Einfügen – erst Bausteine auswählen und kopieren.', 'warn'); return }
         if (act === 'pick') {
           E.picking = !E.picking
@@ -1224,7 +1312,7 @@
           return dirty()
         }
         if (act === 'desc') {
-          const desc = await HO.prompt('Beschreibung', E.flow.description || '')
+          const desc = await descSheet(E.flow.description || '')
           if (desc === null || !E) return
           E.flow.description = desc || undefined
           document.getElementById('flDesc').textContent = desc || ''
@@ -1240,7 +1328,7 @@
             c.setLive(r.live || {})
             const open = E.flow.nodes.filter(n => byType[n.type] && problem(n, byType[n.type])).length
             if (on && open) HO.toast(`Eingeschaltet – ${open} Baustein${open > 1 ? 'e brauchen' : ' braucht'} noch Einstellungen.`, 'warn', 5000)
-            else HO.toast(on ? 'Automatisierung läuft' : 'Automatisierung ausgeschaltet')
+            else HO.toast(on ? 'Flow läuft' : 'Flow ausgeschaltet')
           } catch (err) { HO.toast(err.message, 'bad') }
         }
       }
@@ -1251,7 +1339,7 @@
       document.removeEventListener('keydown', editorKey)
       closeStream()
       if (E) {
-        if (E.saveT) save()             // still save the last change
+        if (E.saveT || E.failed) save(E)     // still save the last change (a failed one too: last try, its toast says if it fails)
         if (E.canvas) E.canvas.destroy()
       }
       document.querySelectorAll('.fl-ghost').forEach(g => g.remove())

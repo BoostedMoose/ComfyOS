@@ -17,10 +17,10 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from plugin_api import DeviceUnreachable, PluginError, ScenePalette
+from plugin_api import PRESS_SHORT, DeviceUnreachable, PluginError, ScenePalette
 
 from . import clip
-from .clip import HueButtonPress, HueLight, HueMotionSensor, HueReachabilityChange, HueSwitch
+from .clip import HueButtonPress, HueContactSensor, HueLight, HueMotionSensor, HueReachabilityChange, HueSwitch
 
 LIGHT_CACHE_SECONDS = 2.0           # several pages may ask at once; one request serves them all
 # While the event stream is connected, the events keep the cached list current (lights, names, reachability, sensors,
@@ -43,9 +43,9 @@ _RESOURCE_ID = re.compile(r"[0-9a-fA-F-]{36}")
 
 #: Opens an HTTP client that can only reach the home network (``context.http("bridge", …)``).
 OpenClient = Callable[..., httpx.AsyncClient]
-#: Called with the lights and sensors that changed, the buttons pressed and the sensors and switches the bridge reaches
-#: again or no longer, or with None when the device list must be reloaded.
-BridgeChange = HueLight | HueMotionSensor | HueButtonPress | HueReachabilityChange
+#: Called with the lights, sensors and contacts that changed, the buttons pressed and the sensors, contacts and switches
+#: the bridge reaches again or no longer, or with None when the device list must be reloaded.
+BridgeChange = HueLight | HueMotionSensor | HueContactSensor | HueButtonPress | HueReachabilityChange
 ChangeListener = Callable[[list[BridgeChange] | None], Awaitable[None]]
 
 
@@ -123,6 +123,7 @@ class HueBridge:
         self.last_error = ""                # empty = the last request worked
         self.is_live = False                # the event stream is connected: changes arrive at once
         self.motion_sensors: dict[str, HueMotionSensor] = {}    # by zigbee address; events keep them current
+        self.contact_sensors: dict[str, HueContactSensor] = {}  # door and window contacts by zigbee address
         self.switches: dict[str, HueSwitch] = {}                # wall switches and remotes by device id
         self.image_status = ""              # why the bridge delivered no scene image (for the event log)
 
@@ -218,7 +219,7 @@ class HueBridge:
                 if not self.bridge_id:
                     await self.check_key()
                 (light_rows, device_rows, zigbee_rows, room_rows, motion_rows, temperature_rows, light_level_rows,
-                 power_rows, button_rows) = await asyncio.gather(
+                 power_rows, button_rows, contact_rows, rotary_rows) = await asyncio.gather(
                     self._request("GET", "resource/light"),
                     self._request("GET", "resource/device"),
                     self._request("GET", "resource/zigbee_connectivity"),
@@ -228,6 +229,8 @@ class HueBridge:
                     self._request_optional("resource/light_level"),
                     self._request_optional("resource/device_power"),
                     self._request_optional("resource/button"),
+                    self._request_optional("resource/contact"),
+                    self._request_optional("resource/relative_rotary"),
                 )
             except PluginError as error:
                 self.last_error = str(error)
@@ -237,8 +240,11 @@ class HueBridge:
                 self.motion_sensors = clip.parse_motion_sensors(motion_rows, zigbee_rows, device_rows)
                 clip.attach_sensor_values(self.motion_sensors, temperature_rows or [], light_level_rows or [],
                                           power_rows or [])
+            if contact_rows is not None:
+                self.contact_sensors = clip.parse_contact_sensors(contact_rows, zigbee_rows, device_rows, power_rows or [])
             if button_rows is not None:
-                self.switches = clip.parse_switches(button_rows, device_rows, zigbee_rows, power_rows or [])
+                self.switches = clip.parse_switches(button_rows, device_rows, zigbee_rows, power_rows or [],
+                                                    rotary_rows or [])
             lights = clip.parse_lights(light_rows, device_rows, zigbee_rows, room_rows)
             self._lights_cache = (started, lights)
             self._replay_recent_changes(lights, since=previous_fetch if previous_fetch is not None else started)
@@ -292,8 +298,22 @@ class HueBridge:
             raise PluginError("Der Name darf nicht leer sein.")
         await self._request("PUT", f"resource/device/{device_id}", {"metadata": {"name": stored_name}})
         for light in (self._lights_cache[1] if self._lights_cache else []):
-            if light.device_id == device_id:
+            if light.device_id == device_id and not light.shares_device:
                 light.name = stored_name
+        return stored_name
+
+    async def rename_light(self, resource_id: str, name: str) -> str:
+        """Set the name of one light service on the bridge – for a light that shares its device with further lights,
+        so each of them keeps a name of its own (the device name would be shared). Returns the stored name."""
+        if not is_resource_id(resource_id):
+            raise PluginError("Ungültige Lampen-ID.")
+        stored_name = clip.clip_name(name)
+        if not stored_name:
+            raise PluginError("Der Name darf nicht leer sein.")
+        await self._request("PUT", f"resource/light/{resource_id}", {"metadata": {"name": stored_name}})
+        light = self.cached_light(resource_id)
+        if light is not None:
+            light.name = stored_name
         return stored_name
 
     async def delete_device(self, device_id: str) -> None:
@@ -346,11 +366,11 @@ class HueBridge:
 
     # -- live events --------------------------------------------------------
 
-    def apply_event(self, resource: dict[str, Any]) -> BridgeChange | None:
+    def apply_event(self, resource: dict[str, Any]) -> list[BridgeChange]:
         """Copy one update from the event stream into the cache.
 
-        Returns the light or motion sensor that changed, a button press, a sensor or switch whose reachability changed,
-        or None if nothing we show changed.
+        Returns what changed: lights (every light of a device that owns several), a motion sensor or contact, a button
+        press, a sensor, contact or switch whose reachability changed – an empty list if nothing we show changed.
         """
         resource_type, resource_id = resource.get("type"), resource.get("id")
 
@@ -362,67 +382,89 @@ class HueBridge:
             sensor = next((candidate for candidate in self.motion_sensors.values()
                            if candidate.resource_id == resource_id), None)
             if sensor is None or new_value is None or sensor.motion == new_value:
-                return None
+                return []
             sensor.motion = new_value
-            return sensor
+            return [sensor]
+
+        if resource_type == "contact":
+            is_open = clip.read_contact(resource)
+            contact = next((candidate for candidate in self.contact_sensors.values()
+                            if candidate.resource_id == resource_id), None)
+            if contact is None or is_open is None or contact.open == is_open:
+                return []
+            contact.open = is_open
+            return [contact]
 
         if resource_type == "button":
             press = clip.read_button_event(resource)
             switch = next((candidate for candidate in self.switches.values() if resource_id in candidate.buttons), None)
             if switch is None or press is None:
-                return None
-            return HueButtonPress(switch.device_id, switch.buttons[resource_id], press)
+                return []
+            return [HueButtonPress(switch.device_id, switch.buttons[resource_id], press)]
+
+        if resource_type == "relative_rotary":
+            control = clip.read_rotary_event(resource)
+            switch = next((candidate for candidate in self.switches.values() if resource_id in candidate.rotary_ids),
+                          None)
+            if switch is None or control is None:
+                return []
+            return [HueButtonPress(switch.device_id, control, PRESS_SHORT)]
 
         if resource_type in ("temperature", "light_level", "device_power"):
-            return self._apply_sensor_value(resource_type, resource_id, resource)
+            sensor = self._apply_sensor_value(resource_type, resource_id, resource)
+            return [sensor] if sensor is not None else []
 
         if resource_type == "light" and resource_id:
             self._remember_change("event", resource_id, resource)
         if not self._lights_cache:
-            return None
+            return []
         lights = self._lights_cache[1]
 
         if resource_type == "light":
             light = next((item for item in lights if item.resource_id == resource_id), None)
-            if light is not None:
-                clip.apply_light_update(light, resource)
-            return light
+            if light is None:
+                return []
+            clip.apply_light_update(light, resource)
+            return [light]
 
         if resource_type == "device" and (resource.get("metadata") or {}).get("name"):
-            light = next((item for item in lights if item.device_id == resource_id), None)
-            if light is not None:
+            # lights that share their device keep their own names (``HueLight.shares_device``)
+            named = [item for item in lights if item.device_id == resource_id and not item.shares_device]
+            for light in named:
                 light.name = resource["metadata"]["name"]
-            return light
+            return named
 
-        return None
+        return []
 
-    def _apply_connectivity(self, device_id: str | None, status: str) -> HueLight | HueReachabilityChange | None:
-        """Copy a new zigbee status into the light, motion sensor or switch of that device – one rule for all of them
-        (``clip.is_connected``). Returns the light, or for a sensor or switch a ``HueReachabilityChange`` if its
-        reachability really changed; None if the device is not known."""
-        lights = self._lights_cache[1] if self._lights_cache else []
-        light = next((item for item in lights if item.device_id == device_id), None)
-        if light is not None:
-            light.connection_status = status
-            light.reachable = clip.is_connected(status)
-            return light
+    def _apply_connectivity(self, device_id: str | None, status: str) -> list[BridgeChange]:
+        """Copy a new zigbee status into the lights, motion sensor, contact or switch of that device – one rule for all
+        of them (``clip.is_connected``). Returns every light of the device, or for a sensor, contact or switch a
+        ``HueReachabilityChange`` if its reachability really changed; an empty list if the device is not known."""
+        lights = [item for item in (self._lights_cache[1] if self._lights_cache else []) if item.device_id == device_id]
+        if lights:
+            for light in lights:
+                light.connection_status = status
+                light.reachable = clip.is_connected(status)
+            return list(lights)
         sensor = next((item for item in self.motion_sensors.values() if item.device_id == device_id), None)
-        item: HueMotionSensor | HueSwitch | None = sensor or self.switches.get(device_id or "")
+        contact = next((item for item in self.contact_sensors.values() if item.device_id == device_id), None)
+        item: HueMotionSensor | HueContactSensor | HueSwitch | None = (sensor or contact
+                                                                        or self.switches.get(device_id or ""))
         if item is None:
-            return None
+            return []
         was_reachable = item.reachable
         item.connection_status = status
-        return HueReachabilityChange(item) if item.reachable != was_reachable else None
+        return [HueReachabilityChange(item)] if item.reachable != was_reachable else []
 
     def _apply_sensor_value(self, resource_type: str, resource_id: Any,
                             resource: dict[str, Any]) -> HueMotionSensor | None:
-        """Copy a new temperature, ambient light or battery level into its motion sensor (or switch). Returns the
-        motion sensor if a value changed that ComfyOS shows live, otherwise None."""
+        """Copy a new temperature, ambient light or battery level into its motion sensor (or contact or switch).
+        Returns the motion sensor if a value changed that ComfyOS shows live, otherwise None."""
         if resource_type == "device_power":
             battery, low = clip.read_power(resource)
-            for switch in self.switches.values():
-                if switch.power_id == resource_id and battery is not None:
-                    switch.battery, switch.low_battery = battery, low
+            for holder in (*self.switches.values(), *self.contact_sensors.values()):
+                if holder.power_id == resource_id and battery is not None:
+                    holder.battery, holder.low_battery = battery, low
         for sensor in self.motion_sensors.values():
             if resource_type == "temperature" and sensor.temperature_id == resource_id:
                 value = clip.read_temperature(resource)
@@ -494,11 +536,13 @@ class HueBridge:
                     if event_type in ("add", "delete") and resource.get("type") in ("light", "device"):
                         must_reload = True
                     elif event_type == "update":
-                        item = self.apply_event(resource)
-                        if item is not None:
-                            changed.append(item)
+                        changed.extend(self.apply_event(resource))
             if must_reload:
                 self.forget_lights()
                 await on_change(None)
+                # The bridge batches the changes of about a second: a press is no state the reload brings back.
+                presses = [item for item in changed if isinstance(item, HueButtonPress)]
+                if presses:
+                    await on_change(presses)
             elif changed:
                 await on_change(changed)

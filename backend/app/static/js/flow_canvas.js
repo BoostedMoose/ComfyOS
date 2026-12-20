@@ -127,7 +127,7 @@
   HO.flowCanvas = {
     // Mount the drawing surface of a flow. opts: flow (is edited directly), specs (catalogue), summary and problem
     // (texts per node), insets (margins left free) and callbacks (onChange, onSelect, onNodeTap, onBackgroundTap,
-    // onHistory, onHint, onRender, onFire). Returns the controller of the editor.
+    // onHistory, onHint, onRender, onFire, onCopy). Returns the controller of the editor.
     mount(stage, opts) {
       const flow = opts.flow
       FS.use(opts.specs)
@@ -746,12 +746,13 @@
         if (document.querySelector('.sheet-bg') || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return
         const mod = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase()
         if ((e.key === 'Delete' || e.key === 'Backspace') && (st.sel.nodes.size || st.sel.edge)) { e.preventDefault(); removeSelected() }
-        else if (mod && k === 'c') { if (copy() && opts.onHint) opts.onHint('Kopiert') }
+        else if (mod && k === 'c') { const c = copy(); if (c && opts.onCopy) opts.onCopy(c) }     // same answer as the toolbar
         else if (mod && k === 'v') { e.preventDefault(); paste() }
         else if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
         else if (mod && k === 'y') { e.preventDefault(); redo() }
         else if (mod && k === 'a') { e.preventDefault(); selectAll() }
-        else if (e.key === 'Escape' && (st.sel.nodes.size || st.sel.edge || st.pending)) { st.pending = null; clearSel(); markPorts() }
+        // the Escape is used up here (defaultPrevented) – the editor leaves only on an Escape with nothing selected
+        else if (e.key === 'Escape' && (st.sel.nodes.size || st.sel.edge || st.pending)) { e.preventDefault(); st.pending = null; clearSel(); markPorts() }
         else if (e.key === '+' || e.key === '=') zoomAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2)
         else if (e.key === '-') zoomAt(1 / 1.25, stage.clientWidth / 2, stage.clientHeight / 2)
         else if (e.key === '0') fit()
@@ -854,7 +855,15 @@
       stage.addEventListener('pointercancel', up)
       stage.addEventListener('wheel', wheel, { passive: false })
       stage.addEventListener('gesturestart', e => e.preventDefault())
-      stage.addEventListener('click', () => {
+      // Click on the surface: open or fire what the pointer tapped; a click from the keyboard (detail 0) on the ▶ of a
+      // card fires it directly – the pointer path does not run for it.
+      stage.addEventListener('click', e => {
+        const fireEl = e.detail === 0 && e.target.closest ? e.target.closest('.fl-fire') : null
+        if (fireEl) {
+          const el = fireEl.closest('.fl-node'), n = el && nodeById(el.dataset.node)
+          if (n && opts.onFire) opts.onFire(n)
+          return
+        }
         const h = st.tapHit
         st.tapHit = null
         if (!h || Date.now() - h.at > 700) return

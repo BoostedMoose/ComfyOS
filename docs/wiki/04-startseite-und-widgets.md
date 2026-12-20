@@ -8,7 +8,7 @@ Von oben nach unten:
 
 1. **Grundriss** mit Adresse, Wetter und Wetterwarnung, darunter Stromverbrauch und der Schalter **Zuhause/Abwesend**.
 2. **Licht & Szenen:** eine Szene fürs ganze Haus, „Alle Lichter an/aus“.
-3. **Kennzahlen:** Geräte online mit Gesamtstatus, Hinweise der Wächter, Durchschnittstemperatur, offene Fenster, schwache Batterien und die Pinnwand.
+3. **Kennzahlen:** Geräte online, Hinweise der [Wächter](15-waechter.md), Durchschnittstemperatur, offene Fenster, schwache Batterien und die Pinnwand.
 4. **Wiedergabe:** eine Kachel je Lautsprecher.
 5. **Raumkarten:** je Raum Temperatur, Lichtschalter, Helligkeit, Szenen, jede Lampe als Zeile und die übrigen Geräte als kleine Kacheln. Im Hintergrund leuchtet das aktuelle Licht des Raums.
 
@@ -19,7 +19,7 @@ Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Ra
 **Vollbild** am Grundriss macht aus der klassischen Seite die Schaltzentrale, **Vollbild verlassen** (oben bei den Ansichten) führt zurück; der Knopf „Klassisch“ öffnet die Form, die du zuletzt genutzt hast. Im Vollbild gilt: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr, Wetter, Wind (mit Wettereffekten) und Wetterwarnung als Text (am Handy der Gruß neben den Ansichten, der Rest in einer Zeile darunter; ein Tipp aufs Wetter zeigt Wind und Stundenprognose), die Ansichten mit „Vollbild verlassen“, „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
 
 - **Antippen** eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten; Antippen eines Geräts öffnet sein Menü.
-- **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.
+- **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Hinweise der Wächter. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.
 - **Schaltzentrale** (das Haus-Symbol oder „Mehr“ in der Leiste): Zuhause/Abwesend, alle Kennzahlen, Ansicht, Ganz zeigen und Vollbild (nur der Plan, ohne alles andere).
 - **Automatisch drehen** (*Schaltzentrale → Ansicht*): dreht den Plan um 90°, wenn er so größer auf den Bildschirm passt – praktisch am Handy. Norden, Sonne und Wind drehen mit; jedes Gerät merkt sich die Wahl.
 - **Ansicht** (in der Schaltzentrale) blendet Heatmap, Gerätenamen, Wetter und Effekte ein und aus und führt zum Editor (*System → Grundriss*).
@@ -33,7 +33,11 @@ Dein Zuhause als räumliches Modell auf dunklem Grund – zum Ansehen ebenso wie
 - **Leitungen:** Von jedem Gerät läuft eine Leitung zu seinem Hub (Home Base, Hue Bridge, FRITZ!Box …), von dort weiter zu ComfyOS. Die Leitungen liegen am Boden und führen durch Türen und Durchgänge von Raum zu Raum. Jede Geräteart hat eine Leitung – eine für die Lampen, eine für die Heizungen … –, von der die Geräte abzweigen; nur zu Lampen und Rauchmeldern an der Decke steigen sie an der Wand hoch. In Ruhe sind die Leitungen dunkel; eine Leitung leuchtet auf, solange etwas darauf unterwegs ist. Ein Schaltbefehl wandert als Lichtpunkt zum Gerät, eine Meldung zurück; löst ein Flow aus, pulsiert ComfyOS.
 - **Anzeigen am Rand:** Verbrauch und größte Verbraucher, **Klima** (Mittel der Räume, wie viele Heizkörper heizen, wie viele Fenster offen stehen), **Netz** (Meldungen der letzten Minute und jeder Hub mit seinen Geräten), Flows und der Verlauf der letzten Meldungen.
 - **Hubs** stehen dort, wo du sie im Grundriss-Editor hingestellt hast ([Grundriss](05-grundriss.md#hubs)). Solange „ComfyOS“ keinen Platz im Plan hat, bleiben die Leitungen aus.
-- Mehrere Stockwerke wählst du über die Knöpfe am Rand.
+- **Kennzahlen auf dem Tagesring:** Was gerade zählt – Licht, offene Fenster, Leistung, Wiedergabe, Hinweise – zieht als kleine Knöpfe langsam um das Zuhause. Ein Tipp zieht Linien zu den betroffenen Geräten und listet sie zum Schalten auf; „Alle anzeigen“ öffnet die ganze Liste, das Haus-Symbol die Schaltzentrale. Wartet ein Update, kreist ein Knopf dafür mit.
+- **Der Tagesring als Zeitachse:** Sonnenauf- und -untergang, Wetterwarnungen und die Schaltpunkte des Heizplans stehen an ihrer Uhrzeit auf dem Ring. Ereignisse – eine Tür geht auf, ein Taster, ein Flow – fliegen als Lichtpunkt dorthin und hinterlassen einen Funken, der über drei Stunden verblasst.
+- **Mehrere Stockwerke** wählst du über die Knöpfe am Rand – oder du ziehst das Haus auseinander (Knopf darüber, weit herauszoomen oder zwei Finger zusammenführen): Jedes Stockwerk zeigt seine Räume, Geräte und Leitungen; was das Stockwerk wechselt, läuft an einer Wand zusammen und als ein Bündel senkrecht durchs Haus. Scrollen, Ziehen oder die Pfeiltasten wählen ein Stockwerk, ein Tipp öffnet es.
+
+![Ansicht „Spatial“ mit auseinandergezogenen Stockwerken](../floors.png)
 
 Auf schwächeren Geräten zeichnet die Ansicht sparsamer; wer im System „Bewegung reduzieren“ eingestellt hat, sieht sie ohne Dauerbewegung.
 
@@ -51,7 +55,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 | Gruppe | Widgets |
 |---|---|
-| Übersicht | Uhr, Grundriss, Raum, Geräte und Probleme, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand |
+| Übersicht | Uhr, Grundriss, Raum, Geräte und Wächter, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand |
 | Daten | Wetter, Messwert (Zahl, Rundanzeige oder Balken), Stromverbrauch, Heizung |
 | Aktionen | Zuhause/Abwesend, Licht, Hausszene, Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe |
 | Gestaltung | Notiz, Überschrift |
@@ -65,7 +69,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 **Handy und großer Bildschirm** haben je eine eigene Anordnung. Ohne eigene Handy-Anordnung leitet ComfyOS sie von der breiten ab. Am großen Bildschirm blendet der Knopf links neben dem Umschalter die Seitenleiste aus.
 
-Widgets finden ihre Geräte über das, was diese können. Ein neu eingerichtetes Plugin taucht deshalb von selbst in den passenden Widgets auf. Das Grundriss-Widget trägt unten links einen Schalter für die **Effekte** (Lampenschein und Schallwellen) – dieselbe Einstellung wie der Knopf der Ansicht „Details“.
+Widgets finden ihre Geräte über das, was diese können. Ein neu eingerichtetes Plugin taucht deshalb von selbst in den passenden Widgets auf. Das Grundriss-Widget trägt unten links einen Schalter für die **Effekte** (Lampenschein und Schallwellen) – dieselbe Einstellung wie der Knopf „Effekte“ am Grundriss der Ansicht „Klassisch“.
 
 ## Kopfzeile auf jeder Seite
 

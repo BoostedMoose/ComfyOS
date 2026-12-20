@@ -161,6 +161,7 @@ class DeviceRegistry:
     def __init__(self) -> None:
         """Start empty; announcements and manual entities are added as they arrive."""
         self._announcements: dict[str, Announcement] = {}                   # by config topic
+        self._unconfirmed: set[str] = set()                                 # sources not heard again since a reconnect
         self._manual_entities: list[Entity] = []
         self._devices: dict[str, TrackedDevice] = {}                        # by device id
         self._state_listeners: dict[str, list[tuple[TrackedDevice, Translator]]] = {}
@@ -174,6 +175,7 @@ class DeviceRegistry:
 
     def announce(self, announcement: Announcement) -> None:
         """Take in what a config topic announces now; an announcement without entities removes the topic."""
+        self._unconfirmed.discard(announcement.source)
         if announcement.entities:
             if announcement.source in self._announcements or len(self._announcements) < MAX_ANNOUNCEMENTS:
                 self._announcements[announcement.source] = announcement
@@ -189,6 +191,23 @@ class DeviceRegistry:
     def forget_announcements(self) -> None:
         """Drop everything discovery announced (after the discovery prefix changed)."""
         self._announcements.clear()
+        self._unconfirmed.clear()
+        self._needs_rebuild = True
+
+    def mark_unconfirmed(self) -> None:
+        """A new session with the broker begins: every announcement counts as unconfirmed until its retained message
+        arrives again. A device removed while ComfyOS was not connected sends no empty message – it simply stays
+        silent."""
+        self._unconfirmed = set(self._announcements)
+
+    def drop_unconfirmed(self) -> None:
+        """Forget the announcements whose source was not heard again since ``mark_unconfirmed`` (call it once the
+        burst of retained messages after connecting is over)."""
+        if not self._unconfirmed:
+            return
+        for source in self._unconfirmed:
+            self._announcements.pop(source, None)
+        self._unconfirmed = set()
         self._needs_rebuild = True
 
     # -- grouping -------------------------------------------------------------
@@ -204,6 +223,14 @@ class DeviceRegistry:
         previous = self._devices
         announcements = list(self._announcements.values())
         entities = [entity for announcement in announcements if not announcement.is_fallback for entity in announcement.entities]
+        # A device a fallback source describes too keeps its other description only if that one shows it as something
+        # (a lamp, a contact …). Otherwise – every function unreadable – the fallback's description replaces it.
+        fallback_devices = {entity.device.identifier for announcement in announcements if announcement.is_fallback
+                            for entity in announcement.entities}
+        shown_devices = {entity.device.identifier for entity in entities
+                         if entity.device.identifier in fallback_devices and self._shows_device(entity)}
+        entities = [entity for entity in entities
+                    if entity.device.identifier not in fallback_devices or entity.device.identifier in shown_devices]
         described_devices = {entity.device.identifier for entity in entities}
         with_events = {entity.device.identifier for entity in entities if entity.platform == EVENT_PLATFORM}
         # A fallback source only fills in devices no other source describes (see Announcement.is_fallback) – and the
@@ -230,6 +257,18 @@ class DeviceRegistry:
                 self._devices[tracked.device_id] = tracked
         self._index_topics()
         return set(self._devices) != set(previous)
+
+    @staticmethod
+    def _shows_device(entity: Entity) -> bool:
+        """True if the entity can be translated and makes its device something of its own (not only a battery, a
+        setting or a further function)."""
+        if entity.platform in SILENT_PLATFORMS or entity.is_secondary:
+            return False
+        try:
+            translator = translator_for(entity, PLATFORM_TRANSLATORS)
+        except Unsupported:
+            return False
+        return translator.kind not in (None, "unknown")
 
     def _usable_translator(self, entity: Entity) -> Translator | None:
         """Return the translator for an entity, or None (with a note where the user should know)."""
@@ -351,16 +390,22 @@ class DeviceRegistry:
         self._asked_for_state.clear()
 
     def due_state_requests(self) -> list[StateRequest]:
-        """Return the requests for devices that have not reported any value yet. Each device is asked once."""
+        """Return the requests for devices that have not reported any value yet. Each device is asked once – with
+        every request its source names (Tasmota: the state and the sensor readings)."""
         due = []
+        is_silent: dict[str, bool] = {}                     # devices taken up in this round -> whether they are asked
         for announcement in self._announcements.values():
             for request in announcement.state_requests:
                 device_id = DEVICE_ID_PREFIX + safe_id_part(request.device_identifier, 80)
                 tracked = self._devices.get(device_id)
-                if tracked is None or device_id in self._asked_for_state:
+                if tracked is None:
                     continue
-                self._asked_for_state.add(device_id)
-                if not tracked.state:
+                if device_id not in is_silent:
+                    if device_id in self._asked_for_state:
+                        continue
+                    self._asked_for_state.add(device_id)
+                    is_silent[device_id] = not tracked.state
+                if is_silent[device_id]:
                     due.append(request)
         return due
 

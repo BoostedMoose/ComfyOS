@@ -41,6 +41,7 @@ SECRETS = ["storage_key", "passcode"]
 ACCESS = ("devices", "rooms", "scenes", "home")
 matter.SYNC_DELAY_SECONDS = 0.01
 matter.SAVE_DELAY_SECONDS = 0.01
+matter.SHUTDOWN_WAIT_SECONDS = 0.2
 
 
 def tar_archive(members: dict[str, bytes], links: dict[str, str] | None = None) -> bytes:
@@ -333,7 +334,23 @@ async def check_plugin() -> None:
     plugin.set_shared("hue:1", True)
     await until(lambda: len(helper.sent_of("endpoints")[-1]["endpoints"]) == 3, "lamp shared again")
     assert {item["number"] for item in helper.sent_of("endpoints")[-1]["endpoints"]} == {10, 11, 12}, "a device keeps its endpoint for good"
-    print("4 commands: through ComfyOS only; locked -> locked, not shared -> error, unreachable -> error; endpoint numbers are permanent")
+    # a slow command is answered "ok" before the controller gives up; refused later, the helper gets ComfyOS's values again
+    answer_seconds, real_command = matter.COMMAND_ANSWER_SECONDS, context.command
+
+    async def slow_refusal(device_id: str, state: dict) -> None:
+        """A device that answers late and then refuses."""
+        await asyncio.sleep(0.3)
+        raise DeviceUnreachable("antwortet zu spät")
+
+    matter.COMMAND_ANSWER_SECONDS, context.command = 0.05, slow_refusal
+    lists_before = len(helper.sent_of("endpoints"))
+    helper.feed({"type": "command", "id": 8, "number": 10, "state": {"on": True}, "fabric": 1})
+    await until(lambda: len(helper.sent_of("reply")) == 8, "early reply for a slow command")
+    assert helper.sent_of("reply")[-1] == {"type": "reply", "id": 8, "status": "ok"} and len(helper.sent_of("endpoints")) == lists_before
+    await until(lambda: len(helper.sent_of("endpoints")) > lists_before, "values sent again after the late refusal")
+    matter.COMMAND_ANSWER_SECONDS, context.command = answer_seconds, real_command
+    print("4 commands: through ComfyOS only; locked -> locked, not shared -> error, unreachable -> error; endpoint numbers are permanent;"
+          " slow commands are answered in time")
 
     # ----------------------------------------------------------------------- 5) commissioning, pairing code, controllers
     rows = ["1" * 21] * 21
@@ -413,7 +430,16 @@ async def check_plugin() -> None:
     assert len(helper.sent_of("start")[1]["endpoints"]) == 3 and helper.sent_of("start")[1]["bridge"]["passcode"] == passcode
     helper.feed({"type": "started"})
     await until(lambda: plugin.status()["connected"], "online again")
-    print("6 storage: written encrypted, handed back before start after a restart of the helper; passcode and share list stay")
+    helper.running = False                                      # the helper just ended; ComfyOS restarts it after a pause
+    assert not plugin.status()["connected"] and plugin.overview()["online"] is False, "Matter shown as running while the helper is down"
+    try:
+        await plugin.devices()
+        raise AssertionError("devices reported reachable while the helper is down")
+    except DeviceUnreachable:
+        pass
+    helper.running = True
+    print("6 storage: written encrypted, handed back before start after a restart of the helper; passcode and share list stay;"
+          " a helper that ended is not reported as running")
 
     # ----------------------------------------------------------------------- 7) controller
     node = {"type": "node", "node": "peer2", "online": True, "name": "Hue Bridge", "vendor": "Signify", "product": "BSB002", "serial": "x",
@@ -532,7 +558,15 @@ async def check_plugin() -> None:
     (again.data_dir / "matter.bin").write_bytes(b"CMS1" + b"\x00" * 64)
     restarted = await started_plugin(again)
     assert (again.data_dir / "matter.bin.unreadable").exists() and any("neu koppeln" in event for event in again.events)
-    await restarted.stop()
+    # stopping: the helper closes its nodes first, and what matter.js writes while closing is still kept
+    closing = asyncio.create_task(restarted.stop())
+    await until(lambda: again.helper.sent_of("shutdown"), "the helper is asked to close its nodes")
+    again.helper.feed({"type": "storage", "ops": [["bridge", "set", "sessions", "last", '"CLOSING-WRITE"']]})
+    again.helper.feed({"type": "stopped"})
+    await asyncio.wait_for(closing, 1.0)
+    reopened = storage.MatterStore(again.data_dir / "matter.bin", str(again.secrets.get("storage_key")))
+    reopened.load()
+    assert reopened.stored["bridge"]["sessions"]["last"] == '"CLOSING-WRITE"', "what matter.js writes while closing was lost"
 
     # a missing bundle is reported instead of starting anything
     missing = new_context()

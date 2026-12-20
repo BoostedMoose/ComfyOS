@@ -52,6 +52,22 @@
         ${v.installed ? `<button class="btn ghost danger" data-act="srvRemove" ${v.job_running || !v.sudo ? 'disabled' : ''}>Rückgängig machen</button>` : ''}</div>
       ${v.log ? `<pre class="tiny muted pre-box mt12">${HO.esc(v.log)}</pre>` : ''}`
   }
+  const SRV_POLL_MS = 3000
+  let srvTimer = null
+  // While a setup of the service runs: read its state every SRV_POLL_MS into the tile "Serversetup" (badge, log) –
+  // until it is done or the page is gone. If a request fails (ComfyOS restarts during the setup), it asks again.
+  function pollSrv(page) {
+    clearTimeout(srvTimer)
+    srvTimer = setTimeout(async () => {
+      if (!page.isConnected) return
+      let v = null
+      try { v = await HO.api('serversetup', { busy: false }) } catch (e) { /* ComfyOS is away for a moment: ask again */ }
+      const card = page.querySelector('#srvCard')
+      if (!page.isConnected || !card) return
+      if (v) card.innerHTML = srvHTML(v)
+      if (!v || v.job_running) pollSrv(page)
+    }, SRV_POLL_MS)
+  }
   /* ---------- Device administration: technical, collapsible lists – building blocks for the tiles of the plugins */
   const MSTATUS = { missing: ['bad', 'Fehlt auf der Bridge'], unreachable: ['warn', 'Nicht erreichbar'], check: ['warn', 'Prüfen'],
     ok: ['ok', 'OK'], new: ['accent', 'Neu'], removed: ['', 'Entfernt'], inbox: ['accent', 'Gefunden'] }
@@ -213,7 +229,7 @@
      belong to the real home and stay hidden (the server refuses them in the demo anyway). */
   function demoCardHTML() {
     return `<section class="card" id="demoCard"><div class="card-head"><div><div class="eyebrow">Ausprobieren</div><h3>Demo-Wohnung</h3></div>${HO.icon('home')}</div>
-        <p class="small muted">Eine Beispielwohnung mit Lampen, Heizung, Fenstern, Taster und Lautsprecher – zum Zeigen und Ausprobieren. Nur diese Sitzung wechselt in die Demo: deine eigene Wohnung, deine Automationen und deine Einstellungen bleiben unberührt und laufen weiter. „Demo beenden“ bringt dich zurück zu deinem Dashboard.</p>
+        <p class="small muted">Eine Beispielwohnung mit Lampen, Heizung, Fenstern, Taster und Lautsprecher – zum Zeigen und Ausprobieren. Nur diese Sitzung wechselt in die Demo: deine eigene Wohnung, deine Flows und deine Einstellungen bleiben unberührt und laufen weiter. „Demo beenden“ bringt dich zurück zu deinem Dashboard.</p>
         <div class="form-actions"><button class="btn primary" data-act="demoStart">${HO.icon('play', 'sm')} Demo-Wohnung ansehen</button></div></section>`
   }
   // Tab "Einstellungen" while this session is in the demo: only the card of the demo with its two buttons.
@@ -287,7 +303,7 @@
           <button class="btn-icon sm" data-copy="${HO.esc(u.url)}" aria-label="Kopieren">${HO.icon('copy', 'sm')}</button></div>`).join('')}</div>
         ${tls ? `<div class="https-box">
           <label class="check"><input type="checkbox" id="httpsOn" ${tls.enabled ? 'checked' : ''}><span><b>HTTPS verwenden</b> <span class="muted small">(verschlüsselt, Port ${tls.https_port}; HTTP leitet dann um)</span></span></label>
-          <div class="small muted check-note">${tls.active ? `${HO.icon('lock', 'sm')} Diese Verbindung ist verschlüsselt.` : tls.enabled ? 'Eingeschaltet – wirkt nach dem Neustart.' : '<b>Empfohlen:</b> Aus – Passwort und Sitzung gehen unverschlüsselt durchs WLAN und könnten dort mitgelesen werden.'}
+          <div class="small muted check-note">${tls.active ? `${HO.icon('lock', 'sm')} Diese Verbindung ist verschlüsselt.` : tls.enabled ? 'Eingeschaltet – wirkt nach dem Neustart.' : 'Aus – Passwort und Sitzung gehen unverschlüsselt durchs WLAN und könnten dort mitgelesen werden. <b>Empfohlen:</b> einschalten.'}
             ${tls.cert && tls.cert.self_signed ? ` Selbst signiertes Zertifikat (gültig bis ${HO.esc(tls.cert.not_after)}): Der Browser fragt je Gerät einmal nach – „Trotzdem fortfahren“ bzw. „Zertifikat anzeigen → vertrauen“.` : ''}
             ${tls.cert && tls.cert.sha256 ? `<details class="mt6"><summary class="ptr">Fingerabdruck zum Vergleichen</summary><code class="wrap-any">${HO.esc(tls.cert.sha256)}</code></details>` : ''}</div>
           ${tls.launcher ? '' : `<div class="notice mt10">${HO.icon('info', 'sm')}<div>ComfyOS wurde noch über den alten Startbefehl gestartet. Damit HTTPS wirkt, einmal das <b>Serversetup</b> erneut ausführen (Pi) bzw. <code>start.sh</code>/<code>start.bat</code> neu starten.</div></div>`}
@@ -318,7 +334,7 @@
 
       <section class="card" id="accentCard"><div class="card-head"><div><div class="eyebrow">Darstellung · Pro</div><h3>Akzentfarbe</h3></div>${HO.icon('palette')}</div>
         <p class="small muted">Die Akzentfarbe bestimmt Buttons, Links und Hervorhebungen in ComfyOS.</p>
-        <div id="accentPicks" class="chips m0 mt12 mb12">
+        <div id="accentPicks" class="chips mt12 mb12">
           ${['#109482','#e1878a','#2196f3','#9c27b0','#e91e63','#ff9800','#4caf50','#f44336','#607d8b',''].map(c => {
             const active = (s.accent_color || '') === c
             return c
@@ -381,8 +397,13 @@
     // the tiles that load later show what they showed last until their fresh content arrives
     for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
     mountGrid(page, s, 'system')
-    // from the hint of a new version on the home page: straight to the tile "Update"
-    if (/(^|&)show=update(&|$)/.test(HO.hashParams || '')) { const card = page.querySelector('#updateCard'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' }) }
+    // from the hint of a new version on the home page or its push: straight to the tile "Update" – once; the parameter
+    // then leaves the address, otherwise every redraw (accent colour, password, refresh) jumped back to the tile
+    if (page.isConnected && /(^|&)show=update(&|$)/.test(HO.hashParams || '')) {
+      const card = page.querySelector('#updateCard'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' })
+      HO.hashParams = HO.hashParams.split('&').filter(p => p && p !== 'show=update').join('&')
+      history.replaceState(null, '', '#settings' + (HO.hashParams ? '?' + HO.hashParams : ''))
+    }
     if (srv.job_running) pollSrv(page)
     loadSysInfo(page)
     loadSessions(page)
@@ -728,11 +749,14 @@
         try {
           if (t.dataset.map) {
             const r = await HO.api('home/mapping', { method: 'PUT', body: { [t.dataset.map]: t.value || null } })
+            Array.prototype.forEach.call(t.options, o => { o.defaultSelected = o.selected })   // the state that applies now
             HO.syncToast(r.sync, 'Zuordnung gespeichert')
           } else if (t.id === 'httpsOn') {
             await switchHttps(t.checked, false)
+            t.defaultChecked = t.checked
           } else if (t.id === 'upAuto') {
             const r = await HO.api('update/auto', { method: 'POST', body: { on: t.checked } })
+            t.defaultChecked = t.checked
             HO.toast(r.auto ? 'Automatische Suche eingeschaltet – einmal täglich' : 'Automatische Suche ausgeschaltet')
           } else if (t.id === 'upFile' && t.files[0]) {
             HO.toast('Lade hoch …', 'info', 2000)
@@ -740,13 +764,13 @@
             HO.toast(`Paket ${info.version} bereit`); rerender()
           } else if (t.id === 'licFile' && t.files[0]) {
             if (t.files[0].size > 8192) { t.value = ''; throw new Error('Das ist keine ComfyOS-Lizenzdatei.') }
-            page.querySelector('#licText').value = (await t.files[0].text()).trim()
+            page.querySelector('#licText').value = (await HO.readText(t.files[0])).trim()
             t.value = ''
             HO.toast('Lizenzdatei geladen – jetzt „Einlösen“ tippen')
           } else if (t.id === 'accentCustom') {
             const r = await HO.api('settings/accent', { method: 'PUT', body: { color: t.value } }); HO.applyAccent(r.accent_color || ''); rerender()
           } else if (t.id === 'migrateImport' && t.files[0]) {
-            const pw = await HO.prompt('Passwort des Umzugspakets', '', { label: 'Passwort', ok: 'Weiter' })
+            const pw = await HO.prompt('Passwort des Umzugspakets', '', { label: 'Passwort', ok: 'Weiter', secret: true, max: 200 })
             if (!pw) { t.value = ''; return }
             if (!await HO.confirm('Umzugspaket einspielen? Einstellungen und Daten werden überschrieben. ComfyOS startet danach neu.', { ok: 'Einspielen', danger: true })) { t.value = ''; return }
             HO.toast('Wird eingespielt …', 'info', 3000)
@@ -760,7 +784,12 @@
             HO.toast(`Wiederhergestellt: ${r.restored.join(', ')}`, 'ok', 5000)
             await HO.api('restart', { method: 'POST' }); waitForRestart(null)
           }
-        } catch (err) { HO.toast(err.message, 'bad', 5000) }
+        } catch (err) {
+          // a switch or choice that did not go through shows the state that still applies
+          if (t.dataset.map) Array.prototype.forEach.call(t.options, o => { o.selected = o.defaultSelected })
+          else if (t.id === 'httpsOn' || t.id === 'upAuto') t.checked = t.defaultChecked
+          HO.toast(err.message, 'bad', 5000)
+        }
       }
       page.onclick = async e => {
         const ab = e.target.closest('[data-accent]')
@@ -867,23 +896,28 @@
           else if (act === 'backupDel') { if (await HO.confirm(`Backup „${t.dataset.file}“ löschen?`, { ok: 'Löschen', danger: true })) { await HO.api(`backups/${encodeURIComponent(t.dataset.file)}`, { method: 'DELETE' }); HO.toast('Gelöscht'); loadBackups(page) } }
           else if (act === 'exportLogs') { location.href = '/api/logs/export' }
           else if (act === 'migrateExport') {
-            const pw = await HO.prompt('Passwort für das Umzugspaket', '', { label: 'Passwort (zum Entschlüsseln auf der Zielinstallation)', ok: 'Exportieren' })
+            const pw = await HO.prompt('Passwort für das Umzugspaket', '', { label: 'Passwort (zum Entschlüsseln auf der Zielinstallation)', ok: 'Exportieren', secret: true, max: 200 })
             if (!pw) return
             const r = await fetch('/api/backups/migrate/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) })
-            if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'Export fehlgeschlagen') }
-            const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'comfyos-migration.zip'; a.click(); URL.revokeObjectURL(a.href)
+            if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === 'string' && e.detail ? e.detail : 'Export fehlgeschlagen') }
+            // the link is in the page while it is clicked and the address lives a moment longer – Safari loads it only then
+            const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'comfyos-migration.zip'
+            document.body.appendChild(a); a.click(); a.remove()
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000)
           }
         } catch (err) { HO.toast(err.message, 'bad', 5000) }
       }
     },
-    // Leave the page: tear down timers, live subscription and tile grid.
+    // Leave the page: tear down timers, live subscription, tile grid and the floor plan editor – first what must never
+    // stay behind, then what is only kept for the next visit (a failure there leaves the rest torn down).
     destroy() {
       sysGen++
-      keepLate(document.getElementById('page'))
       clearTimeout(srvTimer); clearTimeout(liveTimer); clearInterval(sysTimer); if (liveOff) { liveOff(); liveOff = null }
-      if (grid) grid.destroy()
-      grid = null; HO.plugins.onChange = null
       closePlan()
+      HO.plugins.onChange = null
+      if (grid) grid.destroy()
+      grid = null
+      keepLate(document.getElementById('page'))
     }
   }
 })(window.HO)

@@ -550,15 +550,6 @@
     for (let i = list.length; i < n; i++) list.push(make(i))
     return list
   }
-  // Liegt der Punkt im Vieleck? (Strahl-Verfahren)
-  function within(poly, x, y) {
-    let hit = false
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]
-      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit
-    }
-    return hit
-  }
   /* Add a line of width 2·r with round joins and ends to the path of `c` – as areas to fill: a circle on every point
      and a rectangle along every piece, all with the same sense of rotation, so the nonzero rule fills their union
      once (a `globalAlpha` below 1 takes away evenly, like one stroke). Since 0.32.3 everything that is punched out of
@@ -3012,13 +3003,17 @@
         // object, and every view holds several large ones – after a few page changes Firefox ran out of room on the
         // graphics card and drew every canvas in software (dev/perf.md, "0.33.2")
         const drop = cv => { if (cv && cv.getContext) { cv.width = 0; cv.height = 0 } }
-        for (const cv of [canvas, edgeCanvas, glaze, glazeMask]) drop(cv)
+        for (const cv of [canvas, edgeCanvas, glaze, glazeMask, gridCanvas]) drop(cv)
         for (const name in stencils) drop(stencils[name].cv)
+        for (const key in cuts) drop(cuts[key].cv)   // the silhouettes of the plan symbols (since 0.41.0)
         for (const id in lampSeen) { drop(lampSeen[id].cv); drop(lampSeen[id].bake); drop(lampSeen[id].halo) }
         for (const key in paneFields) { const img = paneFields[key] && paneFields[key].img; if (img) { drop(img.fxCopy); drop(img) } }
       }
     }
   }
 
-  HO.weatherFx = { mount, preset, KINDS, LABELS, REDUCED, PIXELS, stats }
+  // `cast` (since 0.41.0): what the view "Spatial" needs to throw the light of a lamp the same way – what a point sees
+  // and the figures of the light of a lamp
+  HO.weatherFx = { mount, preset, KINDS, LABELS, REDUCED, PIXELS, stats,
+    cast: { visible, barred, LIGHT: LAMP_LIGHT, HALO: LAMP_HALO, HALF: LAMP_HALF, REACH: LAMP_R, SEED: LAMP_SEED, AMBIENT: LAMP_AMBIENT, OUT: LAMP_OUT, GLASS, EASE: LAMP_EASE, DAY: LAMP_DAY } }
 })(window.HO)

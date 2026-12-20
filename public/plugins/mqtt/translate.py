@@ -15,8 +15,10 @@ buttons have no such key: they become *labelled* capabilities of their device (s
 
 Templates are never evaluated. Home Assistant configurations use Jinja2 templates to pick a
 value out of a message. This plugin understands the one form nearly all devices use,
-``{{ value_json.some.key }}``, by reading it as a path into the JSON message. Anything else
-raises :class:`Unsupported`, and the entity is listed as "not supported" in the tile.
+``{{ value_json.some.key }}``, by reading it as a path into the JSON message – also behind the
+guard Zigbee2MQTT puts around it, ``{% if "key" in value_json %}{{ value_json["key"] }}{% endif %}``
+(a missing key gives no value either way). Anything else raises :class:`Unsupported`, and the
+entity is listed as "not supported" in the tile.
 
 Units ComfyOS expects: brightness and positions in per cent, temperatures in °C, white tones
 in mirek, colours as CIE xy. A cover position of 0 means open and 100 means closed.
@@ -93,6 +95,7 @@ BINARY_SENSOR_CLASSES = {
     "smoke": ("smoke", STATE_ALARM),
     "gas": ("smoke", STATE_ALARM),
     "carbon_monoxide": ("smoke", STATE_ALARM),
+    "moisture": ("sensor", STATE_ALARM),    # a water leak detector raises an alarm – as a sensor, never as a smoke detector
     "presence": ("presence", STATE_PRESENT),
 }
 
@@ -104,6 +107,10 @@ COLOR_MODES_RGB = ("rgb", "rgbw", "rgbww")
 _JSON_PATH_TEMPLATE = re.compile(
     r"""^\{\{\s*value_json((?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^'\]]*'|"[^"\]]*"|\d+)\s*\])+)\s*\}\}$""")
 _JSON_PATH_STEP = re.compile(r"""\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'([^'\]]*)'|"([^"\]]*)"|(\d+))\s*\]""")
+# Zigbee2MQTT's form: {% if "key" in value_json %}{{ value_json["key"] }}{% endif %} – a path behind a guard that only
+# asks whether the first key is there.
+_GUARDED_PATH_TEMPLATE = re.compile(
+    r"""^\{%\s*if\s+(?:'([^'"]+)'|"([^'"]+)")\s+in\s+value_json\s*%\}\s*(\{\{[^%]*\}\})\s*\{%\s*endif\s*%\}$""")
 _RAW_VALUE_TEMPLATE = re.compile(r"^\{\{\s*value\s*\}\}$")
 _COMMAND_PLACEHOLDER = re.compile(r"\{\{\s*(?:value|position)\s*\}\}")
 _NOT_A_KEY_CHARACTER = re.compile(r"[^a-z0-9]+")
@@ -158,6 +165,8 @@ def parse_value_template(template: Any) -> ValuePath:
 
     No template and ``{{ value }}`` mean "the whole payload" (an empty path).
     ``{{ value_json.state }}`` becomes ``("state",)``, ``{{ value_json['a'][0] }}`` becomes ``("a", 0)``.
+    Zigbee2MQTT's ``{% if "state" in value_json %}{{ value_json["state"] }}{% endif %}`` becomes ``("state",)``:
+    the guard only asks for the key the path starts with, and a missing key gives no value here too.
     Raises Unsupported for every other template.
     """
     if template is None or template == "":
@@ -167,9 +176,24 @@ def parse_value_template(template: Any) -> ValuePath:
     text = template.strip()
     if _RAW_VALUE_TEMPLATE.match(text):
         return ()
+    guarded = _GUARDED_PATH_TEMPLATE.match(text)
+    if guarded is not None:
+        guard_key = guarded.group(1) if guarded.group(1) is not None else guarded.group(2)
+        path = _json_path(guarded.group(3))
+        if not path or path[0] != guard_key:          # None, the whole payload, or a path the guard does not ask for
+            raise Unsupported("Vorlage nicht lesbar")
+        return path
+    path = _json_path(text)
+    if path is None:
+        raise Unsupported("Vorlage nicht lesbar")
+    return path
+
+
+def _json_path(text: str) -> ValuePath | None:
+    """Read ``{{ value_json<steps> }}`` as a path into the JSON message; None for anything else."""
     match = _JSON_PATH_TEMPLATE.match(text)
     if match is None:
-        raise Unsupported("Vorlage nicht lesbar")
+        return None
     path: list[Any] = []
     for step in _JSON_PATH_STEP.finditer(match.group(1)):
         attribute, single_quoted, double_quoted, index = step.groups()
@@ -305,6 +329,30 @@ def value_channel(config: Mapping[str, Any], state_topic_key: str, template_key:
     return ValueChannel(state_topic=_topic(config, state_topic_key), value_path=parse_value_template(config.get(template_key)),
                         command_topic=command_topic, command_template=command_template,
                         qos=_qos(config), retain=bool(config.get("retain")))
+
+
+def optional_value_channel(config: Mapping[str, Any], state_topic_key: str, template_key: str, command_topic_key: str,
+                           command_template_key: str = "command_template") -> ValueChannel | None:
+    """Read a value channel the entity can do without (the speed of a fan, its mode).
+
+    Returns None when its value template is not a plain path: then only this value is missing,
+    not the whole entity.
+    """
+    try:
+        return value_channel(config, state_topic_key, template_key, command_topic_key, command_template_key)
+    except Unsupported:
+        return None
+
+
+def _optional_path(template: Any) -> ValuePath | None:
+    """Return the path of a value template, or None when it cannot be read (for values an entity can do without)."""
+    try:
+        return parse_value_template(template)
+    except Unsupported:
+        return None
+
+
+_NO_CHANNEL = ValueChannel(state_topic=None, value_path=(), command_topic=None)     # a value the entity does not offer
 
 
 def _text_options(values: Any) -> tuple[str, ...]:
@@ -686,12 +734,23 @@ class CoverTranslator(Translator):
 
     def __init__(self, entity: Entity) -> None:
         """Read position, state and command topics and the device's position scale (Home Assistant: 100 = open by
-        default, devices may reverse it). Raises ``Unsupported`` without any topic."""
+        default, devices may reverse it). A position or state template that cannot be read only drops that topic
+        (Zigbee2MQTT describes the state of motors that report "running" with logic). Raises ``Unsupported`` without
+        any topic, or when neither the position nor the state can be read."""
         super().__init__(entity)
         self._position_topic = _topic(self.config, "position_topic")
-        self._position_path = parse_value_template(self.config.get("position_template"))
+        position_path = _optional_path(self.config.get("position_template"))
         self._state_topic = _topic(self.config, "state_topic")
-        self._state_path = parse_value_template(self.config.get("value_template"))
+        state_path = _optional_path(self.config.get("value_template"))
+        if (self._position_topic or self._state_topic) and not (
+                (self._position_topic and position_path is not None) or (self._state_topic and state_path is not None)):
+            raise Unsupported("Vorlage nicht lesbar")
+        if position_path is None:
+            self._position_topic = None             # read open/closed from the state topic instead
+        if state_path is None:
+            self._state_topic = None
+        self._position_path: ValuePath = position_path or ()
+        self._state_path: ValuePath = state_path or ()
         self._command_topic = _topic(self.config, "command_topic")
         self._set_position_topic = _topic(self.config, "set_position_topic")
         if render_command_template(self.config.get("set_position_template"), "0") is None:
@@ -843,10 +902,12 @@ class LightTranslator(LampTranslator):
         return int(max(1 if device_brightness > 0 else 0, min(100, percent)))
 
     def _read_on(self, value: Any) -> bool | None:
-        """Compare a payload with the configured on and off payloads; ``None`` if it is neither."""
-        if same_payload(value, self.config.get("payload_on", "ON")):
+        """Compare a payload with the configured on and off states (by default the command payloads); ``None`` if it is
+        neither. Separate states come from devices described by hand that report differently than they are
+        switched."""
+        if same_payload(value, self.config.get("state_on", self.config.get("payload_on", "ON"))):
             return True
-        if same_payload(value, self.config.get("payload_off", "OFF")):
+        if same_payload(value, self.config.get("state_off", self.config.get("payload_off", "OFF"))):
             return False
         return None
 
@@ -1009,7 +1070,9 @@ class FanTranslator(Translator):
     kind = "switch"
 
     def __init__(self, entity: Entity) -> None:
-        """Read the topics for on/off, speed and preset mode. Raises ``Unsupported`` without any topic."""
+        """Read the topics for on/off, speed and preset mode. A speed or mode whose template cannot be read is left
+        out (Zigbee2MQTT maps fan modes to speeds with logic); on/off stays. Raises ``Unsupported`` without any topic
+        or when on/off cannot be read."""
         super().__init__(entity)
         self._power = value_channel(self.config, "state_topic", "state_value_template", "command_topic")
         if self._power.state_topic is None and self._power.command_topic is None:
@@ -1017,8 +1080,8 @@ class FanTranslator(Translator):
         self._payload_on = self.config.get("payload_on", "ON")
         self._payload_off = self.config.get("payload_off", "OFF")
 
-        self._speed = value_channel(self.config, "percentage_state_topic", "percentage_value_template",
-                                    "percentage_command_topic", "percentage_command_template")
+        self._speed = optional_value_channel(self.config, "percentage_state_topic", "percentage_value_template",
+                                             "percentage_command_topic", "percentage_command_template") or _NO_CHANNEL
         self._slowest = int(to_number(self.config.get("speed_range_min")) or 1)
         self._fastest = int(to_number(self.config.get("speed_range_max")) or 100)
         if self._fastest < self._slowest:
@@ -1026,9 +1089,10 @@ class FanTranslator(Translator):
         self._has_speed = self._speed.state_topic is not None or self._speed.command_topic is not None
         self._speed_key = value_key(entity, "speed")
 
-        self._mode = value_channel(self.config, "preset_mode_state_topic", "preset_mode_value_template",
-                                   "preset_mode_command_topic", "preset_mode_command_template")
-        self._modes = _text_options(self.config.get("preset_modes"))
+        mode = optional_value_channel(self.config, "preset_mode_state_topic", "preset_mode_value_template",
+                                      "preset_mode_command_topic", "preset_mode_command_template")
+        self._mode = mode or _NO_CHANNEL
+        self._modes = _text_options(self.config.get("preset_modes")) if mode is not None else ()
         self._mode_key = value_key(entity, "mode")
 
     @property

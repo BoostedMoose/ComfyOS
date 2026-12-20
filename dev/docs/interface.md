@@ -4,6 +4,62 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since the audit of 20.12.2026 – core helpers
+
+- **`HO.go`** builds `#page` as a fresh element instead of `cloneNode(false)`, so marks a page leaves on it
+  (`data-plugins-bound`, `data-flow-groups-bound`) no longer carry over to the next page.
+- **`HO.prompt`** returns `null` on every kind of close (cancel, X, tap beside it, Escape, pulled down) and takes the options
+  `secret` (password field) and `max` (length limit, default 40).
+- **`HO.readText(blob)`** reads a file through `FileReader` – the rule instead of `Blob.text()`, which Safari 13 lacks.
+- **System page:** the server setup is polled through `pollSrv`/`srvTimer` (`js/settings.js`) while a job runs.
+
+## Since 0.41.0 – "Spatial": floors pulled apart, the spine, satellites
+
+- **Floors pulled apart** (`spatial.js`, `explode`, `pointAt`, `openFloor`, `floorUnder`): the button above the floor switch
+  (`data-sp-apart`), zooming out at the limit or pinching in pulls the floors apart (`boom` 0…1, `SPREAD`); the eye steps
+  back until the whole stack fits (`farS`, worked out in `fit()`), looks down flatter (`FLAT`), rests at the middle of the
+  stack and leans a little towards the floor pointed at (`lift`). Wheel, dragging, arrow keys and the switch point at a
+  floor; a tap, Enter or pinching out opens it: the model is built for it, the eye stays, the floors close, and what
+  stands on the opened floor grows in (`fresh`: heights scale up in `P`, light, lines and devices fade in).
+- **The other floors** are models of their own (`subOf(floor)` = `build()` for that floor, built when first pulled apart,
+  kept until the scene is built anew; the floor left behind becomes one of them): `drawStorey` shows rooms with names,
+  low walls, the light of lamps, devices and the data lines laid by the same router. A floor that is neither shown nor
+  pointed at is drawn in dashes. Floors below are drawn before the floor shown, floors above after it.
+- **The spine** (`buildSpine`, `drawSpine`; wish of the operator: no jump through the ceiling at the hub, not over the
+  stairs, but one bundle through a wall that reads as a spine): every line that changes the floor – device to a hub of
+  another floor, hub to ComfyOS on another floor – runs on its floor to ONE place at a wall, the same in every model
+  (the wall point of the floor of ComfyOS nearest to ComfyOS that lies inside all floors the bundle passes), and
+  upright from there. The spine is the lines themselves, no element of its own (second wish): `M.spine.runs` holds one
+  upright piece per hub – whatever the floor and kind of its devices – plus one for all hubs on their way to ComfyOS
+  (`~`), side by side along the wall at the pitch of a band (the first build had one per floor, hub and kind: a tangle
+  around ComfyOS); the place keeps three cells away from ComfyOS. `drawSpine`
+  strokes them like the lines on the floor (quiet at rest, bright while a signal travels or the device is chosen; at
+  rest one storey up and down from the floor shown). A hub of another floor carries `gate`; a net to it ends at the foot of
+  its piece (`net.run`, `net.end`) and the path of a device goes on up or down it. On the floor of the hub the line
+  runs on from the foot of the piece to the hub as one line of its own (`feeds`, net `^`).
+- **Satellites** (`st.facts` from `overview.spatialFacts`, `drawSats`, `placeSats`, `drawFactLines`): the view has no
+  capsule any more; home/away and the figures flagged `bar` in `panelFacts` stand as buttons `.sp-sat` on the ring of
+  the day (projected like the ring, so they turn with the scene) and circle it slowly (one turn in four minutes; still under pointer or focus, while one is chosen, with
+  reduced motion; kept inside the frame). A satellite with devices (`ids`) is a selection `{type: 'fact'}`: arcs to
+  the nodes, their data lines glow (`hot`), the readout lists the rows and "Alle anzeigen" calls `opts.onFact` (the
+  list sheet of the capsule); one without devices calls `onFact` at once (`hub` → "Schaltzentrale"). The buttons are
+  updated in place, never replaced, so a counting figure does not take a button from under a finger. A waiting
+  update is a satellite too (`update`, only while `ov.update.version` is set; opens the system page), like the
+  pinboard with something new.
+- **The ring as time axis** (`st.marks` from `overview.spatialMarks`, `drawMarks`): sunrise and sunset carry their
+  time; a weather warning of today is an arc over its hours with its name (`kind: 'warn'`); the switching points of
+  the active heating plan are ticks, the next one names time and temperature (`kind: 'heat'`, read once per visit by
+  `loadSpatialHeat` over the routes of the heating page – no new route). The texts step back while the floors are apart.
+- **Comets** (`comet`, `drawComets`, `land`): an event – a report of a contact, motion detector, smoke detector or
+  presence, a button, a starting flow (from ComfyOS) – flies in an arc to the ring, to the present time, goes out in
+  a ring and leaves an ember there that fades within three hours (40 at most, kept in memory only). With reduced
+  motion and on the economical tier only the ember appears.
+- **Figures per floor** (`drawTags`, `placeTags`, `.sp-tags`): while the floors are apart each floor carries small
+  satellites beside it – lamps on, windows open there (from the `ids` of the facts `lights` and `open` and the
+  places in the plan). Not tappable: a tap opens the floor.
+- **Tracks:** lines that share a straight run keep one fixed place in the band for the whole run (average rank), a door is
+  a run of its own; places change only at turns.
+
 ## Since 0.40 – three views, the view "Spatial", start view, the editor as a tab
 
 - **Three views** (`js/overview.js`): the switch shows "Spatial" (Pro), "Klassisch", "Widgets". Internally there are still
@@ -20,25 +76,43 @@ when something was added.
   `spatial_view`, gated in the interface only – it reads nothing Basic does not get): one canvas with a projection of its
   own (yaw, elevation, zoom), model from `HO.floorplan.floorsOf/computeFaces/assign/flatten`. Rooms glow in lamp light and
   temperature; every device has a trace to its hub (`HO.hubs.of`), the hubs a backbone to ComfyOS. **Routing like a
-  circuit board** (`buildRoutes`, rewritten in 0.40.1): the lines lie **on the floor** (`ZF`). Every hub has **one line
-  per kind of device** and every device branches off the line of its kind, so a band never holds more lines than there
-  are kinds (every device still has a path of its own for the dots – the paths of one kind lie on each other). A line
-  **finds its way through the home**: `buildPortals` collects doors and passages (cost 0) and, per pair of rooms without
-  one, the longest shared wall (cost `WALL`, a last resort); `waysTo` searches the shortest way from every passage to a
-  hub. Per hub a tree: the bundle of a room hangs on the passage the room is left by (a "station"), a station on the
-  next one, the last on the side of the hub it arrives at (an "end"). Inside a room the lines run **along the wall of the passage** the room is left by, like cables along a wall: a
-  device reaches that way at right angles and never runs away from the passage first; in the hub's own room it runs
-  straight onto the axis of the hub. A device on a wall or at a window counts to the nearest room (`faceAt` in
-  `buildNodes`). **Every line has one fixed lane in the whole home** (`lanes`: hub by hub, kind by kind, `PITCH` apart),
-  so a band never shifts sideways – a line turns only where its way turns: with one corner, or, when two passages lie
-  only a little aside, straight on with one short step at 45° (`elbow`). Behind a passage a line runs straight on up to the row of its next
-  target and turns once (`reach`); the band of a hub arrives centred on it and parallel (`aim`, `T.mid`; only a band
-  wider than the hub draws together, within `NECK`), and every corner is rounded (`roundPath`) – never a hard edge.
+  circuit board** (`buildRoutes`, rewritten in 0.41.0 – wish of the operator: tidy bands, one grid, never along a
+  wall): the lines lie **on the floor** (`ZF`). Every hub has **one line per kind of device** and every device branches
+  off the line of its kind (every device still has a path of its own for the dots – the paths of one kind lie on each
+  other). **All lines lie on one grid** (`buildGrid`: points every `STEP` = 0.5 cells at whole multiples in plan
+  coordinates, joined level, upright and at 45°). `M.solid` is every piece of wall without doors and passages
+  (`HO.floorplan.castSegments`, shared with the light of the floor plan). A point costs more the nearer a wall is
+  (`pen`: on a wall `WALL`, under 0.45 cells much, under 0.95 a little) and very much outside the home, so a line keeps
+  to the middle of a room, **never follows a wall**, never leaves the home and passes a wall only through a door – or,
+  as a last resort (`WALL` = 1e4), where no door leads at all. `seek` is a Dijkstra search over (point, direction): a
+  turn costs (`BEND`: 45° little, 90° more, 135° much, never back), and a step other lines already use costs less (half
+  for a line of the same hub), so **lines gather into bands**. A line is a tree: device by device, the nearest first,
+  finds the cheapest way to what is already laid (`net.par`, `net.far`). **Lines that share a step lie side by side**,
+  tightly packed around the grid line (`G.lane`, `PITCH` apart; in a door the band draws together to fit). Their order
+  follows where they go (`sideOf`): of two lines that run the same way, the one that turns off to the left further on
+  lies on the left, so they part without crossing; lines to the same hub keep a fixed order by kind; lines running
+  against each other keep to their right. `lanePath` turns the steps into the path: where the way turns, the line turns
+  where its two moved pieces meet; where its place in the band changes on a straight run it steps over at 45°. A device
+  steps onto the grid along the same directions (`floorSeeds`, `doglegs`); a device on a wall or at a window counts to
+  the nearest room (`faceAt` in `buildNodes`). The lines end at the rim of their hub (`RIM`), and every corner is
+  rounded (`roundPath`) – never a hard edge.
+  A hub on another floor counts to the room under (or above) it on the floor shown: its lines rise there. A group whose
+  members hang on different hubs has one line to each of them (`M.lineOf`: the line a device's dots travel on). The model
+  is built anew only when the content of the plan, the floor or the set of devices changes – not on every refresh; the
+  camera returns to the opening view only with a new floor or a changed plan. Choosing a device, group or hub keeps the
+  view; only a room is framed (both since the audit of 20.12.2026).
   **At rest the lines are quiet** (`drawTraces`): all of them in one faint stroke (`M.idle`, every piece once, so lines
   that lie on each other do not add up); a line lights up only while a signal travels on it (`n.lit`, set in `send`,
   fading for half a second) or when it belongs to the selection. Only a device on the
-  ceiling (`CEILING`: lamp, smoke detector) leaves the floor: its line crosses the ceiling, comes down the nearest wall
-  of its room (`wallPoint`) and turns onto the floor in a curve. The backbone of a hub to ComfyOS runs the same way as a
+  ceiling (`CEILING`: lamp, smoke detector) leaves the floor: its line crosses the ceiling, comes down the wall it
+  faces and runs **head-on away from that wall** onto the grid (`wallSeeds`, since 0.41.0 – it never follows the wall).
+  **Light as in the floor plan** (since 0.41.0, `feedLights`, `drawLights`, `drawGlow`): thrown from the lamp against
+  the walls with `HO.weatherFx.cast` (`visible`, the figures `LAMP_*`) – walls throw shadows, an open door or passage
+  lets a cone through, a window lets it through dimmed (`buildCast`, the rules of `castNow`); colours, brightness,
+  easing and running effects as there. The outline of what a lamp sees keeps the true perspective, the fade is a radial
+  gradient in plan units laid under the canvas for the fill (`plane`, `shed`). In space three faint layers between
+  floor and lamp fill the air (above door height nothing passes) and the walls the lamp sees take its colour; the
+  economical tier gets the floor light alone, from one point. **Walls fade towards the top** (`drawWalls`). The backbone of a hub to ComfyOS runs the same way as a
   kind of its own. **Instruments** (plain text at the edges, `drawInst`): consumption, since 0.40.1 "Klima" (mean of the
   rooms, radiators heating, windows open) and "Netz" (messages of the last minute, every hub with its devices and its
   share of the messages; `.sp-more`, hidden on phones and low windows), flows and the trace. Live messages
@@ -105,7 +179,8 @@ operator: everything in Basic; shown in the app and as push; limits per device t
   draws anew (`schedulePartial`).
 - **Where a notice shows** – no new component, the existing places of a fault:
   - the flags of the device dialog (`HO.devIssues` adds `HO.alerts.issues(d)`) with "Ausblenden" (`data-alert-dismiss`);
-    notices that repeat a flag of their own (no contact, battery, fault, alarm, window open while away) are left out there;
+    notices that repeat a flag of their own (no contact, battery, fault, alarm) are left out there (until 0.41.0 also
+    "window open while away" – "Handlungsbedarf" named it);
   - the floor plan marks the device like a fault (`deviceMarks`, `markSpots`; docked ones `ind-warn`);
   - "Handlungsbedarf" on the home page (`issuesOf` adds `HO.alerts.summary()`; more than two become "N Hinweise der Wächter");
     since 0.37.1 the classic home page leaves them out there (`issuesOf(ov, true)`) – they have the key figure "Wächter"
@@ -114,6 +189,17 @@ operator: everything in Basic; shown in the app and as push; limits per device t
     The view "Grundriss" has the same figure (`panelFacts` id `alerts`, in the capsule only while there is a notice);
     the widget view keeps them in "Handlungsbedarf". A tap opens `HO.alerts.sheet()`: the notices (`noticeList`, the rows of the
     tile) with "Ausblenden", "Wächter einstellen" (to the system page) and "Fertig";
+  - **since 0.41.0 the watchers are the only warning** (wish of the operator: "die Warnungen brauchen wir nicht mehr"):
+    "Handlungsbedarf" is gone everywhere – `issuesOf`, `deviceTrouble`, `HO.home.issues` and the handler
+    `data-act="issues"` are removed. "Geräte online" on the classic home page is a plain count (`div.stat.stat-online`);
+    in `panelFacts` the warning figure `issues` ("Probleme") became the neutral `devices` ("Geräte online", icon `device`,
+    never `bar` – so neither in the capsule nor among the satellites of "Spatial"); in the "Schaltzentrale" a tap lists every
+    device, those without contact first. The widget `status` ("Geräte und Wächter", type name and setting `list` unchanged)
+    shows the ring of the devices online and, instead of "Handlungsbedarf", `HO.alerts.stat()` with `HO.alerts.summary()`
+    (every notice still shown; three and more as one line); `list` lists the notices (`noticeRow`: at their device, else a
+    row with `data-act="alerts"`), the text opens `HO.alerts.sheet()`. What the old figure covered and the watchers did
+    not – a broken heating sync ("Magenta-Sync gestört") – is the built-in watcher `sync` (backend.md). The filter chip
+    "Probleme" of the device list and the flags at a device stay;
   - the event log (kind `alert`, symbol bell, filter "Wächter").
 - **Tile "Wächter"** under System (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
   (`details.mgroup` – Heizung, Raumklima, Geräte und Sicherheit, Eigene Wächter) with a badge on/total; per row the condition
@@ -367,6 +453,10 @@ Measured: `dev/perf.md`, "0.30.3". Rules that follow from it are at the end of t
   (`overview.js` `deviceSheet`, `roomOptions` removed); the dialog shows the room and says that a device is assigned
   in the floor plan. The floor plan stays the only way (`onAssign` → `assignRoom`); the hints about a pending
   transfer to the hub stay. Route `PUT /api/devices/{id}/room` is unchanged.
+- **Filter and form of the room list:** a filter chip or the switch tiles/list writes only `#devBox` (`overview.js`
+  `redrawRooms`), not the page – the floor plan keeps zoom and layers. `groupSheet(g, plan)` gets the floor plan that was
+  tapped: "Herauslösen" only for real groups of a plan; docked devices on an opening (`open:…`) and the view "Spatial"
+  do not offer it (since the audit of 20.12.2026).
 - **Rules:** (1) a block that grows large writes its parts, not itself (pattern: `patchRooms`); (2) read sizes before
   writing, never after – or keep them and renew them from a resize observer (pattern: `frameOf` in `floorplan.js`);
   (3) what a dialog covers does not need every frame of a drag; (4) no `filter: blur()` on something that already is a
@@ -442,7 +532,7 @@ Measured: `dev/perf.md`, "0.30.3". Rules that follow from it are at the end of t
   accent (`--wg-tint`: accent, ok/warn/bad, the eight series colours – no new colour values), size of the content (60–180 %,
   `--wg-z`), alignment, and place and size as numbers. Content also scales by itself with the room it has (`--wg-k`, size classes
   `data-sz`/`data-hz` = xs/s/m/l – set by `layout()`, since Safari 13 knows no container queries).
-- **Widget types (21, `widget_types.js`):** Übersicht – Uhr, Grundriss, Raum, Geräte und Probleme, Fenster und Türen, Anwesenheit,
+- **Widget types (21, `widget_types.js`):** Übersicht – Uhr, Grundriss, Raum, Geräte und Wächter (until 0.41.0 "Geräte und Probleme"), Fenster und Türen, Anwesenheit,
   Ereignisse, Verbindungen · Daten – Wetter, Messwert, Stromverbrauch, Heizung · Aktionen – Zuhause/Abwesend, Licht, Hausszene,
   Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe · Gestaltung – Notiz, Überschrift. Contract and rules: heads of both files.
   A type has `render(widget, ctx)` (HTML, written through `HO.setHTML` only when it changes) or `mount(body, widget, ctx)` for
@@ -613,6 +703,6 @@ Measured: `dev/perf.md`, "0.30.3". Rules that follow from it are at the end of t
 - **Page change without flicker (since 0.19):** home, scenes and heating draw at once from the last state on a change (`HO.state.overview` or `S.routines`) and then refresh in the background; the loading spinner only appears without a state. Pages trigger the heating sync through `HO.kickSync()` (never two requests at once). Whoever builds a new page: no blank picture between two pages, no permanent connection of its own, no request that stays open for long with a sluggish remote end.
 - **Connection bubble (since 0.19.2, replaces the status dot at the top and the badges of the main tile):** at the top in the bar next to "Aktualisieren" (`#connPill`, `app.js` `HO.setConn(status)` / `HO.refreshConn()`; older callers with `setConn(true, …)` only trigger a reload) – since 0.19.3 plain: dot and "Online" (up to 0.23 "Live") if all switched-on services are connected, otherwise "Fehler" ("Nichts verbunden" without a plugin); the individual services are only in the `title`. Tap → System, tab "Plugins". Entries from `core.connection_items` in `core.system_status()["items"]` (`/api/status` and `ov.status`): per set-up plugin `live`/`ok`/`bad`, the heating sync (Magenta) if set up, and switched-on plugins that do not run (`error`). **Switched-off plugins do not count** (wish of the operator). `core.integrations()` = set-up plugins with `configured`/`connected`/`live`; `configured` = at least one plugin set up (otherwise the home page shows "Noch nichts verbunden"), `connected` = none of them is disconnected. After switching a plugin on/off or saving it, `plugins.js` calls `HO.refreshConn()`.
 - **App icons:** PNGs in `static/img/` are generated from the SVGs with `dev/make_icons.py` (never replace by hand).
-- **Power consumption (since 0.13.1):** `core.power_summary`/`power_rows` summarise the current state (`GET /api/power`), `history.record_power` writes watts per device to `logs/power` (JSONL per month, the same sampling rate as the heating history), `history.power_series` condenses them into windows of `BUCKET_SECONDS` (`GET /api/power/series`, CSV through `/api/power/export` – both Pro feature `energy_analytics`). The line below the floor plan computes the sum in the browser from `ov.devices` so that it stays live over SSE. New log category ⇒ `paths.py`, `logstore._DIRS`/`MAX_BYTES`, backup export and log card in `events.js`.
+- **Power consumption (since 0.13.1):** `core.power_summary`/`power_rows` summarise the current state (`GET /api/power`), `history.record_power` writes watts per device to `logs/power` (JSONL per month, the same sampling rate as the heating history), `history.power_series` condenses them into windows of `BUCKET_SECONDS` (per device the mean of its readings in a window – since the audit of 20.12.2026; before, the highest one, which inflated the kWh of the 7- and 31-day views; `GET /api/power/series`, CSV through `/api/power/export` – both Pro feature `energy_analytics`). The line below the floor plan computes the sum in the browser from `ov.devices` so that it stays live over SSE. New log category ⇒ `paths.py`, `logstore._DIRS`/`MAX_BYTES`, backup export and log card in `events.js`.
 - **Consumption since reset and today (since 0.16, `power_store.py` → `data/power.json`):** `{version: 1, reset_at, baselines, day, day_base, seen, estimate, estimate_day}`. `core._observe` calls `power_store.observe` for every device state fetched anyway (no request of its own). With a meter (`energy_kwh`) exact: reading − base; base = reading at the reset or when a device is first seen; day base = last reading before midnight (`seen` at the change of day). Without a meter (only `power_w`): watts × time between two queries, `estimated: true` (UI "≈"); gaps above `max(MAX_GAP, 2.5 × sampling interval)` and offline do not count – ComfyOS invents nothing. If a meter reading drops (the device reset its meter), the base is shifted, no jump. Writing: base changes at once, estimates at most every `SAVE_EVERY` s, `flush()` in `core.shutdown`. `POST /api/power/reset` (Basic, confirmation in the UI, event "Stromverbrauch zurückgesetzt"). `/api/power` delivers `since`, `kwh_since_reset`, `kwh_today`, `estimated` in total and per row; `/api/overview` delivers `power` for the tile ("Heute"). `/api/power/series` with `device_id` (several, ≤ `history.MAX_SERIES`) additionally delivers `series` per device – windows without a reading count as 0 W so that the series add up exactly to the sum `points`; window width by period (`history._bucket_for`). `power.json` is part of backup/moving package (afterwards `power_store.forget()`). Chart `HO.powerChart(el, points, {series, hidden, onToggle})`: sum as an area or one line per device in `--series-1…8` (fixed order by device name, the colour follows the device; at most 8), legend tappable, tooltip over all visible series. Tests: `tests/core/test_power.py`.
 - **Heating plan import:** `heating_import.py`, endpoints `/api/heating/import|export` (never under `/api/routines/…` → route conflict). Page Heizplan (since 0.19.2): header without a tile with "Import" and "Neu" as for Flow, below it the tile with routine selection and active routine (`.hz-head`, `.hz-routine`).

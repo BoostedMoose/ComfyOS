@@ -12,8 +12,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import (core, egress, entitlements, events, floorplan_store, flow_engine, flows_store, license, network, plugins,
-                push, serversetup, tls, update_watch)
+from .. import (core, egress, entitlements, events, floorplan_store, flows_store, license, network, plugins,
+                push, security, serversetup, tls, update_watch, updater)
 from ..backup_store import BACKUP_DIR
 from ..paths import APP_ROOT, DATA_DIR, LOGS_DIR, app_version
 from ..settings_store import load_settings, save_settings
@@ -56,6 +56,15 @@ async def api_stream(request: Request):
                 quiet = 0
                 if msg.get("type") == "bye":
                     break
+                if getattr(q, "missed", False):     # lost messages while others keep coming: read everything again now
+                    q.missed = False                # type: ignore[attr-defined]
+                    bye = False
+                    while not q.empty():            # what still waits is older than the gap: the reload replaces it
+                        bye = q.get_nowait().get("type") == "bye" or bye
+                    yield 'data: {"type": "reload"}\n\n'
+                    if bye:
+                        break
+                    continue
                 yield "data: " + json.dumps(msg, ensure_ascii=False) + "\n\n"
         finally:
             core._listeners.discard(q)
@@ -213,35 +222,6 @@ async def system_info():
     return info
 
 
-@router.get("/api/system/devices")
-async def system_devices():
-    """Device health: last_seen, online status and last state change from the flow engine."""
-    eng = flow_engine.engine
-    devs: list[dict] = []
-    try:
-        raw = await core.all_devices()
-    except HTTPException:
-        raw = []
-    now = time.time()
-    for d in raw:
-        did = str(d.get("id", ""))
-        changed = eng.changed_at.get(did)
-        info: dict = {"id": did, "name": d.get("name"), "kind": d.get("kind"), "room": d.get("room"),
-                      "online": d.get("online"), "last_seen": d.get("last_seen"),
-                      "last_change": changed}
-        if d.get("last_seen"):
-            ts = flow_engine.parse_ts(d["last_seen"])
-            if ts and now - ts > 86400:
-                info["warning"] = "Letzte Meldung vor über 24 Stunden"
-        if d.get("online") is False:
-            info["warning"] = info.get("warning", "Gerät offline")
-        devs.append(info)
-    devs.sort(key=lambda x: (not x.get("warning"), x.get("name") or ""))
-    return {"devices": devs, "motion_note": "Bewegungsmelder der Home Base werden etwa alle 3 Sekunden abgefragt. "
-            "Sehr kurze Bewegungen können verpasst werden, wenn der Sensor zwischen zwei Abfragen zurückgesetzt wird. "
-            "Hue-Bewegungsmelder (über die Bridge) melden sich dagegen sofort."}
-
-
 @router.get("/api/entitlements")
 async def api_entitlements():
     """Plan, features and limits – for display only; enforcement happens in the backend."""
@@ -304,7 +284,7 @@ async def api_network(request: Request):
 @router.get("/api/events")
 async def api_events(limit: int = 150):
     """The last entries of the event log (at most 1000)."""
-    return events.recent(limit=max(1, min(limit, 1000)))
+    return await asyncio.to_thread(events.recent, max(1, min(limit, 1000)))
 
 
 class ServerSetupBody(BaseModel):
@@ -348,6 +328,9 @@ async def api_https(request: Request):
 @router.post("/api/https")
 async def api_https_set(body: HttpsBody, request: Request):
     """HTTPS on/off (takes effect after a restart). Restarts ComfyOS if it runs through backend/run.py."""
+    launcher = os.getenv("COMFYOS_LAUNCHER") == "1"
+    if launcher and updater.busy():   # checked before saving: the restart would cut a running update in half
+        raise HTTPException(409, "Ein Update wird gerade installiert. Bitte warten, bis es fertig ist.")
     if body.enabled:
         try:
             await asyncio.to_thread(tls.ensure_cert, body.regenerate)
@@ -356,8 +339,9 @@ async def api_https_set(body: HttpsBody, request: Request):
     cfg = load_settings()
     cfg["https"] = bool(body.enabled)
     save_settings(cfg)
-    launcher = os.getenv("COMFYOS_LAUNCHER") == "1"
-    host = (request.headers.get("host") or "comfyos").split(":")[0]
+    host = security.split_host(request.headers.get("host") or "comfyos")[0] or "comfyos"
+    if ":" in host:   # IPv6 address: brackets in the URL
+        host = f"[{host}]"
     http_port = int(os.getenv("COMFYOS_HTTP_PORT") or (request.url.port or 80))
     if body.enabled:
         sp = tls.https_port(http_port)
@@ -373,6 +357,8 @@ async def api_https_set(body: HttpsBody, request: Request):
 @router.post("/api/restart")
 async def restart():
     """ComfyOS neu starten."""
+    if updater.busy():
+        raise HTTPException(409, "Ein Update wird gerade installiert. Bitte warten, bis es fertig ist.")
     events.log("system", "Neustart angefordert")
     core.restart_soon()
     return {"ok": True}

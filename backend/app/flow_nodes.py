@@ -20,6 +20,7 @@ never as a name of their own, otherwise the replacement would not take effect he
 """
 from __future__ import annotations
 
+import asyncio
 import math
 import urllib.parse
 from typing import Any, Callable
@@ -300,7 +301,8 @@ def _interval(ctx, n):
         rt["last"] = ctx.now
         return []
     if ctx.now - rt["last"] >= every - 0.5:
-        rt["last"] = ctx.now
+        # keep the rhythm from the planned time (a round comes up to one tick late); after a long gap start anew
+        rt["last"] = rt["last"] + every if ctx.now - rt["last"] < 2 * every else ctx.now
         return [_ev("Intervall")]
     return []
 
@@ -586,9 +588,18 @@ async def _do_switch(ctx, n):
     if (t.get("all") or t.get("rooms")) and to in ("on", "off"):
         rooms = None if t.get("all") else [str(r) for r in t.get("rooms") or []]
         r = await _hook(ctx, "apply_lights", to == "on", rooms)
-        count += int((r or {}).get("switched", 0)) if r is not LOCKED else 0
-        for d in wide:
-            if not d.get("locked"):
+        res = r if isinstance(r, dict) else {}
+        switched, failed = int(res.get("switched", 0)), [str(f) for f in res.get("failed") or []]
+        count += switched
+        # apply_lights skips lamps that are offline – if no lamp could be reached, the action failed
+        reachable = [d for d in wide if d.get("online") and d.get("control_item") and not d.get("locked")]
+        if not switched and (failed or (wide and not reachable and not any(d.get("locked") for d in wide))):
+            raise FlowError(f"Gerät steuern: {failed[0] if failed else 'keine Lampe erreichbar'}")
+        for e in failed[:3]:
+            ctx.log(e)
+        bad = {f.split(": ", 1)[0] for f in failed}
+        for d in reachable if isinstance(r, dict) else ():   # state for following nodes: only lamps that switched
+            if str(d.get("name")) not in bad:
                 d["on"] = to == "on"
     else:
         picked = picked + wide
@@ -718,6 +729,8 @@ async def _set_scene(ctx, n, port):
     everywhere = target_empty(t) or bool(t.get("all"))
     if cfg(n, "do", "start") == "stop":
         keys = None if everywhere else ["room:" + r for r in rooms] + ["group:" + g for g in groups]
+        if keys == []:                 # a scene on single lamps is never kept as active – there is nothing to end
+            raise FlowError("Szene: zum Beenden Räume oder Gruppen wählen")
         r = await _hook(ctx, "stop_scene", keys, bool(cfg(n, "restore", True)))
         ctx.log(f"Szene beendet ({(r or {}).get('stopped', 0) if r is not LOCKED else 0})")
         return ["out"]
@@ -728,11 +741,17 @@ async def _set_scene(ctx, n, port):
         rooms = sorted({str(d["room_id"]) for d in ctx.devs.values() if d.get("kind") == "light" and d.get("room_id")})
         if not rooms:
             raise FlowError("Szene: keine Räume mit Lampen")
-    total = 0
+    total, failed = 0, []
     calls = ([(rooms, None, None)] if rooms else []) + [(None, None, g) for g in groups] + ([(None, devices, None)] if devices else [])
     for r_, d_, g_ in calls:
         r = await _hook(ctx, "apply_scene", str(sid), r_, d_, g_)
-        total += int((r or {}).get("switched", 0)) if r is not LOCKED else 0
+        res = r if isinstance(r, dict) else {}
+        total += int(res.get("switched", 0))
+        failed += [str(f) for f in res.get("failed") or []]
+    if failed and not total:
+        raise FlowError(f"Szene: {failed[0]}")
+    for e in failed[:3]:
+        ctx.log(e)
     ctx.log(f"Szene {_scene_name(sid)} ({total} Lampen)")
     return ["out"]
 
@@ -860,6 +879,9 @@ async def _lock(ctx, n, port):
     return ["out"]
 
 
+HTTP_DEADLINE = 15.0   # seconds for a whole HTTP call (the client's timeouts only apply per read)
+
+
 @node("http", "signal")
 async def _http(ctx, n, port):
     """Node "HTTP-Aufruf": calls an address with GET or POST (placeholders in address and body). Targets in the
@@ -869,17 +891,25 @@ async def _http(ctx, n, port):
     url = fe.check_url(ctx.fmt(cfg(n, "url", ""), quote=True), allow_local)
     method = "POST" if cfg(n, "method", "POST") == "POST" else "GET"
     body = ctx.fmt(cfg(n, "body", "")) if method == "POST" else None
-    try:
+
+    async def call() -> int:
+        """Send the request and return the status of the answer – its body is never read (a stream or a huge answer
+        does not keep the flow busy and is never held in memory)."""
         async with fe.http_client(allow_local) as c:
-            r = await c.request(method, url, content=body.encode("utf-8") if body is not None else None,
-                                headers={"Content-Type": "text/plain; charset=utf-8"} if body is not None else None)
+            async with c.stream(method, url, content=body.encode("utf-8") if body is not None else None,
+                                headers={"Content-Type": "text/plain; charset=utf-8"} if body is not None else None) as r:
+                return r.status_code
+    try:
+        status = await asyncio.wait_for(call(), HTTP_DEADLINE)
+    except asyncio.TimeoutError:
+        raise FlowError("HTTP-Aufruf fehlgeschlagen: Zeitüberschreitung")
     except egress.EgressBlocked:
         raise FlowError("HTTP-Aufruf: Adresse zeigt ins Heimnetz – im Baustein erst ausdrücklich erlauben")
     except httpx.HTTPError as exc:
         raise FlowError(f"HTTP-Aufruf fehlgeschlagen: {type(exc).__name__}")
-    if r.status_code >= 400:
-        raise FlowError(f"HTTP-Aufruf: Antwort {r.status_code}")
-    ctx.log(f"{method} {urllib.parse.urlsplit(url).hostname} → {r.status_code}")
+    if status >= 400:
+        raise FlowError(f"HTTP-Aufruf: Antwort {status}")
+    ctx.log(f"{method} {urllib.parse.urlsplit(url).hostname} → {status}")
     return ["out"]
 
 

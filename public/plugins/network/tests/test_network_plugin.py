@@ -3,7 +3,7 @@
     python public/plugins/network/tests/test_network_plugin.py [path-to-comfyos]
 
 Covered: user input (name, address, port), which answers count as "present", the waiting time
-before "away", the unknown state after a start, addresses outside the home network,
+before "away", the unknown state after a start or after adding a target, addresses outside the home network,
 the endpoints of the tile and the stored targets.
 """
 import asyncio
@@ -101,11 +101,11 @@ async def check_plugin() -> None:
     assert attempts == [] and plugin.targets == []
 
     answers.update({"192.0.2.40": "open", "192.0.2.41": "refused", "192.0.2.42": "silent"})
+    clock.advance(3600)                                                     # targets are added long after the plugin began
     phone = plugin.add_target({"name": "Handy Anna", "host": "192.0.2.40", "port": 62078})
     laptop = plugin.add_target({"name": "Laptop", "host": "192.0.2.41", "port": 80})
     tablet = plugin.add_target({"name": "Tablet", "host": "192.0.2.42", "port": 80})
     assert context.reloads == 3 and len(context.settings.get("targets")) == 3
-    plugin._started_at = clock()
 
     # an open port and a refused connection both prove the device is there; silence does not make it "away" at once
     await plugin.check_all()

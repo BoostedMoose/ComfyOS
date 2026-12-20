@@ -145,7 +145,8 @@ def phone(p):
     over = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
     check(over <= 0, f"1 the page reaches {over} px over the right edge")
     facts = page.evaluate("() => Array.prototype.map.call(document.querySelectorAll('#cpFacts [data-fact]'), b => b.dataset.fact)")
-    check("lights" in facts and "issues" in facts and "climate" not in facts, f"1 the capsule does not show what matters: {facts}")
+    # since 0.41.0 no warning figure "Probleme" – the watchers warn; "Geräte online" stands only in the Schaltzentrale
+    check("lights" in facts and "issues" not in facts and "devices" not in facts and "climate" not in facts, f"1 the capsule does not show what matters: {facts}")
     clutter = page.evaluate("() => Array.prototype.filter.call(document.querySelectorAll('.cp .fp-title, .cp .fp-wind, .cp .fp-legend'), el => el.offsetWidth).length")
     check(clutter == 0, f"1 {clutter} pills of the floor plan show on the panel")
     stage = page.evaluate("() => { const r = document.querySelector('.cp-stage').getBoundingClientRect(); return [r.width, r.height, r.bottom, window.innerHeight] }")
@@ -211,6 +212,8 @@ def phone(p):
     # 5
     page.click("#cpFacts .cp-glyph-home")
     page.wait_for_selector(".sheet .cp-facts .cp-fact")
+    hub = page.evaluate("() => Array.prototype.map.call(document.querySelectorAll('.sheet .cp-facts [data-fact]'), b => b.dataset.fact)")
+    check("devices" in hub and "issues" not in hub, f"5 the Schaltzentrale still shows the warning figure or lacks \"Geräte online\": {hub}")
     page.wait_for_timeout(400)
     page.screenshot(path=str(SHOTS / "panel_phone_hub.png"))
     page.click(".sheet [data-home=AWAY]")

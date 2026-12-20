@@ -270,7 +270,7 @@
       ${d.locked ? `<div class="notice">${HO.icon('lock', 'sm')}<div>Gesperrt – ComfyOS schaltet diese Lampe nicht. Entsperren im Gerätemenü auf der Startseite.</div></div>`
         : ctl ? HO.lights.controlHTML(d) : d.online && d.control_item
         ? `<button class="btn ${d.on ? '' : 'primary'} w100" data-lt-sheet-toggle>${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>
-           <p class="tiny muted">Helligkeit und Farbe gehen nur bei Lampen an der Hue Bridge.</p>`
+           <p class="tiny muted">Diese Lampe lässt sich nur ein- und ausschalten.</p>`
         : `<div class="notice warn">${HO.icon('warn', 'sm')}<div>${HO.esc(d.status_detail || 'Lampe nicht erreichbar.')}</div></div>`}` })
     if (ctl) HO.lights.bindControl(s.el, d, opts)
     s.el.addEventListener('click', async e => {
@@ -365,13 +365,28 @@
       const host = s.el.querySelector('[data-fx-wheel]')
       if (host) wheel(host, fx.color, () => {}, hex => { fx.color = hex; fx.kelvin = null; sendFx() })
     }
-    const redraw = () => { if (!sliding) { s.body().innerHTML = body(); mountWheel() } }
+    /* Draw the dialog again (live messages of any device in the home call this): the body is written only if it changed
+       (HO.setHTML), and only then the colour wheel is built anew. The control that had the keyboard focus gets it back –
+       it is found again by its data attributes (the room switch only by its name: its value is the state). */
+    const redraw = () => {
+      if (sliding) return
+      const b = s.body(), a = document.activeElement
+      const keep = a && a !== b && b.contains(a) ? Array.prototype.slice.call(a.attributes).filter(x => x.name.indexOf('data-') === 0)
+        .map(x => x.name === 'data-rs-all' ? '[data-rs-all]' : '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]').join('') : ''
+      if (!HO.setHTML(b, body())) return
+      mountWheel()
+      const again = keep && b.querySelector(keep)
+      if (again) again.focus()
+    }
     mountWheel()
     const close = s.close
     s.close = () => { if (HO.lights.onData === redraw) HO.lights.onData = null; close() }
     HO.lights.onData = redraw
     const devOf = id => ov().devices.find(x => x.id === id)
-    const post = async (path, body) => { try { return await HO.api(path, { method: 'POST', body }) } catch (e) { HO.toast(e.message, 'bad') } }
+    // Send a command with a time limit (60 s for the room, `timeout` for one lamp); false if it failed (toast shown).
+    const post = async (path, body, timeout) => {
+      try { return await HO.api(path, { method: 'POST', body, timeout: timeout || 60000 }) } catch (e) { HO.toast(e.message, 'bad'); return false }
+    }
     // Start the chosen effect for the room and remember it.
     const sendFx = async () => {
       if (!fx.effect) return
@@ -444,7 +459,10 @@
       if (!d) return
       if (t.dataset.rsOpen) return ops.open ? ops.open(d) : HO.lights.sheet(d, { onChange: redraw })
       if (ops.toggle) return ops.toggle(d, !d.on)
-      d.on = !d.on; redraw(); post(`devices/${encodeURIComponent(d.id)}/command`, { state: { on: d.on } })
+      const want = !d.on
+      d.on = want; redraw()
+      post(`devices/${encodeURIComponent(d.id)}/command`, { state: { on: want } }, 20000)
+        .then(r => { if (r === false && d.on === want) { d.on = !want; redraw() } })     // failed: show the lamp as it is
     })
     s.el.addEventListener('change', e => {
       sliding = false
@@ -459,8 +477,10 @@
       }
       const id = e.target.dataset.rsLbri, d = id && devOf(id)
       if (!d) return
+      const was = { on: d.on, brightness: d.brightness }
       d.on = true; d.brightness = v
-      post(`devices/${encodeURIComponent(id)}/command`, { state: { brightness: v } })
+      post(`devices/${encodeURIComponent(id)}/command`, { state: { brightness: v } }, 20000)
+        .then(r => { if (r === false && d.brightness === v) { Object.assign(d, was); redraw() } })     // failed: back to what it was
       if (HO.lights.onScenes) HO.lights.onScenes()
       redraw()
     })
@@ -580,16 +600,25 @@
     const key = room ? 'room:' + room : group ? 'group:' + group : null
     const stop = key && t.classList.contains('active')
     const row = t.closest('[data-sc-row]')
+    const prev = key ? st.active[key] : undefined
     if (row) row.querySelectorAll('[data-sc-apply]').forEach(b => b.classList.toggle('active', !stop && b === t && !!key))
     if (key) { if (stop) delete st.active[key]; else st.active[key] = { scene: sid, since: Date.now() / 1000 } }
     if (HO.lights.onScenes) HO.lights.onScenes()
     const sc = sceneById(sid)
     try {
-      const r = stop ? await HO.api('scenes/stop', { method: 'POST', body: room ? { room_ids: [room] } : { group_id: group } })
-        : await HO.api(`scenes/${encodeURIComponent(sid)}/apply`, { method: 'POST', body: room ? { room_ids: [room] } : group ? { group_id: group } : { device_ids: [dev] } })
+      const r = stop ? await HO.api('scenes/stop', { method: 'POST', body: room ? { room_ids: [room] } : { group_id: group }, timeout: 60000 })
+        : await HO.api(`scenes/${encodeURIComponent(sid)}/apply`, { method: 'POST', body: room ? { room_ids: [room] } : group ? { group_id: group } : { device_ids: [dev] }, timeout: 60000 })
       if (r.failed && r.failed.length) HO.toast(`Teilweise: ${r.failed[0]}`, 'warn', 6000)
       else HO.toast(stop ? `Szene beendet${r.restored ? ' – Licht wie vorher' : ''}` : `Szene „${sc ? sc.name : ''}“`)
-    } catch (err) { HO.toast(err.message, 'bad') }
+    } catch (err) {
+      HO.toast(err.message, 'bad')
+      // nothing changed on the server (and no live message follows): put the shown state back – unless fresh data
+      // has replaced the scene state meanwhile, which is the truth then
+      if (!key || scenesState() !== st) return
+      if (prev) st.active[key] = prev; else delete st.active[key]
+      if (row && row.isConnected) row.querySelectorAll('[data-sc-apply]').forEach(b => b.classList.toggle('active', !!prev && b.dataset.scApply === prev.scene))
+      if (HO.lights.onScenes) HO.lights.onScenes()
+    }
   })
 
   /* ---------- Scene editor */
@@ -662,7 +691,7 @@
         <div class="seg mt8" id="scSpeed">${SPEEDS.map(([v, l]) => `<button type="button" data-speed="${v}">${l}</button>`).join('')}</div>
         <div class="row between mt16"><span class="eyebrow">Räume</span>
           ${rooms.length ? '<span class="row g6"><button type="button" class="btn sm ghost" data-rooms="all">Alle</button><button type="button" class="btn sm ghost" data-rooms="none">Keine</button></span>' : ''}</div>
-        <div class="chips mt8" id="scRooms">${rooms.map(r => `<span class="chip" data-room="${HO.esc(r.room_id)}">${HO.esc(r.name)}${sc.variants && sc.variants[r.room_id] ? ` <span class="sc-var" title="Eigener Zustand für diesen Raum gespeichert">${HO.icon('check', 'sm')}</span>` : ''}</span>`).join('') || '<span class="tiny muted">Keine Räume bekannt.</span>'}</div>
+        <div class="chips mt8" id="scRooms">${rooms.map(r => `<button type="button" class="chip" data-room="${HO.esc(r.room_id)}" aria-pressed="false">${HO.esc(r.name)}${sc.variants && sc.variants[r.room_id] ? ` <span class="sc-var" title="Eigener Zustand für diesen Raum gespeichert">${HO.icon('check', 'sm')}</span>` : ''}</button>`).join('') || '<span class="tiny muted">Keine Räume bekannt.</span>'}</div>
         <p class="tiny muted m0 mt6" id="scRoomHint"></p></div>
         <div class="sc-edit" id="scEdit"></div></div>
       <div class="form-actions"><button type="button" class="btn ghost" data-st="new">Abbrechen</button>
@@ -678,7 +707,11 @@
       aria-label="Farbe ${i + 1}">${e.ct ? '<span>W</span>' : ''}</button>`).join('')
     $('#scSpeed').hidden = !sc.dynamic
     host.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', +b.dataset.speed === sc.speed))
-    host.querySelectorAll('#scRooms [data-room]').forEach(b => b.classList.toggle('active', sc.rooms.includes(b.dataset.room)))
+    host.querySelectorAll('#scRooms [data-room]').forEach(b => {
+      const on = sc.rooms.includes(b.dataset.room)
+      b.classList.toggle('active', on)
+      b.setAttribute('aria-pressed', on)
+    })
     const hint = $('#scRoomHint')
     if (hint) {
       hint.textContent = sc.rooms.length ? 'Angeboten in den gewählten Räumen; die Hausszene auf der Startseite setzt sie dort.'
@@ -875,7 +908,6 @@
       const ov = HO.state.overview
       if (!ov || !ov.devices) return
       if (m.type === 'reload') return loadSoon()
-      if (m.type === 'toast') return HO.toast(m.text, 'ok', 6000)
       if (m.type === 'scenes') { ov.scenes = { scenes: m.scenes, active: m.active }; return renderSoon() }
     })
   }

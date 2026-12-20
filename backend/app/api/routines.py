@@ -23,9 +23,9 @@ class RoutineName(BaseModel):
 
 
 class SwitchPoint(BaseModel):
-    """Switching point in the weekly schedule: time and temperature."""
-    time: str = Field(max_length=16)
-    temp: float
+    """Switching point in the weekly schedule: time (HH:MM) and temperature (5–30 °C, as for the import)."""
+    time: str = Field(max_length=16, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    temp: float = Field(ge=5, le=30, allow_inf_nan=False)
 
 
 class ScheduleChange(BaseModel):

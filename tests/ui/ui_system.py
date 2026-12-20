@@ -282,7 +282,7 @@ def run(p, engine, name, **ctx_args):
     if not page.url.endswith("#settings?tab=plugins"):
         problems.append(f"{name}: the tab buttons do not switch after 'Aktualisieren' ({page.url})")
     hb_text = page.inner_text("#plugin-qivicon")
-    for want in ("Verbunden", "Neu gefunden", "Entfernt" if False else "Verbunden"):
+    for want in ("Verbunden", "Neu an der Home Base"):
         if want not in hb_text:
             problems.append(f"{name}: Home-Base-Liste ohne '{want}'")
     if page.locator('[data-import]').count():

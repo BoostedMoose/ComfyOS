@@ -27,8 +27,10 @@ KEYS = ("https", "log_sample_seconds", "log_retention_months", "allowed_hosts", 
 MAX_PLUGINS_BYTES = 200_000   # settings of all plugins together
 
 
-def _clean_plugins(raw):
-    """Plugin section (since 0.18): disabled and approved plugins, settings per plugin (simple values only)."""
+def _clean_plugins(raw, stored=None):
+    """Plugin section (since 0.18): disabled and approved plugins, settings per plugin (simple values only).
+    Beyond MAX_PLUGINS_BYTES ValueError instead of an emptied section – unless it is not larger than the `stored`
+    section (a file edited by hand stays as it is and may still shrink, so other settings can be saved)."""
     raw = raw if isinstance(raw, dict) else {}
     ids = lambda k: sorted({x for x in raw.get(k, []) if isinstance(x, str) and 0 < len(x) <= 31})[:200]         if isinstance(raw.get(k), list) else []   # noqa: E731
     settings = {}
@@ -36,7 +38,10 @@ def _clean_plugins(raw):
         if isinstance(pid, str) and 0 < len(pid) <= 31 and isinstance(values, dict):
             settings[pid] = {str(k)[:41]: v for k, v in values.items() if isinstance(v, (str, int, float, bool, list, dict))}
     out = {"disabled": ids("disabled"), "trusted": ids("trusted"), "settings": settings}
-    return out if len(json.dumps(out)) <= MAX_PLUGINS_BYTES else {"disabled": out["disabled"], "trusted": out["trusted"], "settings": {}}
+    size = len(json.dumps(out))
+    if size > MAX_PLUGINS_BYTES and (stored is None or size > len(json.dumps(stored))):
+        raise ValueError("Die Einstellungen aller Plugins zusammen wären zu groß.")
+    return out
 
 
 LAYOUT_PAGES = ("system", "plugins", "home")      # frei anordnbare Kacheln: System → Einstellungen/Plugins, Raumkacheln (seit 0.19.3)
@@ -92,7 +97,8 @@ def load_settings():
 
 
 def save_settings(data):
-    """Check, limit and atomically save settings. What `data` does not name stays as it is stored."""
+    """Check, limit and atomically save settings. What `data` does not name stays as it is stored. A plugin
+    section that would grow beyond MAX_PLUGINS_BYTES raises ValueError – then nothing is written."""
     current = load_settings()
     safe = {k: data.get(k, current.get(k)) for k in KEYS}      # known keys only – everything else drops out
     safe["https"] = bool(safe.get("https") or False)
@@ -106,7 +112,7 @@ def save_settings(data):
     ac = safe.get("accent_color")
     if not (isinstance(ac, str) and len(ac) == 7 and ac[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in ac[1:])):
         safe.pop("accent_color", None)
-    safe["plugins"] = _clean_plugins(safe.get("plugins"))
+    safe["plugins"] = _clean_plugins(safe.get("plugins"), current.get("plugins", {}))   # too large: ValueError, nothing written
     safe["layout"] = _clean_layout(safe.get("layout"))
     if demo.active():     # the demo only keeps arrangement and accent colour of its own – the real file stays untouched
         jsonfile.write(demo.DEMO_DIR / "settings.json", {k: safe[k] for k in DEMO_KEYS if k in safe})

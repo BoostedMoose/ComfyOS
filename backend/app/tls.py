@@ -17,7 +17,7 @@ import os
 import socket
 from typing import Any
 
-from . import live_audio
+from . import live_audio, security
 from .settings_store import APP_DIR, load_settings
 
 TLS_DIR = APP_DIR / "tls"
@@ -124,7 +124,9 @@ def redirect_app(port: int):
         if scope.get("path") == live_audio.PATH:
             await live_audio.asgi(scope, receive, send)
             return
-        host = dict(scope.get("headers") or []).get(b"host", b"comfyos").decode("latin-1").split(":")[0]
+        host = security.split_host(dict(scope.get("headers") or []).get(b"host", b"comfyos").decode("latin-1"))[0] or "comfyos"
+        if ":" in host:
+            host = f"[{host}]"   # IPv6 address: back into brackets for the URL
         path = scope.get("raw_path") or scope.get("path", "/").encode()
         qs = scope.get("query_string") or b""
         target = f"https://{host}{'' if port == 443 else f':{port}'}{path.decode('latin-1')}" + (f"?{qs.decode('latin-1')}" if qs else "")

@@ -865,6 +865,13 @@ window.HO = window.HO || {};
       return !!ok
     } catch (e) { return false }
   }
+  /* Read a chosen file (File/Blob) as UTF-8 text. Through FileReader – Blob.text() only exists from Safari 14 on. */
+  HO.readText = blob => new Promise((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onload = () => resolve(String(fr.result || ''))
+    fr.onerror = () => reject(new Error('Die Datei ließ sich nicht lesen.'))
+    fr.readAsText(blob, 'utf-8')
+  })
   /* Toast: the result of an action in one line. Kinds: ok (done), info (under way, neutral), warn (something is missing
      or was not done), bad (failed). It stays as long as its text needs (4 s, one more per 20 characters above 40, a
      failure at least 6 s – `ms` sets it by hand), is announced to screen readers and closes on a tap. */
@@ -949,6 +956,7 @@ window.HO = window.HO || {};
         try { m = JSON.parse(ev.data) } catch (e) { return }
         if (m.type === 'ping') return
         HO.notePress(m)
+        if (m.type === 'toast') HO.toast(m.text, 'ok', 6000)     // flow node "Benachrichtigung": shown on every page
         send(m)
       }
       mine.onerror = () => {
@@ -1188,12 +1196,15 @@ window.HO = window.HO || {};
       { label: ok, kind: danger ? 'danger' : 'primary', onClick: () => res(true) }] })
     s.el.addEventListener('click', e => { if (e.target === s.el || e.target.closest('[data-close]')) res(false) })
   })
-  HO.prompt = (title, value = '', { label = 'Name', ok = 'Speichern' } = {}) => new Promise(res => {
-    HO.sheet({ title, body: `<label class="field"><span>${HO.esc(label)}</span><input type="text" id="promptVal" value="${HO.esc(value)}" maxlength="40"></label>`,
+  /* Ask for one line of text; null when cancelled or closed (X, tap beside it, Escape, pulled down). `secret: true` hides
+     the input (passwords), `max` is its length limit. */
+  HO.prompt = (title, value = '', { label = 'Name', ok = 'Speichern', secret = false, max = 40 } = {}) => new Promise(res => {
+    const s = HO.sheet({ title, body: `<label class="field"><span>${HO.esc(label)}</span><input type="${secret ? 'password' : 'text'}" id="promptVal" value="${HO.esc(value)}" maxlength="${+max || 40}"${secret ? ' autocomplete="off"' : ''}></label>`,
       actions: [{ label: 'Abbrechen', kind: 'ghost', onClick: () => res(null) },
         { label: ok, kind: 'primary', onClick: s => res(s.el.querySelector('#promptVal').value.trim() || null) }],
       onMount: s => s.el.querySelector('#promptVal').addEventListener('keydown', e => {
         if (e.key === 'Enter') { res(e.target.value.trim() || null); s.close() } }) })
+    s.el.addEventListener('click', e => { if (e.target === s.el || e.target.closest('[data-close]')) res(null) })
   })
   /* ---------- Context menu (since 0.40): a small menu at the pointer for a right-click in a working surface (floor
      plan editor). items: [{label, icon, onClick, danger, disabled} | {sep: true}]. Only one is open at a time; it

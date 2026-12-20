@@ -33,11 +33,11 @@ Oben auf jeder Seite zeigt ComfyOS den Zustand aller Plugins: **Online**, solang
 
 ## 3. Geräte übernehmen
 
-Je nach Plugin erscheinen neue Geräte sofort (Home Base, FRITZ!Box) oder in der Kachel unter „Neu gefunden“ bzw. „Neu auf der Bridge“ (Hue, MQTT, Sonos, Matter). Dort übernimmst du sie einzeln oder alle auf einmal.
+Je nach Plugin erscheinen neue Geräte sofort (Home Base, FRITZ!Box) oder zuerst in der Kachel des Plugins: unter „Neu auf der Bridge“ (Hue), „Neu gefunden“ (MQTT), „Neu bei Sonos“ und „Neu über Matter“. Dort übernimmst du sie einzeln, bei MQTT und Sonos auch alle auf einmal.
 
 ## 4. Grundriss zeichnen
 
-Auf der Startseite tippst du im Grundriss auf **Bearbeiten**:
+Den Editor öffnest du unter *System → Grundriss* – solange der Grundriss leer ist, auch mit **Grundriss zeichnen** auf der Startseite:
 
 1. Mit **Wand** die Außen- und Innenwände zeichnen. Jede geschlossene Fläche wird ein Raum.
 2. Räume antippen und benennen.

@@ -46,6 +46,7 @@ There is no event subscription: the speakers never call ComfyOS back, and ComfyO
    is not used.
 3. The room plays the sound, a few seconds behind the computer – fine for music, not for films or games. Further rooms
    join with their own button; the same button or "Freigabe beenden" in the browser ends it. Closing the page ends it too.
+   Afterwards the room is set back to what it played before, paused (plugin 1.2.2).
 
 **Firefox** never passes sound along when sharing the screen. There the button asks for a recording device instead:
 pick **"Stereomix"** in Firefox's dialog. Windows hides it by default – *Sound settings → More sound settings →
@@ -77,6 +78,9 @@ network can listen to the sound of your computer while you transmit it.** Nothin
 
 - **UPnP off:** if the switch in the Sonos app is off, the speakers do not answer. The rooms stay visible in ComfyOS
   (offline), the tile names the menu path.
+- **Switched off or asleep** (plugin 1.2.2): a speaker that is unplugged or sleeps on its battery is left out of the
+  household by Sonos. Its room stays visible as offline and is not asked until Sonos names it again; only
+  "Neu suchen" or "Vergessen" removes it.
 - **New address:** if a speaker gets a new address from the router, "Neu suchen" helps – or a fixed address
   in the router.
 - **Favourites:** favourites that carry an address can be started (radio stations, albums, playlists). Links into

@@ -1,7 +1,8 @@
 """Translate between the Hue Bridge (CLIP API v2) and ComfyOS. Pure functions, no network access.
 
-Reading:  CLIP resources (light, device, zigbee_connectivity, room, motion, temperature, light_level, device_power,
-          button, scene) -> HueLight, HueMotionSensor, HueSwitch, HueButtonPress, HueReachabilityChange, ScenePalette
+Reading:  CLIP resources (light, device, zigbee_connectivity, room, motion, contact, temperature, light_level,
+          device_power, button, relative_rotary, scene) -> HueLight, HueMotionSensor, HueContactSensor, HueSwitch,
+          HueButtonPress, HueReachabilityChange, ScenePalette
 
 Reachability is read the same way for every kind: from the device's zigbee_connectivity resource (``is_connected``).
 Writing:  a ComfyOS light command such as {"on": True, "color": "#ff8000"}
@@ -63,6 +64,9 @@ class HueLight:
     mac: str | None                  # zigbee address
     room_name: str | None            # room in the Hue app
     light_state: LightState | None   # None for plugs and other non-dimmable devices
+    # The device owns further light services (e.g. a ceiling lamp with spots and a centre light): each one then has
+    # a name of its own, read from and written to the light resource instead of the shared device.
+    shares_device: bool = False
 
     @property
     def is_plug(self) -> bool:
@@ -98,6 +102,27 @@ class HueMotionSensor:
 
 
 @dataclass
+class HueContactSensor:
+    """A door or window contact of the bridge (Hue Secure contact sensor), identified like a motion sensor by the zigbee
+    address of its device."""
+
+    resource_id: str                 # id of the CLIP "contact" resource
+    zigbee_mac: str                  # 16 hex digits, lower case
+    open: bool | None                # True while the contact is open (door or window open)
+    name: str | None = None          # name of the sensor's device in the Hue app
+    device_id: str | None = None     # id of the owning CLIP "device" resource
+    battery: int | None = None       # per cent
+    low_battery: bool | None = None
+    power_id: str | None = None      # id of the device_power resource (event stream)
+    connection_status: str | None = None         # zigbee status as the bridge reports it
+
+    @property
+    def reachable(self) -> bool:
+        """True while the bridge reaches the contact (see ``is_connected``)."""
+        return is_connected(self.connection_status)
+
+
+@dataclass
 class HueSwitch:
     """A wall switch or remote of the bridge (dimmer switch, tap dial, smart button, wall switch module)."""
 
@@ -111,6 +136,7 @@ class HueSwitch:
     power_id: str | None = None
     model_id: str | None = None      # technical model, e.g. "RWL021" – names the buttons (BUTTON_NAMES)
     connection_status: str | None = None         # zigbee status as the bridge reports it
+    rotary_ids: tuple[str, ...] = ()             # ids of its "relative_rotary" resources (the dial of a tap dial)
 
     @property
     def reachable(self) -> bool:
@@ -129,11 +155,11 @@ class HueButtonPress:
 
 @dataclass(frozen=True)
 class HueReachabilityChange:
-    """The bridge reaches a motion sensor or switch again, or no longer (read from the event stream).
+    """The bridge reaches a motion sensor, contact or switch again, or no longer (read from the event stream).
 
     Lights need no such message: a changed light is reported with all its values, ``reachable`` among them."""
 
-    item: HueMotionSensor | HueSwitch
+    item: HueMotionSensor | HueContactSensor | HueSwitch
 
 
 #: Events of a CLIP button -> kind of press. "initial_press", "repeat" and "long_release" are left out: a short press
@@ -146,6 +172,12 @@ BUTTON_NAMES = {
     "RWL022": ("An/Aus", "Heller", "Dunkler", "Hue"),
     "ROM001": ("Taste",),
 }
+#: Turning a dial (tap dial, Lutron Aurora: CLIP "relative_rotary") is a short press of one of two buttons of its own,
+#: once per turn: the action "start" begins a turn, "repeat" only continues it.
+ROTARY_CONTROLS = {"clock_wise": "rotate_right", "counter_clock_wise": "rotate_left"}
+ROTARY_NAMES = {"rotate_right": "Drehen nach rechts", "rotate_left": "Drehen nach links"}
+#: State of a CLIP contact report -> contact open
+CONTACT_OPEN = {"contact": False, "no_contact": True}
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +219,13 @@ def _legacy_light_id(id_v1: str | None) -> str | None:
 def _as_dict(value: Any) -> dict[str, Any]:
     """Return the value if it is a dict, otherwise an empty dict."""
     return value if isinstance(value, dict) else {}
+
+
+def _brightness_percent(value: Any) -> int:
+    """Return a CLIP brightness (a float per cent) as whole per cent. A lamp dimmed below 0.5 % (deep dimming goes down
+    to about 0.2 %) still shines: it shows as 1 %, never as 0 % – 0 means "off" in a command (``build_command``)."""
+    number = float(value)
+    return max(1, int(round(number))) if number > 0 else 0
 
 
 def _clamped_number(value: Any, minimum: float, maximum: float) -> float:
@@ -293,8 +332,14 @@ def update_light_state(state: LightState, resource: Mapping[str, Any]) -> None:
 
 
 def parse_lights(lights: list[dict], devices: list[dict], zigbee: list[dict], rooms: list[dict]) -> list[HueLight]:
-    """CLIP resources -> one HueLight per light service."""
+    """CLIP resources -> one HueLight per light service. A light whose device owns no further light is named after
+    the device; lights that share their device keep the name of their own light resource."""
     device_by_id = {device.get("id"): device for device in devices if isinstance(device, dict)}
+    lights_per_device: dict[Any, int] = {}
+    for light in lights:
+        if isinstance(light, dict) and light.get("id"):
+            owner = _as_dict(light.get("owner")).get("rid")
+            lights_per_device[owner] = lights_per_device.get(owner, 0) + 1
     zigbee_by_device = {_as_dict(entry.get("owner")).get("rid"): entry for entry in zigbee if isinstance(entry, dict)}
     room_name_by_device: dict[str, str | None] = {}
     for room in rooms:
@@ -316,14 +361,16 @@ def parse_lights(lights: list[dict], devices: list[dict], zigbee: list[dict], ro
         metadata = _as_dict(device.get("metadata")) or light_metadata
         brightness = _as_dict(light.get("dimming")).get("brightness")
         connection_status = connectivity.get("status")
+        shares_device = bool(device_id) and lights_per_device.get(device_id, 0) > 1
+        own_name = light_metadata.get("name") if shares_device else None
         result.append(HueLight(
             resource_id=light["id"],
             device_id=device_id,
             legacy_id=_legacy_light_id(light.get("id_v1")) or _legacy_light_id(device.get("id_v1")),
-            name=metadata.get("name") or light_metadata.get("name") or "Hue-Lampe",
+            name=own_name or metadata.get("name") or light_metadata.get("name") or "Hue-Lampe",
             archetype=metadata.get("archetype") or light_metadata.get("archetype"),
             on=bool(_as_dict(light.get("on")).get("on")),
-            brightness=None if brightness is None else int(round(float(brightness))),
+            brightness=None if brightness is None else _brightness_percent(brightness),
             reachable=is_connected(connection_status),
             connection_status=connection_status,
             model=product.get("product_name") or product.get("model_id"),
@@ -331,18 +378,22 @@ def parse_lights(lights: list[dict], devices: list[dict], zigbee: list[dict], ro
             mac=connectivity.get("mac_address"),
             room_name=room_name_by_device.get(device_id),
             light_state=read_light_state(light),
+            shares_device=shares_device,
         ))
     return result
 
 
 def apply_light_update(light: HueLight, resource: Mapping[str, Any]) -> None:
-    """Copy a light event (on, brightness, colour …) into ``light``."""
+    """Copy a light event (on, brightness, colour …, the name of a light that shares its device) into ``light``."""
     on = resource.get("on")
     if isinstance(on, dict) and "on" in on:
         light.on = bool(on["on"])
     dimming = resource.get("dimming")
     if isinstance(dimming, dict) and dimming.get("brightness") is not None:
-        light.brightness = int(round(float(dimming["brightness"])))
+        light.brightness = _brightness_percent(dimming["brightness"])
+    metadata = resource.get("metadata")
+    if light.shares_device and isinstance(metadata, dict) and metadata.get("name"):
+        light.name = str(metadata["name"])
     if light.light_state is not None:
         update_light_state(light.light_state, resource)
 
@@ -379,6 +430,42 @@ def parse_motion_sensors(motions: list[dict], zigbee: list[dict], devices: list[
             sensors[zigbee_mac] = HueMotionSensor(resource["id"], zigbee_mac, read_motion(resource),
                                                   name_by_device.get(device_id), device_id=device_id,
                                                   connection_status=connectivity.get("status"))
+    return sensors
+
+
+# ---------------------------------------------------------------------------
+# Reading door and window contacts
+# ---------------------------------------------------------------------------
+
+def read_contact(contact_resource: Mapping[str, Any]) -> bool | None:
+    """Whether a CLIP contact resource or event reports the contact open; None if it carries no state."""
+    state = _as_dict(contact_resource.get("contact_report")).get("state")
+    return CONTACT_OPEN.get(state) if isinstance(state, str) else None
+
+
+def parse_contact_sensors(contacts: list[dict], zigbee: list[dict], devices: list[dict],
+                          powers: list[dict]) -> dict[str, HueContactSensor]:
+    """CLIP contact resources -> contacts by zigbee address, each with its battery and the status of its zigbee
+    connection."""
+    zigbee_by_device = {owner_id(entry): entry for entry in zigbee if isinstance(entry, dict)}
+    power_by_device = {owner_id(entry): entry for entry in powers if isinstance(entry, dict)}
+    name_by_device = {device.get("id"): _as_dict(device.get("metadata")).get("name")
+                      for device in devices if isinstance(device, dict)}
+    sensors = {}
+    for resource in contacts:
+        if not isinstance(resource, dict) or not resource.get("id"):
+            continue
+        device_id = owner_id(resource)
+        connectivity = zigbee_by_device.get(device_id) or {}
+        zigbee_mac = zigbee_mac16(connectivity.get("mac_address"))
+        if not zigbee_mac:
+            continue
+        power = power_by_device.get(device_id) or {}
+        battery, low = read_power(power)
+        sensors[zigbee_mac] = HueContactSensor(resource["id"], zigbee_mac, read_contact(resource),
+                                               name_by_device.get(device_id), device_id=device_id, battery=battery,
+                                               low_battery=low, power_id=power.get("id"),
+                                               connection_status=connectivity.get("status"))
     return sensors
 
 
@@ -422,6 +509,17 @@ def read_button_event(resource: Mapping[str, Any]) -> str | None:
     return BUTTON_EVENTS.get(event) if isinstance(event, str) else None
 
 
+def read_rotary_event(resource: Mapping[str, Any]) -> str | None:
+    """Button of a CLIP relative_rotary event (``ROTARY_CONTROLS``) when a turn begins, otherwise None – a turn that
+    goes on ("repeat") is no press of its own."""
+    block = _as_dict(resource.get("relative_rotary"))
+    report = _as_dict(block.get("rotary_report")) or _as_dict(block.get("last_event"))
+    if report.get("action") != "start":
+        return None
+    direction = _as_dict(report.get("rotation")).get("direction")
+    return ROTARY_CONTROLS.get(direction) if isinstance(direction, str) else None
+
+
 def owner_id(resource: Mapping[str, Any]) -> str | None:
     """Id of the device a CLIP resource belongs to."""
     owner = _as_dict(resource.get("owner"))
@@ -446,9 +544,10 @@ def attach_sensor_values(sensors: Mapping[str, HueMotionSensor], temperatures: l
             (sensor.battery, sensor.low_battery), sensor.power_id = read_power(resource), resource.get("id")
 
 
-def parse_switches(buttons: list[dict], devices: list[dict], zigbee: list[dict], powers: list[dict]) -> dict[str, HueSwitch]:
-    """CLIP button resources -> switches by device id, with their buttons in the order of their control ids and the
-    status of their zigbee connection."""
+def parse_switches(buttons: list[dict], devices: list[dict], zigbee: list[dict], powers: list[dict],
+                   rotaries: list[dict] | None = None) -> dict[str, HueSwitch]:
+    """CLIP button and relative_rotary resources -> switches by device id, with their buttons in the order of their
+    control ids, their dials and the status of their zigbee connection."""
     by_device: dict[str, dict[str, str]] = {}
     for resource in buttons:
         if not isinstance(resource, dict) or not resource.get("id") or not owner_id(resource):
@@ -456,6 +555,11 @@ def parse_switches(buttons: list[dict], devices: list[dict], zigbee: list[dict],
         control = _as_dict(resource.get("metadata")).get("control_id")
         if isinstance(control, int) and not isinstance(control, bool) and 0 < control < 100:
             by_device.setdefault(owner_id(resource), {})[resource["id"]] = str(control)
+    rotaries_by_device: dict[str, list[str]] = {}
+    for resource in rotaries or []:
+        if isinstance(resource, dict) and isinstance(resource.get("id"), str) and owner_id(resource):
+            rotaries_by_device.setdefault(owner_id(resource), []).append(resource["id"])
+            by_device.setdefault(owner_id(resource), {})      # a dial without buttons is a switch too
     device_rows = {device.get("id"): device for device in devices if isinstance(device, dict)}
     zigbee_by_device = {owner_id(entry): entry for entry in zigbee if isinstance(entry, dict)}
     power_by_device = {owner_id(entry): entry for entry in powers if isinstance(entry, dict)}
@@ -471,16 +575,19 @@ def parse_switches(buttons: list[dict], devices: list[dict], zigbee: list[dict],
             zigbee_mac=zigbee_mac16(connectivity.get("mac_address")),
             buttons=dict(sorted(button_ids.items(), key=lambda item: int(item[1]))), battery=battery, low_battery=low,
             power_id=(power_by_device.get(device_id) or {}).get("id"), model_id=product.get("model_id"),
-            connection_status=connectivity.get("status"))
+            connection_status=connectivity.get("status"), rotary_ids=tuple(rotaries_by_device.get(device_id, ())))
     return switches
 
 
 def button_names(switch: HueSwitch) -> list[tuple[str, str]]:
-    """(control id, name to show) of every button of a switch – known models by name, the others numbered."""
+    """(control id, name to show) of every button of a switch – known models by name, the others numbered; a dial adds
+    one button per direction (``ROTARY_CONTROLS``)."""
     names = BUTTON_NAMES.get(switch.model_id or "", ())
     out = []
     for index, control in enumerate(dict.fromkeys(switch.buttons.values())):
         out.append((control, names[index] if index < len(names) else f"Taste {control}"))
+    if switch.rotary_ids:
+        out += [(control, ROTARY_NAMES[control]) for control in ROTARY_CONTROLS.values()]
     return out
 
 

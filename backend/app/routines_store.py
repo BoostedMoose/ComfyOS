@@ -23,7 +23,7 @@ import uuid
 from typing import Any
 
 from . import jsonfile
-from . import events, heating_model as heating
+from . import events, heating_model as heating, home_store
 from .paths import ROUTINES_FILE, ensure_dirs
 
 _lock = threading.Lock()
@@ -249,21 +249,43 @@ def pending_work() -> dict[str, Any]:
             "activate": data["active"] if data["active_pending"] else None}
 
 
-def clear_flag(key: str, flag: str) -> None:
-    """Delete a mark after a successful transfer (`delete`, `activate` or a flag on the routine)."""
+_SENT_UNKNOWN = object()   # clear_flag/rekey without the transferred value: clear the mark as before
+
+
+def _sent_matches(r: dict[str, Any], flag: str, sent: Any) -> bool:
+    """Is what was transferred (`sent`) still the state of the routine? The schedule in write form for `dirty`, the
+    name for `pending_rename`. A change made while the transfer was running keeps the mark."""
+    if sent is _SENT_UNKNOWN:
+        return True
+    if flag == "dirty":
+        return heating.schedule_for_write(r) == sent
+    if flag == "pending_rename":
+        return r.get("name") == sent
+    return True
+
+
+def clear_flag(key: str, flag: str, sent: Any = _SENT_UNKNOWN) -> None:
+    """Delete a mark after a successful transfer (`delete`, `activate` or a flag on the routine). `sent` is what
+    was transferred (see _sent_matches): if the routine has changed since, the mark stays for the next push. The
+    switch only counts as transferred while the transferred routine is still the active one."""
     with _lock:
         data = _load()
         if flag == "delete":
             data["pending_deletes"] = [k for k in data["pending_deletes"] if k != key]
         elif flag == "activate":
+            if data["active"] not in (key, None):
+                return   # switched again while the transfer was running: the newer switch is still pending
             data["active_pending"] = False
         elif key in data["routines"]:
+            if not _sent_matches(data["routines"][key], flag, sent):
+                return   # changed while the transfer was running: the next push sends the newer state
             data["routines"][key].pop(flag, None)
         _save(data)
 
 
-def rekey(old: str, new: str) -> None:
-    """Switch a local routine to the app's key after it was created there."""
+def rekey(old: str, new: str, sent_schedule: Any = _SENT_UNKNOWN, sent_name: Any = _SENT_UNKNOWN) -> None:
+    """Switch a local routine to the app's key after it was created there. `sent_schedule`/`sent_name` are what
+    the creation transferred: a schedule or name changed while it was running is marked for the next push."""
     with _lock:
         data = _load()
         r = data["routines"].pop(old, None)
@@ -273,6 +295,10 @@ def rekey(old: str, new: str) -> None:
         r["source"] = "telekom"
         r.pop("pending_create", None)
         r.pop("dirty", None)
+        if not _sent_matches(r, "dirty", sent_schedule):
+            r["dirty"] = True
+        if not _sent_matches(r, "pending_rename", sent_name):
+            r["pending_rename"] = True
         data["routines"][new] = r
         if data["active"] == old:
             data["active"] = new
@@ -299,6 +325,7 @@ def merge_remote(routines: list[Any], remote_active: str | None, levels: dict[st
                if k in heating.DEFAULT_LEVELS and isinstance(v, (int, float)) and not isinstance(v, bool)})
     room_names = {str(k): str(v) for k, v in (room_names or {}).items() if k not in heating.NON_ROOMS and v}
     added = updated = removed = 0
+    rekeyed: dict[str, str] = {}
     with _lock:
         data = _load()
         rs = data["routines"]
@@ -333,6 +360,9 @@ def merge_remote(routines: list[Any], remote_active: str | None, levels: dict[st
                 r.update(key=nk, source="local", pending_create=True)
                 r.pop("dirty", None)
                 rs[nk] = r
+                rekeyed[key] = nk
+                if data["active"] == key:
+                    data["active"] = nk
             else:
                 rs.pop(key)
                 removed += 1
@@ -343,6 +373,8 @@ def merge_remote(routines: list[Any], remote_active: str | None, levels: dict[st
             data["room_names"] = room_names
         data["last_sync"] = time.time()
         _save(data)
+    for old, nk in rekeyed.items():   # home/away follows the routine to its new key
+        home_store.rekey(old, nk)
     return {"added": added, "updated": updated, "removed": removed}
 
 

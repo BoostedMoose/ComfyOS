@@ -142,7 +142,7 @@ def _ensure_tokens(nodes: list[dict]) -> None:
 
 def _clean_name(name: Any) -> str:
     """Name of a flow: whitespace cleaned, at most 60 characters, never empty."""
-    return " ".join(str(name or "").split())[:60] or "Neue Automatisierung"
+    return " ".join(str(name or "").split())[:60] or "Neuer Flow"
 
 
 # ---------------------------------------------------------------- Flows
@@ -177,7 +177,7 @@ def create(name: str, nodes: Any = None, edges: Any = None, enabled: bool = Fals
     with _lock:
         data = _load()
         if len(data["flows"]) >= MAX_FLOWS:
-            raise ValueError(f"Höchstens {MAX_FLOWS} Automatisierungen.")
+            raise ValueError(f"Höchstens {MAX_FLOWS} Flows.")
         data["flows"].append(flow)
         _save(data)
     return flow

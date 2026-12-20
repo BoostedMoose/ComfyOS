@@ -4,7 +4,10 @@
 
 Covered: the login (PBKDF2 and the old MD5 form, refusal with a pause, one login at a time, the password only to the
 home network), the device list (kinds, values, HAN-FUN, groups), the commands, button presses from the press times,
-a session that expired, presence through TR-064 with its waiting time, and the endpoints of the tile.
+a session that expired, presence through TR-064 with its waiting time, and the endpoints of the tile. Since the audit
+of 0.40: blinds up/down/stop, thermostat steps and "off", colours as CIE xy and as presets, dim-only lamps in scenes,
+HAN-FUN detector kinds, values kept while the box still sends them, TR-064 with the login's user and a pause after
+a refusal, a device the box no longer lists.
 """
 import asyncio
 import hashlib
@@ -18,7 +21,7 @@ ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().pare
 sys.path.insert(0, str(ROOT / "public" / "sdk"))
 sys.path.insert(0, str(ROOT / "public" / "plugins"))
 
-from plugin_api import PRESS_SHORT, DeviceUnreachable, PluginError  # noqa: E402
+from plugin_api import PRESS_SHORT, DeviceUnreachable, PluginError, hex_to_xy  # noqa: E402
 from testing import FakeContext  # noqa: E402
 
 import fritzbox  # noqa: E402
@@ -37,11 +40,11 @@ def expected_response(password: str) -> str:
     return SALT2 + "$" + hashlib.pbkdf2_hmac("sha256", first, bytes.fromhex(SALT2), 10).hex()
 
 
-def device_list(socket_on: str = "1", pressed: int = 1700000000) -> str:
+def device_list(socket_on: str = "1", pressed: int = 1700000000, busy: str = "0") -> str:
     """A device list as the box sends it: socket, thermostat, colour lamp, DECT 440, HAN-FUN contact, blind, group."""
     return f"""<?xml version="1.0" encoding="utf-8"?><devicelist version="1" fwversion="7.57">
 <device identifier="11657 0272633" id="16" functionbitmask="35712" fwversion="04.16" manufacturer="AVM" productname="FRITZ!DECT 200">
- <present>1</present><name>Stecker Küche</name><switch><state>{socket_on}</state><mode>manuell</mode><lock>0</lock></switch>
+ <present>1</present><txbusy>{busy}</txbusy><name>Stecker Küche</name><switch><state>{socket_on}</state><mode>manuell</mode><lock>0</lock></switch>
  <simpleonoff><state>{socket_on}</state></simpleonoff><powermeter><voltage>230051</voltage><power>84000</power><energy>31400</energy></powermeter>
  <temperature><celsius>225</celsius><offset>0</offset></temperature></device>
 <device identifier="09995 0335100" id="17" functionbitmask="320" fwversion="05.16" manufacturer="AVM" productname="FRITZ!DECT 301">
@@ -72,6 +75,34 @@ HOSTS = """<?xml version="1.0"?><List><Item><Index>1</Index><IPAddress>192.0.2.4
 <MACAddress>aa:bb:cc:dd:ee:02</MACAddress><Active>0</Active><HostName>Laptop</HostName></Item><Item><Index>3</Index>
 <MACAddress></MACAddress><HostName>ohne MAC</HostName></Item></List>"""
 
+EXTRA = """<devicelist version="1">
+<device identifier="11324 0012346-1" id="2002" functionbitmask="8208" fwversion="0.0" manufacturer="0x2c3c" productname="HAN-FUN">
+ <present>1</present><name>Bewegung Flur</name><etsiunitinfo><etsideviceid>407</etsideviceid><unittype>515</unittype>
+ <interfaces>256</interfaces></etsiunitinfo><alert><state>1</state></alert></device>
+<device identifier="11324 0012347-1" id="2003" functionbitmask="8208" fwversion="0.0" manufacturer="0x2c3c" productname="HAN-FUN">
+ <present>1</present><name>Wasser Keller</name><etsiunitinfo><etsideviceid>408</etsideviceid><unittype>518</unittype>
+ <interfaces>256</interfaces></etsiunitinfo><alert><state>0</state></alert></device>
+<device identifier="11324 0012348-1" id="2004" functionbitmask="8208" fwversion="0.0" manufacturer="0x2c3c" productname="HAN-FUN">
+ <present>1</present><name>Tür Keller</name><etsiunitinfo><etsideviceid>409</etsideviceid><unittype>513</unittype>
+ <interfaces>256</interfaces></etsiunitinfo><alert><state>0</state></alert></device>
+<device identifier="09995 0335101" id="20" functionbitmask="320" fwversion="05.16" manufacturer="AVM" productname="FRITZ!DECT 301">
+ <present>1</present><name>Heizung Keller</name><hkr><tist>36</tist><tsoll>253</tsoll><errorcode>2</errorcode>
+ <summeractive>1</summeractive></hkr></device>
+<device identifier="12701 0034568-1" id="21" functionbitmask="237572" fwversion="34.10" manufacturer="AVM" productname="FRITZ!DECT 500">
+ <present>1</present><name>Stehlampe</name><simpleonoff><state>1</state></simpleonoff>
+ <colorcontrol supported_modes="5" current_mode="1" fullcolorsupport="0"><hue>358</hue><saturation>180</saturation></colorcontrol></device>
+</devicelist>"""
+
+COLOR_DEFAULTS = """<colordefaults><hsdefaults><hs hue_index="1"><name enum="5569">Rot</name>
+<color sat_index="1" hue="358" sat="180" val="230"/><color sat_index="2" hue="358" sat="112" val="237"/></hs>
+<hs hue_index="2"><name enum="5570">Blau</name><color sat_index="1" hue="240" sat="180" val="230"/></hs></hsdefaults>
+<temperaturedefaults><temp value="2700"/></temperaturedefaults></colordefaults>"""
+
+DIGEST_CHALLENGE = 'Digest realm="F!Box SOAP-Auth", nonce="0123456789ABCDEF", algorithm=MD5, qop="auth"'
+UNKNOWN_HOST = ("<s:Envelope xmlns:s=\"x\"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring>"
+                "<detail><UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>714</errorCode>"
+                "<errorDescription>NoSuchEntryInArray</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>")
+
 
 class FakeBox:
     """A FRITZ!Box as far as the plugin talks to it. Inspect ``logins``, ``commands`` and ``soap`` afterwards."""
@@ -85,6 +116,9 @@ class FakeBox:
         self.soap: list[str] = []
         self.list_kwargs: dict = {}
         self.active = {"AA:BB:CC:DD:EE:01": "1"}
+        self.unknown: set[str] = set()                # MAC addresses TR-064 no longer lists (fault 714)
+        self.digest_users: list[str] = []             # user name of every TR-064 request with digest authentication
+        self.refuse_tr064 = False
         self.expire_once = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -110,12 +144,19 @@ class FakeBox:
             self.commands.append((query.pop("switchcmd"), query.pop("ain", None), {k: v for k, v in query.items() if k != "sid"}))
             return httpx.Response(200, text="1")
         if request.url.port == tr064.PORT and request.url.path == tr064.CONTROL_PATH:
+            authorization = request.headers.get("Authorization", "")
+            if authorization.startswith("Digest "):
+                self.digest_users.append(authorization.split('username="', 1)[1].split('"', 1)[0])
+            if not authorization.startswith("Digest ") or self.refuse_tr064:
+                return httpx.Response(401, headers={"WWW-Authenticate": DIGEST_CHALLENGE})
             action = request.headers["SoapAction"].split("#")[1]
             self.soap.append(action)
             if action == "X_AVM-DE_GetHostListPath":
                 return httpx.Response(200, text=f"<s:Envelope xmlns:s=\"x\"><s:Body><u:R xmlns:u=\"y\"><NewX_AVM-DE_HostListPath>"
                                                 f"/devicehostlist.lua?sid={SID}</NewX_AVM-DE_HostListPath></u:R></s:Body></s:Envelope>")
             mac = request.content.decode().split("<NewMACAddress>")[1].split("<")[0]
+            if mac in self.unknown:
+                return httpx.Response(500, text=UNKNOWN_HOST)
             return httpx.Response(200, text=f"<s:Envelope xmlns:s=\"x\"><s:Body><u:R xmlns:u=\"y\"><NewActive>"
                                             f"{self.active.get(mac, '0')}</NewActive></u:R></s:Body></s:Envelope>")
         if request.url.port == tr064.PORT and request.url.path == "/devicehostlist.lua":
@@ -183,6 +224,38 @@ for device, wanted in ((socket, {"brightness": 50}), (radiator, {"on": True}), (
         raise AssertionError(f"{device.name} accepted {wanted}")
     except ValueError:
         pass
+assert aha.commands(lamp, {"color": "#0000ff"}) == [("setunmappedcolor", {"hue": "240", "saturation": "255", "duration": "0"})]
+red_xy = aha.commands(lamp, {"xy": list(hex_to_xy("#ff0000"))})                         # colour as CIE xy (restored scene)
+assert red_xy[0][0] == "setunmappedcolor" and int(red_xy[0][1]["hue"]) in (0, 1, 359) and int(red_xy[0][1]["saturation"]) > 240, red_xy
+assert aha.commands(blind, {"cover": "up"}) == [("setblind", {"target": "open"})]
+assert aha.commands(blind, {"cover": "down"}) == [("setblind", {"target": "close"})]
+assert aha.commands(blind, {"cover": "stop"}) == [("setblind", {"target": "stop"})]
+assert aha.commands(radiator, {"delta": -1}) == [("sethkrtsoll", {"param": "41"})]          # 21.5 °C - 1 °C
+dimmer = aha.AhaDevice(ain="11111 0000001", name="Dimmer", kind="light", present=True, mask=aha.BIT_ON_OFF | aha.BIT_LEVEL)
+assert aha.commands(dimmer, {"on": True, "brightness": 40, "mirek": 300}) == [("setsimpleonoff", {"onoff": "1"}),
+                                                                             ("setlevelpercentage", {"level": "40"})]
+for device, wanted in ((dimmer, {"mirek": 300}), (blind, {"cover": "sideways"}), (blind, {"on": True})):
+    try:
+        aha.commands(device, wanted)
+        raise AssertionError(f"{device.name} accepted {wanted}")
+    except ValueError:
+        pass
+extra = {d.name: d for d in aha.parse_devices(EXTRA)}
+assert extra["Bewegung Flur"].kind == "motion" and extra["Bewegung Flur"].state == {"motion": True}
+assert extra["Wasser Keller"].kind == "sensor" and extra["Wasser Keller"].state == {"alarm": False}
+assert extra["Tür Keller"].kind == "contact" and extra["Tür Keller"].state == {"open": False}
+cellar = extra["Heizung Keller"]
+assert cellar.state["target"] == 8.0 and cellar.radiator_mode == "off" and cellar.problems and cellar.notes == {"Sommerpause": "aktiv"}
+assert aha.commands(cellar, {"target": 7.5}) == [("sethkrtsoll", {"param": "253"})]        # "Kälter" keeps it off
+assert aha.commands(cellar, {"delta": 0.5}) == [("sethkrtsoll", {"param": "17"})]
+presets = aha.parse_color_presets(COLOR_DEFAULTS)
+assert presets == [(358, 180), (358, 112), (240, 180)]
+floor_lamp = extra["Stehlampe"]
+assert floor_lamp.mapped_colors_only and floor_lamp.color == (358, 180)
+assert aha.commands(floor_lamp, {"color": "#ff0000"}, presets) == [("setcolor", {"hue": "358", "saturation": "180", "duration": "0"})]
+steps = aha.commands(lamp, {"mirek": 250, "brightness": 140})
+aha.assume(lamp, steps)
+assert lamp.kelvin == 4000 and lamp.state["brightness"] == 100                              # the values sent, within the limits
 assert aha.new_presses({}, list(devices.values())) == []                                  # first look: no press
 times = aha.press_times(list(devices.values()))
 later = {fritzbox.device_id_of(d.ain): d for d in aha.parse_devices(device_list(pressed=1700000100))}
@@ -250,6 +323,16 @@ async def check_plugin() -> None:
     await plugin.poll()
     assert len(context.presses) == 1
 
+    # while the box still sends a command (txbusy) the value just sent stays; afterwards the list counts again
+    await plugin.command("fritzbox:116570272633", {"on": False}, "command")
+    box.list_kwargs = {"socket_on": "1", "pressed": 1700000050, "busy": "1"}
+    count = len(context.changes)
+    await plugin.poll()
+    assert not any(device_id == "fritzbox:116570272633" for device_id, _ in context.changes[count:]), context.changes[count:]
+    box.list_kwargs = {"socket_on": "1", "pressed": 1700000050}
+    await plugin.poll()
+    assert ("fritzbox:116570272633", {"on": True}) in context.changes[count:]
+
     # an expired session: signed in once more, then the request goes through
     box.expire_once = True
     await plugin.poll()
@@ -288,11 +371,35 @@ async def check_plugin() -> None:
     await plugin.check_presence()
     assert context.changes[-1] == ("fritzbox:host:aabbccddee01", {"present": False})
     assert any(d.id == "fritzbox:host:aabbccddee01" and d.kind == "presence" for d in await plugin.devices())
+    assert box.digest_users and set(box.digest_users) == {"comfyos"}                      # the user of the login, never empty
+
+    # a device the box no longer lists (fault 714) counts as inactive: away after the waiting time
+    box.active = {"AA:BB:CC:DD:EE:01": "1"}
+    await plugin.check_presence()
+    assert context.changes[-1] == ("fritzbox:host:aabbccddee01", {"present": True})
+    box.unknown = {"AA:BB:CC:DD:EE:01"}
+    clock.now += plugin.away_after_seconds
+    await plugin.check_presence()
+    assert context.changes[-1] == ("fritzbox:host:aabbccddee01", {"present": False})
+    box.unknown = set()
+
+    # a refused TR-064 login: one attempt, then a pause – never one login per picked device and round
+    plugin.set_presence_hosts([{"mac": "AA:BB:CC:DD:EE:01", "name": "Handy Anna"}, {"mac": "AA:BB:CC:DD:EE:02", "name": "Laptop"}])
+    box.refuse_tr064 = True
+    tried = len(box.digest_users)
+    await plugin.check_presence()
+    await plugin.check_presence()
+    assert len(box.digest_users) == tried + 1, box.digest_users
+    clock.now += fritzbox.LOGIN_BACKOFF_SECONDS + 1
+    box.refuse_tr064 = False
+    await plugin.check_presence()
+    assert len(box.digest_users) == tried + 3
     status = await call_route(plugin, "GET", "/status")
     assert status["presence"] is True and status["interval_seconds"] == 10
     await plugin.stop()
-    print("2 plugin: password only into the home network, one login, commands, presses once, expired session, pause "
-          "after a refused login, presence with waiting time, endpoints of the tile")
+    print("2 plugin: password only into the home network, one login, commands, presses once, values kept while the box "
+          "sends, expired session, pause after a refused login, presence with waiting time and the login's user, a device "
+          "the box no longer lists, pause after a refused TR-064 login, endpoints of the tile")
 
 
 asyncio.run(check_plugin())

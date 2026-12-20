@@ -12,7 +12,8 @@ What it does
 Safety
     The box must be in the home network; the password only ever goes there (``context.is_local_host``). After a
     refused login the plugin waits ``LOGIN_BACKOFF_SECONDS`` and honours the block time the box names – a password
-    is never tried in a loop, otherwise the box locks the user. Only one login runs at a time.
+    is never tried in a loop, otherwise the box locks the user. Only one login runs at a time. TR-064 (presence)
+    signs in with the same user and has the same brake: one request at a time, a pause after a refusal.
 
 Files
     aha.py      login, device list and commands of the smart home interface (pure functions)
@@ -59,6 +60,7 @@ DEFAULT_INTERVAL_SECONDS = 10
 DEFAULT_AWAY_AFTER_MINUTES = 10
 PRESENCE_EVERY_SECONDS = 30                     # presence is asked for at most this often
 LOGIN_BACKOFF_SECONDS = 60                      # wait this long after a refused login before the next attempt
+PENDING_SECONDS = 30                            # values just sent outlast lists this long while the box still sends them
 REQUEST_TIMEOUT_SECONDS = 8.0
 MAX_PRESENCE_HOSTS = 20
 WHITE_RANGE = (kelvin_to_mirek(aha.MAX_KELVIN), kelvin_to_mirek(aha.MIN_KELVIN))   # 6500 K … 2700 K in mirek
@@ -74,6 +76,10 @@ SECRET_PASSWORD = "password"
 
 _HOST_PATTERN = re.compile(r"^[A-Za-z0-9.\-]{1,120}$|^\[?[0-9A-Fa-f:]{2,45}\]?$")
 _AIN_IN_ID = re.compile(r"[^0-9A-Za-z-]")
+
+
+class HostUnknown(PluginError):
+    """TR-064 does not know the asked MAC address (UPnP error 714): the box no longer lists the device."""
 
 
 def device_id_of(ain: str) -> str:
@@ -104,7 +110,12 @@ class FritzBoxPlugin(Plugin):
         self._sid: str | None = None
         self._login_lock = asyncio.Lock()
         self._login_blocked_until = 0.0
+        self._login_user = ""                                       # user the last successful login used
+        self._tr064_lock = asyncio.Lock()
+        self._tr064_blocked_until = 0.0
         self._devices: dict[str, aha.AhaDevice] | None = None       # by device id; None = never read
+        self._pending: dict[str, tuple[float, list[aha.Command]]] = {}   # by device id: (until, commands just sent)
+        self._color_presets: dict[str, list[tuple[int, int]]] = {}  # by AIN: preset colours of a lamp
         self._pressed_at: dict[str, int | None] = {}
         self._presence: dict[str, bool | None] = {}                 # by MAC
         self._last_seen: dict[str, float] = {}                      # by MAC: when the box last called it active
@@ -249,7 +260,7 @@ class FritzBoxPlugin(Plugin):
             if answer.sid == aha.NO_SESSION:
                 self._login_blocked_until = self.clock() + max(answer.block_seconds, LOGIN_BACKOFF_SECONDS)
                 raise PluginError("FRITZ!Box lehnt die Anmeldung ab – Benutzer und Kennwort prüfen.")
-            self._sid = answer.sid
+            self._sid, self._login_user = answer.sid, username
             return answer.sid
 
     async def _aha(self, switchcmd: str, ain: str | None = None, params: Mapping[str, str] | None = None) -> str:
@@ -273,18 +284,28 @@ class FritzBoxPlugin(Plugin):
         raise DeviceUnreachable("Anmeldung an der FRITZ!Box abgelaufen.")
 
     async def _tr064(self, action: str, arguments: dict[str, str] | None = None) -> str:
-        """One request to the Hosts service of TR-064 (digest authentication)."""
-        self._check_host()
-        auth = httpx.DigestAuth(self.username or "", self.context.secrets.get(SECRET_PASSWORD) or "")
-        try:
-            async with self._client() as client:
-                response = await client.post(self._base(tr064.PORT) + tr064.CONTROL_PATH, auth=auth,
-                                             content=tr064.soap_body(action, arguments).encode("utf-8"),
-                                             headers=tr064.soap_headers(action))
-        except httpx.HTTPError as error:
-            raise DeviceUnreachable(f"TR-064 der FRITZ!Box nicht erreichbar ({type(error).__name__}).")
-        if response.status_code == 401:
-            raise PluginError("TR-064: FRITZ!Box lehnt die Anmeldung ab (Benutzer braucht das Recht dafür).")
+        """One request to the Hosts service of TR-064 (digest authentication with the user of the smart home login).
+        Never two at once, never in a loop: after a refusal the plugin waits ``LOGIN_BACKOFF_SECONDS``."""
+        async with self._tr064_lock:
+            wait = self._tr064_blocked_until - self.clock()
+            if wait > 0:
+                raise DeviceUnreachable(f"TR-064-Anmeldung an der FRITZ!Box pausiert ({int(wait)} s).")
+            self._check_host()
+            if not self.username and not self._login_user:
+                await self._login()         # learn the user the box offers (an existing session is reused)
+            auth = httpx.DigestAuth(self.username or self._login_user, self.context.secrets.get(SECRET_PASSWORD) or "")
+            try:
+                async with self._client() as client:
+                    response = await client.post(self._base(tr064.PORT) + tr064.CONTROL_PATH, auth=auth,
+                                                 content=tr064.soap_body(action, arguments).encode("utf-8"),
+                                                 headers=tr064.soap_headers(action))
+            except httpx.HTTPError as error:
+                raise DeviceUnreachable(f"TR-064 der FRITZ!Box nicht erreichbar ({type(error).__name__}).")
+            if response.status_code == 401:
+                self._tr064_blocked_until = self.clock() + LOGIN_BACKOFF_SECONDS
+                raise PluginError("TR-064: FRITZ!Box lehnt die Anmeldung ab (Benutzer braucht das Recht dafür).")
+        if response.status_code == 500 and tr064.fault_code(response.text) == tr064.NO_SUCH_ENTRY:
+            raise HostUnknown("Die FRITZ!Box kennt das Gerät im Heimnetz nicht (mehr).")
         if response.status_code != 200:
             raise DeviceUnreachable(f"TR-064 antwortet mit HTTP {response.status_code} – „Zugriff für Anwendungen "
                                     "zulassen“ in der FRITZ!Box einschalten.")
@@ -312,6 +333,7 @@ class FritzBoxPlugin(Plugin):
             raise DeviceUnreachable("Unerwartete Antwort der FRITZ!Box (Geräteliste).")
         before = self._devices
         self._devices = {device_id_of(device.ain): device for device in devices}
+        self._keep_pending()
         self.last_error = ""
         if before is not None:
             if set(before) != set(self._devices):
@@ -326,6 +348,17 @@ class FritzBoxPlugin(Plugin):
         if self.presence_enabled and self.clock() - self._presence_at >= max(PRESENCE_EVERY_SECONDS, self.interval_seconds):
             self._presence_at = self.clock()
             await self.check_presence()
+
+    def _keep_pending(self) -> None:
+        """Lay the values just sent over the new list while the box still passes them on to the device (``txbusy``,
+        at most ``PENDING_SECONDS``) – otherwise the old value would flip back for one interval."""
+        now, kept = self.clock(), {}
+        for device_id, (until, steps) in self._pending.items():
+            device = (self._devices or {}).get(device_id)
+            if device is not None and device.tx_busy and now < until:
+                aha.assume(device, steps)
+                kept[device_id] = (until, steps)
+        self._pending = kept
 
     def _changes(self, old: aha.AhaDevice | None, new: aha.AhaDevice) -> dict[str, Any]:
         """Values that differ from the last list, in the form ``context.device_changed`` expects."""
@@ -346,7 +379,11 @@ class FritzBoxPlugin(Plugin):
         for host in self.presence_hosts:
             try:
                 active = tr064.is_active(await self._tr064("GetSpecificHostEntry", {"NewMACAddress": host["mac"]}))
+            except HostUnknown:
+                active = False              # the box no longer lists it: away after the usual waiting time
             except (PluginError, aha.AhaError):
+                if self._tr064_blocked_until > self.clock():
+                    break                   # the box refused the login: no further attempt this round
                 continue                    # the box cannot say right now: the state stays as it is
             was = self._presence.get(host["mac"])
             if active:
@@ -415,6 +452,7 @@ class FritzBoxPlugin(Plugin):
         details = {"AIN": device.ain, "Firmware": device.firmware}
         if device.window_open:
             details["Fenster"] = "offen erkannt (Absenkung aktiv)"
+        details.update(device.notes)
         return Device(
             id=device_id, name=device.name, kind=device.kind, online=device.present,
             state=dict(device.state), capabilities=capabilities,
@@ -422,6 +460,7 @@ class FritzBoxPlugin(Plugin):
             buttons=[Button(button.id, button.name) for button in device.buttons],
             vendor=device.manufacturer or "AVM", model=device.product, type_name=f"fritzbox:{device.mask}",
             battery=device.battery, low_battery=device.low_battery, power_w=device.power_w, energy_kwh=device.energy_kwh,
+            problems=list(device.problems),
             status_detail=None if device.present else "FRITZ!Box erreicht das Gerät nicht (DECT-Reichweite, Batterie?)",
             details={label: str(value) for label, value in details.items() if value},
         )
@@ -444,21 +483,32 @@ class FritzBoxPlugin(Plugin):
             raise PluginError("Dieses Gerät gibt es an der FRITZ!Box nicht (mehr).")
         if not device.present:
             raise DeviceUnreachable(f"{device.name}: FRITZ!Box erreicht das Gerät nicht.")
+        presets = None
+        if device.mapped_colors_only and (state.get("color") or state.get("xy")):
+            presets = await self._presets(device.ain)
         try:
-            steps = aha.commands(device, state)
+            steps = aha.commands(device, state, presets)
         except ValueError as error:
             raise PluginError(str(error))
         for switchcmd, params in steps:
             await self._aha(switchcmd, device.ain, params)
-        return self._assume(device, state)
+        return self._assume(device_id, device, steps)
 
-    def _assume(self, device: aha.AhaDevice, state: Mapping[str, Any]) -> dict[str, Any]:
-        """Keep what was asked for until the next query confirms it, and return the device's values."""
-        for key in (STATE_ON, STATE_BRIGHTNESS, STATE_TARGET, STATE_POSITION):
-            if state.get(key) is not None:
-                device.state[key] = state[key]
-        if state.get("kelvin") is not None:
-            device.kelvin, device.color = int(state["kelvin"]), None
+    async def _presets(self, ain: str) -> list[tuple[int, int]]:
+        """The preset colours of a lamp without free colours (``getcolordefaults``, asked once per lamp)."""
+        if ain not in self._color_presets:
+            try:
+                self._color_presets[ain] = aha.parse_color_presets(await self._aha("getcolordefaults", ain))
+            except aha.AhaError:
+                raise DeviceUnreachable("Unerwartete Antwort der FRITZ!Box (Farbvorgaben).")
+        return self._color_presets[ain]
+
+    def _assume(self, device_id: str, device: aha.AhaDevice, steps: list[aha.Command]) -> dict[str, Any]:
+        """Take over the values just sent, keep them while the box still passes them on (``_keep_pending``) and
+        return the device's values."""
+        aha.assume(device, steps)
+        until, earlier = self._pending.get(device_id, (0.0, []))
+        self._pending[device_id] = (self.clock() + PENDING_SECONDS, (earlier if until > self.clock() else []) + steps)
         result = dict(device.state)
         if device.kind == "light":
             result["light"] = self._light_state(device)

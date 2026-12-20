@@ -55,6 +55,7 @@ def build_router(plugin: "SonosPlugin") -> APIRouter:
                 "boxes": len(room.bonded) + 1, "online": state is not None,
                 "playing": bool(state.playing) if state is not None else False,
                 "group": [plugin.rooms[other].name for other in room.group if other in plugin.rooms],
+                "group_ids": ["sonosroom:" + other for other in room.group if other in plugin.rooms],
                 "leader": None if room.leads or leader is None else leader.name})
         return {"configured": bool(plugin.rooms), "connected": plugin.problem is None, "silent": plugin.silent,
                 "problem": plugin.problem, "rooms": rooms, "favorites": len(plugin.favorites),

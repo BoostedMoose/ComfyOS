@@ -36,9 +36,11 @@
     return room.playing ? '<span class="badge ok">spielt</span>' : '<span class="badge">pausiert</span>'
   }
 
-  /* One row per room of the household, with the controls to group it. `adopted` = ComfyOS shows the room as a device. */
+  /* One row per room of the household, with the controls to group it. `adopted` = ComfyOS shows the room as a device.
+     "Mitspielen bei …" offers only rooms outside the room's own group. */
   function householdRow(room, rooms, adopted) {
-    const others = rooms.filter(other => other.device_id !== room.device_id && other.online)
+    const groupIds = room.group_ids || []
+    const others = rooms.filter(other => other.device_id !== room.device_id && other.online && groupIds.indexOf(other.device_id) < 0)
     const together = room.group.length ? 'spielt mit ' + room.group.join(', ') : 'spielt allein'
     const groupControls = !adopted || !room.online ? ''
       : (room.group.length ? `<button class="btn sm" data-ungroup="${HO.esc(room.device_id)}">Aus der Gruppe nehmen</button>` : '') +

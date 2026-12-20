@@ -190,6 +190,11 @@ assert fx(cur(2, temperature_2m=33, cloud_cover=60))["heat"] == 0.3 and fx(cur(3
 shower = fx(cur(1, rain=1.0, cloud_cover=40))
 assert shower["kind"] == "partly" and shower["rain"] == 0.25 and shower["fog"] == 0, shower
 assert fx(cur(2, snowfall=0.1))["snow"] == 0.15 and fx(cur(0))["rain"] == 0 and fx(cur(0))["snow"] == 0
+# Open-Meteo sums the preceding 15 minutes (`interval` 900): 1 mm in 15 min are 4 mm/h – full rain; without an
+# interval (or a broken one) the values count per hour as before
+q = fx(cur(63, rain=1.0, interval=900))
+assert q["rain"] == 1.0 and fx(cur(73, snowfall=0.25, interval=900))["snow"] == 0.5, q
+assert fx(cur(1, rain=0.25, cloud_cover=40, interval=900))["rain"] == 0.25 and fx(cur(1, rain=0.25, interval="x"))["rain"] == 0.15
 assert fx(cur(45))["fog"] == 1 and fx(cur(48, relative_humidity_2m=80))["fog"] == 1
 assert fx(cur(0, relative_humidity_2m=100))["fog"] == 0.4 and fx(cur(61, relative_humidity_2m=97.5))["fog"] == 0.2
 assert fx(cur(0, relative_humidity_2m=95))["fog"] == 0 and fx(cur(0, relative_humidity_2m="nass"))["fog"] == 0

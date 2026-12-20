@@ -24,7 +24,8 @@
                                         returns { update(widget, ctx), resize(), destroy() }
      ctx = { ov, wx, w, h, sz, hz, editing, home, data(key, loader, maxAge), opt(key) }
         ov = /api/overview, wx = weather, w/h = size of the content in pixels, sz/hz = size class ('xs' | 's' | 'm' |
-        'l'), home = helpers of the home page (HO.home), data() = cached request that redraws when it arrives,
+        'l'), home = helpers of the home page (HO.home), data() = cached request that redraws when it arrives
+        (undefined while the first answer is on its way, null if it failed – the widget then shows an error state),
         opt(key) = setting of the widget with the default of its field
 
      HO.widgets.mount(host, { bar, home, overview, doc }) -> board
@@ -96,8 +97,8 @@
   }
 
   /* ---------- Shared requests: several widgets (and several redraws) share one answer */
-  // Value of a cached request, or undefined while the first answer is still on its way. `done` is called when
-  // a fresh answer arrived.
+  // Value of a cached request, or undefined while the first answer is still on its way, or null if it failed and no
+  // earlier answer is there (asked again after maxAge). `done` is called when a fresh answer arrived.
   function cached(key, loader, maxAge, done) {
     const now = Date.now()
     const entry = cache[key] || (cache[key] = { at: 0, value: undefined, pending: null })
@@ -450,6 +451,7 @@
     function copyWidget(id) {
       const p = page(), src = widgetById(id)
       if (!src) return
+      if (p.widgets.length >= ((S.doc.limits || {}).widgets || 60)) return HO.toast('Mehr Widgets passen nicht auf eine Seite.', 'warn')
       touch()
       const w = copy(src), now = placeOf(src)
       w.id = newId('w')
@@ -616,6 +618,13 @@
       layout()
       drawWidget(w)
     }
+    // Draw one widget again after a setting changed that needs no new element (its title, a setting of its content):
+    // content and title line only where they changed, and its name in the editor.
+    function redrawWidget(w) {
+      drawWidget(w)
+      const entry = S.els[w.id], name = entry && entry.el.querySelector('.wg-edit-name')
+      if (name) name.textContent = titleOf(w, ctxFor(w))
+    }
     const GENERAL = [
       { key: 'title', label: 'Titel', type: 'text', max: 60 },
       { key: 'head', label: 'Titelzeile anzeigen', type: 'bool' },
@@ -657,10 +666,14 @@
         Promise.all(loads).then(() => { const box = body.querySelector('[data-box=content]'); if (box && body.isConnected) box.innerHTML = contentHTML() })
           .catch(() => { })
       }
-      // An input in the dialog: take the value over at once – the widget behind the dialog shows it.
+      // An input in the dialog: take the value over at once – the widget behind the dialog shows it. Only what the
+      // setting touches is redone: a new element for the look (title line, style, alignment) and for widgets with a
+      // life of their own (the floor plan mounts anew); a title or a setting of the content is only drawn again and the
+      // size of the content only sets --wg-z – typing or moving a slider no longer rebuilds the widget at every step.
       const onInput = e => {
         const t = e.target
         const fEl = t.closest('[data-f]'), gEl = t.closest('[data-g]')
+        let how = 'build'
         if (fEl) {
           const f = d.fields.find(x => x.key === fEl.dataset.f)
           if (!f || (f.type === 'multi' && e.type !== 'click') || (f.type !== 'multi' && e.type === 'click')) return
@@ -675,12 +688,15 @@
           const out = body.querySelector(`[data-out="${f.key}"]`)
           if (out) out.textContent = value + (f.unit || '')
           if (e.type === 'change' && d.fields.some(x => x.show)) body.querySelector('[data-box=content]').innerHTML = contentHTML()
+          if (!d.mount) how = 'draw'
         } else if (gEl && e.type !== 'click') {
           const f = GENERAL.find(x => x.key === gEl.dataset.g)
           before()
           w[f.key] = f.key === 'title' ? gEl.value.trim() : fieldRead(f, gEl)
           const out = body.querySelector(`[data-out="${f.key}"]`)
           if (out) out.textContent = w[f.key] + (f.unit || '')
+          if (f.key === 'title') how = 'draw'
+          else if (f.key === 'scale') how = 'scale'
         } else if (t.dataset.place && e.type === 'change') {
           const a = Object.assign({}, placeOf(w)), v = Math.round(Number(t.value)) || 1, min = minOf(w)
           if (t.dataset.place === 'x') a.x = clamp(v - 1, 0, S.cols - a.w)
@@ -692,7 +708,10 @@
           body.querySelector('[data-box=place]').innerHTML = placeHTML()
           return
         } else return
-        refreshWidget(w)
+        const entry = S.els[w.id]
+        if (how === 'scale' && entry) { entry.el.style.setProperty('--wg-z', (w.scale / 100).toFixed(2)); markCuts(entry) }
+        else if (how === 'draw' && entry) redrawWidget(w)
+        else refreshWidget(w)
         save()
       }
       body.addEventListener('input', onInput)

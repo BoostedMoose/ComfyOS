@@ -14,10 +14,10 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import core, device_merge, device_store, events, plugins
-from ..plugin_api import API_REVISION, API_VERSION, PluginError
+from ..plugin_api import API_REVISION, API_VERSION
 
 router = APIRouter()
-MEDIA_IMAGE_BYTES = 2_000_000     # a cover picture delivered by a plugin must not be larger
+MEDIA_IMAGE_BYTES = 2_000_000     # a picture delivered by a plugin (cover, scene preview) must not be larger
 
 
 class EnabledBody(BaseModel):
@@ -68,10 +68,11 @@ async def plugin_enabled(plugin_id: str, body: EnabledBody, request: Request):
     """Enable/disable a plugin. A user-added plugin (data/plugins) is foreign code with the rights of
     ComfyOS – enabling it for the first time therefore asks for the ComfyOS password again."""
     rec = plugins.get(plugin_id)
-    if body.enabled and rec.origin == "user" and rec.state == "new":
+    approved = body.enabled and rec.origin == "user" and rec.state == "new"
+    if approved:
         core.step_up(request, body.password, "Plugin-Freigabe")
         events.log("security", f"Nachgerüstetes Plugin „{rec.name}“ freigegeben")
-    rec = await plugins.set_enabled(plugin_id, body.enabled)
+    rec = await plugins.set_enabled(plugin_id, body.enabled, approved=approved)
     events.log("system", f"Plugin „{rec.name}“ {'eingeschaltet' if body.enabled else 'ausgeschaltet'}")
     return plugins.public(rec)
 
@@ -177,40 +178,33 @@ async def plugin_names_sync(plugin_id: str):
     return {"ok": not failed, "synced": synced, "failed": failed}
 
 
+async def _plugin_image(plugin_id: str, image_id: str, method: str, max_age: int) -> Response:
+    """Load a picture from an enabled plugin (`scene_image` or `media_image`) and pass it on: only an id of the known
+    form, only JPEG/PNG/WebP, at most MEDIA_IMAGE_BYTES. Anything else is 404 "Kein Bild."."""
+    plugin = plugins.active(plugin_id)
+    if plugin is None or not re.match(device_merge.IMAGE_ID, image_id):
+        raise HTTPException(404, "Kein Bild.")
+    try:
+        img = await getattr(plugin, method)(image_id)
+    except Exception:
+        img = None   # foreign code (plugin): every exception here only means "no picture"
+    if (not isinstance(img, (tuple, list)) or len(img) != 2 or not isinstance(img[0], (bytes, bytearray))
+            or not img[0] or len(img[0]) > MEDIA_IMAGE_BYTES or img[1] not in ("image/jpeg", "image/png", "image/webp")):
+        raise HTTPException(404, "Kein Bild.")
+    return Response(bytes(img[0]), media_type=img[1], headers={"Cache-Control": f"private, max-age={max_age}"})
+
+
 @router.get("/api/scenes/image/{plugin_id}/{image_id}")
 async def scene_image(plugin_id: str, image_id: str):
     """Load the preview image of an adopted scene from the plugin and pass it on (the browser never asks the source)."""
-    plugin = plugins.active(plugin_id)
-    if plugin is None or len(image_id) > 80:
-        raise HTTPException(404, "Kein Bild.")
-    try:
-        img = await plugin.scene_image(image_id)
-    except PluginError:
-        img = None
-    except Exception:
-        img = None
-    if not img or not isinstance(img[0], (bytes, bytearray)) or img[1] not in ("image/jpeg", "image/png", "image/webp"):
-        raise HTTPException(404, "Kein Bild.")
-    return Response(bytes(img[0]), media_type=img[1], headers={"Cache-Control": "private, max-age=86400"})
+    return await _plugin_image(plugin_id, image_id, "scene_image", 86400)
 
 
 @router.get("/api/media/image/{plugin_id}/{image_id}")
 async def media_image(plugin_id: str, image_id: str):
     """Load the cover picture of the playback from the plugin and pass it on (the browser never asks the speaker or a
     foreign server). The id comes from the device row (`media.image`)."""
-    plugin = plugins.active(plugin_id)
-    if plugin is None or not re.match(device_merge.IMAGE_ID, image_id):
-        raise HTTPException(404, "Kein Bild.")
-    try:
-        img = await plugin.media_image(image_id)
-    except PluginError:
-        img = None
-    except Exception:
-        img = None   # foreign code (plugin): every exception here only means "no picture"
-    if (not img or not isinstance(img[0], (bytes, bytearray)) or len(img[0]) > MEDIA_IMAGE_BYTES
-            or img[1] not in ("image/jpeg", "image/png", "image/webp")):
-        raise HTTPException(404, "Kein Bild.")
-    return Response(bytes(img[0]), media_type=img[1], headers={"Cache-Control": "private, max-age=3600"})
+    return await _plugin_image(plugin_id, image_id, "media_image", 3600)
 
 
 @router.get("/plugins/{plugin_id}/static/{path:path}", include_in_schema=False)

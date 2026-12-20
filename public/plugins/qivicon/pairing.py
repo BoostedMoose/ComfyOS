@@ -157,9 +157,15 @@ def reconnect_info(flows: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {"flow": flow["id"], "label": flow.get("label") or "Neu verbinden", "steps": steps}
 
 
-def reconnected(status: dict[str, Any] | None) -> bool:
+def reconnected(status: dict[str, Any] | None, before: str | None = None) -> bool:
     """True once the Home Base no longer lists the device as offline.
 
-    Right after reconnecting it often reports "unknown" first – that counts as connected.
+    ``before`` is the status from when reconnecting started (None = offline or not known). Right after
+    reconnecting the Home Base often reports "unknown" first – that counts as connected for a device that
+    was offline. A device that already stood at "unknown" or "initializing" only counts once its status
+    changed, otherwise the assistant would report success before anything happened.
     """
-    return bool(status) and status.get("status") not in OFFLINE_STATES
+    current = status.get("status") if status else None
+    if current in OFFLINE_STATES:
+        return False
+    return current == "ONLINE" or before in OFFLINE_STATES or current != before

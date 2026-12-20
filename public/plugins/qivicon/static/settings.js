@@ -2,7 +2,7 @@
 
    Sections of the tile
      connection    address, password, "Verbinden & speichern", "Verbindung testen", "Trennen"
-     devices       "Zu prüfen", "Verbunden", "Neu gefunden" (inbox of the Home Base), "Entfernt"; "Gerät hinzufügen"
+     devices       "Zu prüfen", "Verbunden", "Neu an der Home Base" (inbox of the Home Base), "Entfernt"; "Gerät hinzufügen"
      Magenta sync  optional Telekom login that keeps heating routines and home/away in step with the Magenta app
 
    The tile talks to two places:
@@ -86,7 +86,7 @@
         hubDetail(device) === 'GONE' ? 'Von der Home Base getrennt' : undefined)), false,
         'Offline, Fehler oder Batterie schwach. Getrennte Geräte lassen sich hier wiederverbinden.')}
       ${ui.mGroup('Verbunden', fine.map(device => ui.mRow(device, 'ok', ui.removeBtn(device))), false)}
-      ${ui.mGroup('Neu gefunden', found.map(entry => ui.mRow({ name: entry.label, id: entry.uid, type: entry.type }, 'inbox',
+      ${ui.mGroup('Neu an der Home Base', found.map(entry => ui.mRow({ name: entry.label, id: entry.uid, type: entry.type }, 'inbox',
         `<button class="btn sm primary" data-hb-approve="${HO.esc(entry.uid)}" data-label="${HO.esc(entry.label)}">${HO.icon('plus', 'sm')} Einbinden</button>`,
         entry.type, true)), false, 'Von der Home Base neu entdeckte Geräte. „Einbinden“ nimmt sie auf – danach erscheinen sie in der Geräteliste.')}
       ${ui.mGroup('Entfernt', view.removed.map(entry => ui.mRow(entry, 'removed', ui.restoreBtn(entry), '')), false,

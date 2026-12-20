@@ -11,8 +11,8 @@ What it does
 Why "away" takes a while
     Phones sleep to save power and then do not answer every attempt. A target therefore counts
     as away only after it has been silent for ``away_after`` minutes; "present" is reported at
-    the first answer. Right after a start the state is unknown until the first answer or until
-    that time has passed, so a restart never looks like someone leaving.
+    the first answer. Right after a start, and for a newly added target, the state is unknown
+    until the first answer or until that time has passed, so neither looks like someone leaving.
 
 What it cannot do
     It does not send ICMP pings (they need special rights on most systems) and it never contacts
@@ -76,7 +76,8 @@ class Target:
 class TargetState:
     """What the plugin knows about a target right now."""
 
-    is_present: bool | None = None              # None = not known yet (no answer since the start, wait time not over)
+    since: float                                # clock time watching began (plugin start or target created)
+    is_present: bool | None = None              # None = not known yet (no answer since then, wait time not over)
     last_answer_at: float | None = None         # time.time() of the last answer
     problem: str | None = None                  # why the target cannot be checked, e.g. "not in the home network"
 
@@ -111,7 +112,6 @@ class NetworkPlugin(Plugin):
         self._targets: list[Target] = []
         self._states: dict[str, TargetState] = {}       # by target key
         self._watch_task: asyncio.Task[None] | None = None
-        self._started_at = 0.0
         self.clock: Callable[[], float] = time.time     # tests replace it to let time pass
 
     # -- life cycle ---------------------------------------------------------
@@ -119,8 +119,7 @@ class NetworkPlugin(Plugin):
     async def start(self) -> None:
         """Load the targets and start checking them in the background."""
         self._targets = self._load_targets()
-        self._states = {target.key: TargetState() for target in self._targets}
-        self._started_at = self.clock()
+        self._states = {target.key: self._new_state() for target in self._targets}
         self._watch_task = asyncio.create_task(self._watch())
 
     async def stop(self) -> None:
@@ -174,7 +173,7 @@ class NetworkPlugin(Plugin):
         """Save the watched devices and keep the state of those that remain."""
         self.context.settings.set(SETTING_TARGETS, [asdict(target) for target in targets])
         self._targets = targets
-        self._states = {target.key: self._states.get(target.key, TargetState()) for target in targets}
+        self._states = {target.key: self._states.get(target.key) or self._new_state() for target in targets}
 
     # -- targets ------------------------------------------------------------
 
@@ -185,7 +184,14 @@ class NetworkPlugin(Plugin):
 
     def state_of(self, target: Target) -> TargetState:
         """Return what is known about a target."""
-        return self._states.setdefault(target.key, TargetState())
+        state = self._states.get(target.key)
+        if state is None:
+            state = self._states[target.key] = self._new_state()
+        return state
+
+    def _new_state(self) -> TargetState:
+        """Return the state of a target that is watched from now on: unknown until it answers or the wait is over."""
+        return TargetState(since=self.clock())
 
     def find_target(self, key: str) -> Target | None:
         """Return the target with this key, or None."""
@@ -251,7 +257,7 @@ class NetworkPlugin(Plugin):
             state.last_answer_at = now
             state.is_present = True
         elif answered is False:
-            silent_since = state.last_answer_at if state.last_answer_at is not None else self._started_at
+            silent_since = state.last_answer_at if state.last_answer_at is not None else state.since
             if now - silent_since >= self.away_after_seconds:
                 state.is_present = False
         if state.is_present is not None and state.is_present != was_present:

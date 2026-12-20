@@ -70,8 +70,8 @@ def run(p, engine, name, **ctx_args):
     page.wait_for_selector("#pageTitle")
     page.evaluate("HO.go('settings?tab=plugins')")
     page.wait_for_selector("#plugin-qivicon .mgroup")
-    # open the groups "Zu prüfen" and "Neu gefunden" (collapsed by default)
-    for grp in ("Zu prüfen", "Neu gefunden"):
+    # open the groups "Zu prüfen" and "Neu an der Home Base" (collapsed by default)
+    for grp in ("Zu prüfen", "Neu an der Home Base"):
         summary = page.locator(f'#plugin-qivicon details.mgroup[data-g="{grp}"] > summary')
         if summary.count() and not page.locator(f'#plugin-qivicon details.mgroup[data-g="{grp}"]').evaluate("el => el.open"):
             summary.click()

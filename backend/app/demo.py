@@ -128,6 +128,7 @@ def start(token: str) -> bool:
     key = _digest(token)
     if key in _sessions:
         return False
+    _forget_ended()
     if len(_sessions) >= MAX_SESSIONS:
         raise ValueError("Gerade sind zu viele Sitzungen in der Demo.")
     fresh = not _sessions
@@ -144,7 +145,20 @@ def stop(token: str | None) -> None:
 
 def sessions() -> int:
     """How many sessions are in the demo right now."""
+    _forget_ended()
     return len(_sessions)
+
+
+def _forget_ended() -> None:
+    """Drop the marks of sessions that no longer exist – signed out on another device, ended by a password change or
+    expired. Only logout and "Demo beenden" remove a mark themselves; a leftover one would keep the sample home from
+    being set up anew and could fill MAX_SESSIONS until a restart."""
+    if not _sessions:
+        return
+    from . import auth     # imported here: auth reads its file through jsonfile, which imports this module
+    valid = {s["id"] for s in auth.list_sessions(None)}     # short id = beginning of the same SHA-256 (auth._hash_token)
+    for key in [k for k in _sessions if k[:16] not in valid]:
+        _sessions.pop(key, None)
 
 
 def reset() -> None:

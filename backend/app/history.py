@@ -3,8 +3,8 @@
 * record_power(): power (watts) per metering device under logs/power; power_series()
   combines it into a consumption curve.
 * record(): measured and target temperature per device under logs/heating (JSONL per month),
-  at most every SAMPLE_SECONDS per device. Only rooms with at least one thermostat
-  are recorded. The Home Base itself stores no history. A device without contact gets an
+  at most once per sampling interval per device (setting `log_sample_seconds`, `_sample_seconds()`).
+  Only rooms with at least one thermostat are recorded. The Home Base itself stores no history. A device without contact gets an
   entry `offline: true` without a value instead (since 0.36).
 * room_series(): combines the readings per room into measured/target curves; filters out
   deleted rooms and rooms without a thermostat as soon as _active_rooms is known.
@@ -24,13 +24,27 @@ _DEFAULT_SAMPLE = 300
 BUCKET_SECONDS = 300
 
 
+# (file signature of settings.json, sampling rate) – the rate is read anew only when the file changed
+_sample_cache: tuple[tuple[int, int, int] | None, int] | None = None
+
+
 def _sample_seconds() -> int:
-    """Sampling rate of the history in seconds (setting, otherwise the default of 5 minutes)."""
+    """Sampling rate of the history in seconds (setting `log_sample_seconds`, otherwise the default of 5 minutes).
+    Asked several times per device fetch, so settings.json is parsed again only when its file changed."""
+    global _sample_cache
+    try:
+        st = settings_store.SETTINGS_FILE.stat()
+        sig: tuple[int, int, int] | None = (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        sig = None   # no settings file (yet): read as usual, the default applies
+    cached = _sample_cache
+    if sig is not None and cached is not None and cached[0] == sig:
+        return cached[1]
     v = settings_store.load_settings().get("log_sample_seconds")
-    return int(v) if v else _DEFAULT_SAMPLE
+    value = int(v) if v else _DEFAULT_SAMPLE
+    _sample_cache = (sig, value)
+    return value
 
-
-SAMPLE_SECONDS = _DEFAULT_SAMPLE
 
 _lock = threading.Lock()
 _last_sample: dict[str, float] = {}
@@ -107,7 +121,8 @@ _last_power: dict[str, float] = {}
 
 
 def record_power(devices: list[dict[str, Any]], now: float | None = None) -> int:
-    """Power (watts) per metering device under logs/power, at most every SAMPLE_SECONDS per device.
+    """Power (watts) per metering device under logs/power, at most once per sampling interval per device
+    (`_sample_seconds()`).
     Only devices that meter themselves (smart plugs, meters) – ComfyOS extrapolates nothing."""
     now = now or time.time()
     added = 0
@@ -152,12 +167,14 @@ def _bucket_for(hours: int) -> int:
 
 def power_series(hours: int = 24, device_id: str | list[str] | None = None) -> dict[str, Any]:
     """Consumption history in time buckets: sum of all (or the chosen) devices per bucket.
-    Per bucket one value per device counts (the highest). With device_id there is additionally one series per device
-    (`series`), which add up exactly to the sum in every bucket. 'kwh' estimates the energy (power × time)."""
+    Per bucket one value per device counts (the mean of its readings there – a single high reading must not stand
+    for the whole bucket, or the energy would depend on the period). With device_id there is additionally one series
+    per device (`series`), which add up exactly to the sum in every bucket. 'kwh' estimates the energy
+    (power × time)."""
     ids = [device_id] if isinstance(device_id, str) else list(device_id or [])
     want = set(ids)
     bucket = _bucket_for(hours)
-    buckets: dict[int, dict[str, float]] = {}
+    readings: dict[int, dict[str, list[float]]] = {}   # bucket -> device -> [sum of watts, number of readings]
     names: dict[str, str] = {}
     for r in logstore.read("power", since=time.time() - hours * 3600):
         did = str(r.get("device_id"))
@@ -168,10 +185,14 @@ def power_series(hours: int = 24, device_id: str | list[str] | None = None) -> d
         except Exception:
             continue   # entry without a readable time
         key = int(ts // bucket) * bucket
-        b = buckets.setdefault(key, {})
-        b[did] = max(b.get(did, 0.0), float(r.get("watt") or 0))   # one value per device per bucket
+        acc = readings.setdefault(key, {}).setdefault(did, [0.0, 0])
+        acc[0] += float(r.get("watt") or 0)
+        acc[1] += 1
         if r.get("name"):
             names[did] = str(r["name"])
+    # one value per device per bucket: the mean of its readings
+    buckets: dict[int, dict[str, float]] = {key: {did: s / n for did, (s, n) in b.items()}
+                                            for key, b in readings.items()}
     points = [{"t": key, "w": round(sum(b.values()), 1)} for key, b in sorted(buckets.items())]
     kwh = round(sum(p["w"] for p in points) * bucket / 3600 / 1000, 3) if points else 0.0
     peak = max((p["w"] for p in points), default=0.0)
@@ -299,7 +320,8 @@ def room_series(hours: int = 24) -> list[dict[str, Any]]:
 
 def reset() -> None:
     """Reset the module state (for tests)."""
-    global _active_rooms
+    global _active_rooms, _sample_cache
+    _sample_cache = None
     with _lock:
         _last_sample.clear()
         _last_power.clear()

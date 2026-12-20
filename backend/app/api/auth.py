@@ -70,6 +70,10 @@ async def auth_login(body: LoginBody, request: Request, response: Response):
         raise HTTPException(429, f"Zu viele Versuche. Bitte {wait} s warten.")
     if auth.under_attack():
         await asyncio.sleep(2)   # many failed attempts in total: slow down every login, lock nobody out
+        # check again: requests that waited side by side must not all get a guess past a lock that began meanwhile
+        wait = auth.locked_for(ip)
+        if wait:
+            raise HTTPException(429, f"Zu viele Versuche. Bitte {wait} s warten.")
     if not auth.verify_password(body.password):
         _login_failed(ip, "Passwort")
         raise HTTPException(401, "Passwort falsch.")

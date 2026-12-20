@@ -15,9 +15,11 @@
 
   const HINT_NOT_CONFIGURED = 'Trage oben die Adresse deines MQTT-Brokers ein und speichere. ComfyOS hört dann mit, ' +
     'welche Geräte sich dort melden. Der Broker muss im Heimnetz liegen.'
-  const HINT_DISCOVERY = 'Geräte erscheinen von selbst, wenn sie sich per Home-Assistant-Discovery melden. ' +
-    'In Zigbee2MQTT dafür unter „Settings → Home Assistant integration“ die Anbindung einschalten. ' +
-    'Alles andere (z. B. Shelly, Tasmota) lässt sich unten als eigenes Gerät anlegen.'
+  const HINT_DISCOVERY = 'Geräte erscheinen von selbst: Zigbee2MQTT und Tasmota liest ComfyOS direkt, ' +
+    'alle anderen Geräte, sobald sie sich per Home-Assistant-Discovery melden (z. B. ESPHome). ' +
+    'Alles andere (z. B. Shelly) lässt sich unten als eigenes Gerät anlegen.'
+  const HINT_STATE_VALUES = 'Nur nötig, wenn das Gerät seinen Zustand mit anderen Werten meldet, als es Befehle annimmt – ' +
+    'z. B. Shelly Plus mit JSON-Schlüssel „output“: „true“ und „false“. Leer heißt: wie die Werte oben.'
   const HINT_NOT_SUPPORTED = 'Funktionen, die ComfyOS (noch) nicht darstellt oder deren Beschreibung es nicht lesen kann. ' +
     'Die Geräte selbst bleiben nutzbar.'
 
@@ -45,7 +47,8 @@
   function manualDeviceRow(ui, device) {
     const row = { name: device.name, id: device.device_id, props: {
       'Zustands-Topic': device.state_topic, 'Befehls-Topic': device.command_topic,
-      'Wert an / offen': device.payload_on, 'Wert aus / zu': device.payload_off, 'JSON-Schlüssel': device.json_key } }
+      'Wert an / offen': device.payload_on, 'Wert aus / zu': device.payload_off,
+      'Gemeldet bei an': device.state_on, 'Gemeldet bei aus': device.state_off, 'JSON-Schlüssel': device.json_key } }
     const actions = `<button class="btn sm ghost danger" data-manual-del="${HO.esc(device.key)}" data-name="${HO.esc(device.name)}">${HO.icon('trash', 'sm')} Löschen</button>`
     return ui.mRow(row, 'ok', actions, device.kind_label)
   }
@@ -62,6 +65,11 @@
           <label class="field grow"><span>Wert für an / offen</span><input type="text" name="payload_on" maxlength="60" value="ON" autocomplete="off"></label>
           <label class="field grow"><span>Wert für aus / zu</span><input type="text" name="payload_off" maxlength="60" value="OFF" autocomplete="off"></label>
         </div>
+        <div class="row" data-only-switchable>
+          <label class="field grow"><span>Gemeldet bei an (optional)</span><input type="text" name="state_on" maxlength="60" autocomplete="off"></label>
+          <label class="field grow"><span>Gemeldet bei aus (optional)</span><input type="text" name="state_off" maxlength="60" autocomplete="off"></label>
+        </div>
+        <p class="tiny muted m0 mb6" data-only-switchable>${HINT_STATE_VALUES}</p>
         <label class="field"><span>JSON-Schlüssel (optional)</span><input type="text" name="json_key" maxlength="170" placeholder="z. B. temperature" autocomplete="off">
           <span class="hint tiny muted">Nur wenn die Nachricht JSON ist: der Schlüssel, unter dem der Wert steht.</span></label>
         <label class="field"><span>Raum</span><select name="room"></select></label>
@@ -94,16 +102,16 @@
       <p class="tiny muted mt12">${HINT_DISCOVERY}</p>`
   }
 
-  /* Show the command topic only for kinds that can be switched. */
+  /* Show the command topic and the reported state values only for kinds that can be switched. */
   function updateManualForm(form, status) {
     const isSwitchable = (status.switchable_kinds || []).indexOf(form.elements.kind.value) >= 0
-    const commandField = form.querySelector('[data-only-switchable]')
-    if (commandField) commandField.style.display = isSwitchable ? '' : 'none'
+    const switchableFields = form.querySelectorAll('[data-only-switchable]')
+    for (let i = 0; i < switchableFields.length; i++) switchableFields[i].style.display = isSwitchable ? '' : 'none'
   }
 
   async function createManualDevice(form, tools) {
     const values = {}
-    for (const name of ['name', 'kind', 'state_topic', 'command_topic', 'payload_on', 'payload_off', 'json_key']) {
+    for (const name of ['name', 'kind', 'state_topic', 'command_topic', 'payload_on', 'payload_off', 'state_on', 'state_off', 'json_key']) {
       values[name] = form.elements[name].value.trim()
     }
     const created = await tools.api('manual', { method: 'POST', body: values })

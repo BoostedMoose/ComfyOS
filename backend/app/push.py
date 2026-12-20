@@ -27,7 +27,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import jsonfile
-from . import egress, events
+from . import demo, egress, events
 from .paths import DATA_DIR, ensure_dirs
 from .settings_store import delete_secret, get_secret, set_secret
 
@@ -149,12 +149,14 @@ def available() -> bool:
 
 
 def _private_pem() -> bytes:
-    """Fetch the private VAPID key or create it once (secret store)."""
+    """Fetch the private VAPID key or create it once (secret store) – never in the demo, which raises PushError then."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
     pem = get_secret(SECRET)
     if not pem:
+        if demo.active():   # the demo home never writes the real secret store: no key yet means no push there
+            raise PushError("Push ist in der Demo-Wohnung nicht verfügbar.")
         key = ec.generate_private_key(ec.SECP256R1())
         pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                 serialization.NoEncryption()).decode("ascii")
@@ -207,7 +209,8 @@ def _send_one(sub: dict, payload: str, pem: bytes) -> int:
                     ttl=TTL, timeout=10, requests_session=_Session())
         return int(getattr(r, "status_code", 201))
     except WebPushException as exc:
-        return int(exc.status_code or 0) if getattr(exc, "status_code", None) else 0
+        # pywebpush carries the status only on the response (404/410 = the subscription has expired)
+        return int(getattr(getattr(exc, "response", None), "status_code", 0) or 0)
     except Exception:
         return 0
 

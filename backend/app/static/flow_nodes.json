@@ -43,8 +43,8 @@
       "roles": {
         "trigger": { "outputs": [{ "id": "out", "kind": "signal" }] },
         "condition": { "outputs": [{ "id": "val", "kind": "bool", "label": "ja/nein" }] } },
-      "fields": [{ "key": "label", "widget": "text", "label": "Beschriftung", "default": "Los", "max": 30 }],
-      "summary": "{label}",
+      "fields": [{ "key": "label", "widget": "text", "label": "Beschriftung", "default": "Los", "max": 30, "when": { "role": "trigger" } }],
+      "summary": { "trigger": "{label}", "condition": "per Play gestartet" },
       "help": "Auslöser: ein Knopf in der Flow-Liste und hier im Editor. Bedingung: erfüllt, wenn der laufende Durchgang per Play gestartet wurde." },
 
     { "type": "scene", "category": "source", "label": "Szene", "icon": "palette",

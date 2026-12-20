@@ -2,7 +2,7 @@
 
 **Die lokale Smart-Home-Zentrale mit Grundriss.** ComfyOS bringt Philips Hue, FRITZ!Box, die Magenta SmartHome Home Base (QIVICON), Zigbee2MQTT, Matter und Sonos in eine Oberfläche. Es läuft auf einem Raspberry Pi oder einem Rechner mit Windows, Linux oder macOS, ganz im eigenen Heimnetz, ohne Cloud-Konto und ohne Konfigurationsdateien. ComfyOS ist kostenlos, die Plugins sind quelloffen.
 
-![Startseite der Demo-Wohnung bei Nacht: Lampen leuchten im Grundriss in ihren Farben, der Lautsprecher sendet Schallwellen, draußen Regen und Wind](docs/screenshot.png)
+![Ansicht „Spatial“ des Demo-Hauses am Abend: das Erdgeschoss im Raum, Lampen leuchten in ihren Farben, Leitungen führen von den Geräten zu ihren Hubs, Kennzahlen kreisen auf dem Tagesring](docs/screenshot.png)
 
 > Privates Community-Projekt, nicht mit der Deutschen Telekom verbunden. „Magenta“ und „QIVICON“ sind Marken ihrer jeweiligen Inhaber.
 
@@ -29,11 +29,15 @@ ComfyOS setzt genau dort an: **eine Oberfläche für alle Geräte, lokal, mit de
 
 Du zeichnest nur Wände, gerade, schräg oder als Bogen. Jede geschlossene Fläche wird automatisch ein Raum. Türen, Fenster und Heizkörper ziehst du auf die Wände, Fensterkontakte und Thermostate docken daran an. Danach zeigt der Plan auf einen Blick, was an ist, was offen steht und wo eine Batterie schwächelt. Die Heatmap lässt Heizkörper nach gemessener Temperatur leuchten. Rund ums Haus erscheint das aktuelle Wetter: Regen, Wind, Schnee und Sonnenstand. Drinnen leuchten Lampen in ihrer echten Farbe – auch Szenen und Farbverläufe –, ihr Licht wirft Schatten an den Wänden und fällt durch offene Türen und Fenster, und spielende Lautsprecher senden Schallwellen; Symbole wie eine Lichtleiste lassen sich frei drehen und in Breite und Höhe ziehen, ohne zu verzerren; nicht smarte **Objekte** wie die Stehlampe am Zwischenstecker stellst du dazu, und sie leuchten mit, sobald ihr Stecker an ist – an den Kühlschrank ziehst du die Einkaufsliste der Pinnwand. Ein Haus mit Keller, Obergeschoss oder Dach zeichnest du als mehrere **Stockwerke** und wechselst mit zwei Knöpfen oder über die Treppen im Plan zwischen ihnen; Balkone und Terrassen liegen außen, der Regen fällt auch auf sie.
 
+![Startseite des Demo-Hauses bei Nacht: Lampen leuchten im Grundriss in ihren Farben, der Lautsprecher sendet Schallwellen, draußen Regen und Wind](docs/floorplan.png)
+
 ![Grundriss-Editor mit sieben Räumen, Erker, Durchbruch und angedockten Geräten](docs/editor.png)
 
 ### Startseite nach Wunsch
 
-Die Startseite hat drei Ansichten. **Klassisch** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten – im Vollbild wird der Grundriss zur Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen; am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. **Spatial** (Pro) zeigt das Zuhause als räumliches Modell mit Leitungen von jedem Gerät zu seinem Hub, auf denen Befehle und Meldungen sichtbar wandern. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+Die Startseite hat drei Ansichten. **Klassisch** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten – im Vollbild wird der Grundriss zur Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen; am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. **Spatial** (Pro) zeigt das Zuhause als räumliches Modell mit Leitungen von jedem Gerät zu seinem Hub, auf denen Befehle und Meldungen sichtbar wandern; Kennzahlen kreisen um das Haus und zeigen auf Antippen ihre Geräte, und mehrere Stockwerke ziehst du zur Auswahl auseinander. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+
+![Ansicht „Spatial“ mit auseinandergezogenen Stockwerken: Keller, Erdgeschoss, Obergeschoss und Dachgeschoss mit Räumen, Geräten und dem Leitungsbündel durch alle Stockwerke](docs/floors.png)
 
 ![Widget-Ansicht mit Grundriss, Wetter, Licht, Stromverbrauch, Heizung und Wiedergabe](docs/widgets.png)
 
@@ -61,7 +65,7 @@ Einkaufsliste, Nachrichten an alle, Aufgaben als Kanban und private Notizen hint
 
 ### Wächter
 
-ComfyOS merkt, wenn etwas zu lange nicht passt: ein Raum wird nicht warm, obwohl das Fenster zu ist; im Bad bleibt die Luft feucht; ein Fenster steht offen, während niemand zuhause ist; ein Gerät hat keinen Kontakt mehr. Der Hinweis erscheint am Gerät, im Grundriss und unter „Handlungsbedarf“, auf Wunsch auch als Push-Nachricht. Grenzen gelten je Gerätetyp, einzelne Geräte bekommen eigene Werte, und eigene Wächter beobachten jeden Messwert – etwa den Gefrierschrank.
+ComfyOS merkt, wenn etwas zu lange nicht passt: ein Raum wird nicht warm, obwohl das Fenster zu ist; im Bad bleibt die Luft feucht; ein Fenster steht offen, während niemand zuhause ist; ein Gerät hat keinen Kontakt mehr. Der Hinweis erscheint am Gerät, im Grundriss und in der Kachel „Wächter“ auf der Startseite, auf Wunsch auch als Push-Nachricht. Grenzen gelten je Gerätetyp, einzelne Geräte bekommen eigene Werte, und eigene Wächter beobachten jeden Messwert – etwa den Gefrierschrank.
 
 ### Auch unterwegs und auf alten Geräten
 
@@ -121,7 +125,7 @@ Beim ersten Aufruf legst du ein Passwort fest. Wie es weitergeht, steht unter [E
 
 ## Datenschutz
 
-ComfyOS sendet keine Telemetrie, keine Statistik und keine Absturzberichte. Eine frische Installation baut keine einzige Verbindung ins Internet auf. Nur Funktionen, die du einschaltest, verlassen das Heimnetz, etwa das Wetter. Jede davon steht mit Ziel und gesendeten Daten unter *System → Externe Verbindungen*. Die vollständige Liste steht im [Wiki](docs/wiki/10-sicherheit-und-datenschutz.md).
+ComfyOS sendet keine Telemetrie, keine Statistik und keine Absturzberichte. Eine frische Installation baut keine einzige Verbindung ins Internet auf. Nur Funktionen, die du einrichtest, verlassen das Heimnetz – etwa das Wetter, sobald du im Grundriss eine Adresse einträgst (abschaltbar). Jede davon steht mit Ziel und gesendeten Daten unter *System → Externe Verbindungen*. Die vollständige Liste steht im [Wiki](docs/wiki/10-sicherheit-und-datenschutz.md).
 
 ## Häufige Fragen
 
@@ -143,7 +147,7 @@ Einen Raspberry Pi oder einen anderen Rechner mit Python 3.10 oder neuer, der da
 
 ## Projektstand
 
-Aktuell ist **Version 0.35**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
+Aktuell ist **Version 0.40**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
 
 Als Nächstes folgt ein Docker-Image mit Installation per Einzeiler. Bis Version 1.0 ist ComfyOS eine Vorabversion für erste Tester.
 

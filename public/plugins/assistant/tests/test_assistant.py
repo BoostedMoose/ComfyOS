@@ -5,7 +5,8 @@
 Covered: setup and status, what leaves the home (no ids, no real names when obfuscated, no presence devices,
 no place), the Claude format and the OpenAI format (Mistral, local), "Erst fragen" with confirmation,
 "Direkt schalten", locked devices, permissions per device kind and range, the read-only mode, flows,
-limits, the local model only in the home network, translation of stand-ins and the endpoints of the panel.
+limits, the local model only in the home network, translation of stand-ins (shared names point at no single
+device), the flow deadline, malformed answers and addresses, and the endpoints of the panel.
 """
 import asyncio
 import json
@@ -194,6 +195,12 @@ assert {tool["name"] for tool in script.bodies[0]["tools"]} == {"get_devices", "
 weather = json.loads(script.bodies[1]["messages"][-1]["content"][0]["content"])
 assert weather["approximate_coordinates"] == {"latitude": 52, "longitude": 13} and weather["sunset"] == "16:21" and weather["dark_now"]
 assert weather["warnings"] and weather["next_hours"][0]["rain_chance_percent"] == 70.0
+script = Script([claude_tool("get_weather"), claude_text("Kein Wetter.")])
+plugin, context = make(handler=script)
+context.weather_view = WeatherView(available=False, reason="Ort „Musterhausen“ nicht gefunden.")
+run(plugin.ask("Regnet es?", []))
+weather = json.loads(script.bodies[1]["messages"][-1]["content"][0]["content"])
+assert weather["available"] is False and "Musterhausen" not in json.dumps(script.bodies, ensure_ascii=False), weather
 script = Script([claude_tool("set_home_state", state="AWAY"), claude_text("Abwesend.")])
 plugin, context = make(handler=script, mode="direct", allow_home=True)
 run(plugin.ask("Ich gehe", []))
@@ -243,6 +250,22 @@ answer = run(plugin.ask("Ist die Stehlampe an?", []))
 assert str(script.requests[0].url) == "http://192.0.2.20:11434/v1/chat/completions" and "authorization" not in script.requests[0].headers
 assert "Stehlampe" in json.dumps(script.bodies[0], ensure_ascii=False), "a local model sees the real names (obfuscate: auto)"
 assert "hue:" not in json.dumps(script.bodies[0]), "ids never leave, not even to the local model"
+assert script.bodies[0]["max_tokens"] == assistant.providers.MAX_OUTPUT_TOKENS
+broken = Script([{"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": "Hm.", "tool_calls": "kaputt"}}]},
+                 {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": "Hm.", "tool_calls": [7, None]}}]}])
+plugin, context = make("local", handler=broken, local_url="http://192.0.2.20:11434", model="qwen2.5")
+assert run(plugin.ask("Hallo", [])).text == "Hm." and run(plugin.ask("Hallo", [])).text == "Hm.", "malformed tool calls are ignored"
+for bad in ("http://[fe80::1", "http://192.0.2.20:99999"):
+    plugin, context = make("local", handler=Script([openai_text("Hallo")]), local_url=bad, model="qwen2.5")
+    try:
+        run(plugin.ask("Hallo", []))
+        raise AssertionError(f"{bad} was accepted")
+    except PluginError as error:
+        assert "aussehen" in str(error)
+script = Script([openai_text("Hallo")])
+plugin, context = make("openai", handler=script)
+run(plugin.ask("Hallo", []))
+assert script.bodies[0]["max_completion_tokens"] == assistant.providers.REASONING_OUTPUT_TOKENS, "room for the hidden reasoning"
 print("5 Mistral, ChatGPT and the local model in the OpenAI format; the local model only in the home network, without stand-ins")
 
 # ------------------------------------------------------------------ 6) Flows, errors, limits
@@ -263,6 +286,22 @@ try:
 except PluginError as error:
     assert "abgelehnt" in str(error) and "secret detail" not in str(error)
 assert plugin.status()["connected"] is False and "abgelehnt" in plugin.status()["message"]
+
+plugin, context = make(handler=Script([claude_tool("set_device", device=lamp, on=True), 503]), mode="direct")
+try:
+    run(plugin.ask("Licht an", []))
+    raise AssertionError("a failed second round was not reported")
+except PluginError as error:
+    assert "Schon erledigt: Stehlampe: an" in str(error) and context.commands == [("hue:lamp-1", {"on": True})], str(error)
+chat = assistant.providers.open_chat("anthropic", httpx.AsyncClient(transport=httpx.MockTransport(Script([]))), "m", KEY, "s",
+                                     [("user", "Hallo")], [])
+chat.deadline = assistant.time.monotonic() - 1
+try:
+    run(chat.ask())
+    raise AssertionError("a request was sent after the deadline")
+except PluginError as error:
+    assert "nicht rechtzeitig" in str(error)
+assert assistant.FLOW_DEADLINE < 90, "a flow request ends before the core cancels it"
 
 endless = Script([claude_tool("get_devices")] * 10)
 plugin, context = make(handler=endless)
@@ -290,6 +329,32 @@ plugin, context = make(handler=script, rooms=["bad"])
 run(plugin.ask("Was gibt es?", []))
 home = home_of(script.bodies[0])
 assert len(home["rooms"]) == 1 and all(d["room"] == "R1" for d in home["devices"]) and "scenes" not in home, home
+
+on = Capability("on", writable=True)
+same = [DeviceView(id="x:1", name="Deckenlampe", kind="light", plugin="x", room_id="b", room="Bad", controllable=True,
+                   state={"on": True}, capabilities=[on]),
+        DeviceView(id="x:2", name="Deckenlampe", kind="light", plugin="x", room_id="f", room="Flur", controllable=True,
+                   state={"on": True}, capabilities=[on]),
+        DeviceView(id="x:3", name="Lampe", kind="light", plugin="x", room_id="f", room="Flur", controllable=True,
+                   state={"on": True}, capabilities=[on])]
+lights = house.Permissions(switching=True, kinds=frozenset({"light"}), scenes=False, home=False, rooms=frozenset())
+snap = house.build(same, [], lights, True)
+assert snap.to_model("Schalte die Deckenlampe im Bad aus") == "Schalte die Lampe 1 oder Lampe 2 im Raum 1 aus", "a shared name points at no single device"
+# a device called like its kind ("Lampe") keeps its name – the word says nothing about the home – and the stand-ins
+# just written ("Lampe 1") are not taken for it
+assert snap.to_model("deckenlampe und Lampe") == "Lampe 1 oder Lampe 2 und Lampe", "a stand-in is never replaced again"
+assert house.plan_action("set_device", {"device": "G2", "on": False}, snap, lights).text == "Deckenlampe (Flur): aus"
+assert house.plan_action("set_device", {"device": "G3", "on": False}, snap, lights).text == "Lampe: aus"
+
+many = Script([claude_tool("get_devices"), lambda body: claude_text("G1 " * 1400)])
+plugin, context = make(handler=many)
+context.device_views = [DeviceView(id=f"x:{n}", name=f"Lampe mit langem Namen Nummer {n}", kind="light", plugin="x", room_id="wz",
+                                   room="Wohnzimmer", controllable=True, state={"on": True, "brightness": 50}, capabilities=[on])
+                        for n in range(400)]
+answer = run(plugin.ask("Welche Lampen sind an?", []))
+listed = json.loads(many.bodies[1]["messages"][-1]["content"][0]["content"])
+assert listed["more_devices"] and len(listed["devices"]) + listed["more_devices"] == 400, "whole device lines only, the rest counted"
+assert len(answer.text) <= assistant.providers.MAX_ANSWER, "a translated answer still fits the panel's history"
 print("7 stand-ins translate both ways (Lampe 10 before Lampe 1); only approved rooms and their scenes are visible")
 
 # ------------------------------------------------------------------ 8) Endpoints of the panel

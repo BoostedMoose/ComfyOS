@@ -46,8 +46,8 @@ DIDL_HEAD = ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp=
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
-def zone_group_state(bath_follows_kitchen: bool) -> str:
-    """The household as ``GetZoneGroupState`` reports it."""
+def zone_group_state(bath_follows_kitchen: bool, asleep: frozenset = frozenset()) -> str:
+    """The household as ``GetZoneGroupState`` reports it. A speaker in ``asleep`` is left out of the groups, as Sonos does."""
     def member(uuid: str, extra: str = "", children: str = "") -> str:
         return (f'<ZoneGroupMember UUID="{uuid}" Location="http://{HOSTS[uuid]}:1400/xml/device_description.xml" '
                 f'ZoneName="{ROOMS[uuid]}" SoftwareVersion="98.0-82170" SWGen="2" {extra}>{children}</ZoneGroupMember>')
@@ -57,14 +57,15 @@ def zone_group_state(bath_follows_kitchen: bool) -> str:
                     f'ZoneName="Wohnzimmer" Invisible="1"/>')
     pair = f'ChannelMapSet="{KITCHEN}:LF,LF;{KITCHEN_RIGHT}:RF,RF"'
     kitchen = member(KITCHEN, pair) + member(KITCHEN_RIGHT, pair + ' Invisible="1"')
-    bath = member(BATH)
+    bath = "" if BATH in asleep else member(BATH)
     groups = [f'<ZoneGroup Coordinator="{LIVING}" ID="{LIVING}:1">{living}</ZoneGroup>']
-    if bath_follows_kitchen:
+    if bath_follows_kitchen or not bath:
         groups.append(f'<ZoneGroup Coordinator="{KITCHEN}" ID="{KITCHEN}:2">{kitchen}{bath}</ZoneGroup>')
     else:
         groups += [f'<ZoneGroup Coordinator="{KITCHEN}" ID="{KITCHEN}:2">{kitchen}</ZoneGroup>',
                    f'<ZoneGroup Coordinator="{BATH}" ID="{BATH}:3">{bath}</ZoneGroup>']
-    return f'<ZoneGroupState><ZoneGroups>{"".join(groups)}</ZoneGroups><VanishedDevices/></ZoneGroupState>'
+    vanished = "".join(f'<Device UUID="{uuid}" ZoneName="{ROOMS[uuid]}" Reason="sleeping"/>' for uuid in sorted(asleep))
+    return f'<ZoneGroupState><ZoneGroups>{"".join(groups)}</ZoneGroups><VanishedDevices>{vanished}</VanishedDevices></ZoneGroupState>'
 
 
 def track_didl(title: str, artist: str, album: str, art: str, stream: str = "") -> str:
@@ -96,6 +97,7 @@ class FakeHousehold:
         """Start with Bad playing along with Küche, the kitchen playing a track and the living room playing radio."""
         self.mode = "ok"
         self.bath_follows_kitchen = True
+        self.asleep: set[str] = set()                               # speakers that are switched off: no answer, not in the groups
         self.calls: list[tuple[str, str, dict[str, str]]] = []      # (host, action, arguments)
         self.playing = {LIVING: True, KITCHEN: True, BATH: False}
         self.volume = {LIVING: 26, KITCHEN: 12, KITCHEN_RIGHT: 12, BATH: 40}
@@ -110,7 +112,7 @@ class FakeHousehold:
     def answer(self, request: httpx.Request) -> httpx.Response:
         """Answer one HTTP request the way a speaker does."""
         host = request.url.host
-        if self.mode == "down" or host not in HOSTS.values():
+        if self.mode == "down" or host not in HOSTS.values() or self.uuid_of(host) in self.asleep:
             raise httpx.ConnectError("no route to host", request=request)
         if self.mode == "upnp_off":
             return httpx.Response(403, text="Forbidden")
@@ -143,7 +145,7 @@ class FakeHousehold:
 
         source = self.source.get(uuid, "track")
         if action == "GetZoneGroupState":
-            return ok(f"<ZoneGroupState>{escape(zone_group_state(self.bath_follows_kitchen))}</ZoneGroupState>")
+            return ok(f"<ZoneGroupState>{escape(zone_group_state(self.bath_follows_kitchen, frozenset(self.asleep)))}</ZoneGroupState>")
         if action == "Browse":
             return ok(f"<Result>{escape(FAVORITES_DIDL)}</Result><NumberReturned>3</NumberReturned>")
         if action == "GetTransportInfo":
@@ -164,8 +166,11 @@ class FakeHousehold:
             return ok(f"<TrackDuration>0:03:30</TrackDuration><TrackMetaData>{escape(didl)}</TrackMetaData>"
                       "<TrackURI>x-sonos-http:track.mp4</TrackURI><RelTime>0:01:05</RelTime>")
         if action == "GetMediaInfo":
+            if source != "radio":
+                uri = {"track": f"x-rincon-queue:{uuid}#0", "tv": f"x-sonos-htastream:{uuid}:spdif"}.get(source, source)
+                return ok(f"<CurrentURI>{escape(uri)}</CurrentURI><CurrentURIMetaData>NOT_IMPLEMENTED</CurrentURIMetaData>")
             station = f'{DIDL_HEAD}<item id="-1" parentID="-1"><dc:title>Deutschlandfunk</dc:title></item></DIDL-Lite>'
-            return ok(f"<CurrentURIMetaData>{escape(station)}</CurrentURIMetaData>")
+            return ok(f"<CurrentURI>x-sonosapi-stream:s42828?sid=254</CurrentURI><CurrentURIMetaData>{escape(station)}</CurrentURIMetaData>")
         if action == "GetVolume":
             return ok(f"<CurrentVolume>{self.volume[uuid]}</CurrentVolume>")
         if action == "GetMute":
@@ -270,6 +275,16 @@ assert [room.boxes for room in restored] == [room.boxes for room in rooms], "the
 older = household.from_setting([{key: value for key, value in entry.items() if key != "channels"} for entry in stored])
 assert [box.name for room in older for box in room.boxes] == ["Küche (Box 2)", "Wohnzimmer (Box 2)", "Wohnzimmer (Box 3)"], \
     "rooms stored by plugin version 1.0 name no channels: the boxes are numbered"
+cinema = household.Room(uuid=LIVING, name="Kino", host="192.0.2.31", bonded=(KITCHEN_RIGHT, LIVING_REAR_LEFT, BATH),
+                        channels=("RF,RF", "SW,SW", "LR,RR"))
+assert [box.name for box in cinema.boxes] == ["Kino (rechts)", "Kino (Subwoofer)", "Kino (hinten)"], "a channel named twice counts once"
+# a speaker that is switched off or asleep is missing from the groups: the known room is kept, alone in its group
+fresh = household.build_rooms(soap.parse_zone_groups(zone_group_state(True, frozenset({BATH}))))
+assert [room.uuid for room in fresh] == [KITCHEN, LIVING] and by_name["Bad"].coordinator == KITCHEN
+kept = household.keep_vanished(fresh, rooms)
+assert [room.uuid for room in kept] == [BATH, KITCHEN, LIVING] and kept[0].leads and kept[0].group == ()
+assert household.keep_vanished(fresh, [household.Room(uuid=KITCHEN_RIGHT, name="Küche 2", host="192.0.2.33")]) == fresh, \
+    "a known room that is now a box of another room is not kept"
 assert all(room.leads and room.group == () for room in restored), "who plays with whom is not stored"
 assert household.from_setting(None) == [] and household.from_setting({"a": 1}) == []
 print("2 rooms: one per visible speaker, stereo pair and surrounds bonded and named, coordinator and group, stored form")
@@ -417,7 +432,11 @@ async def plugin_against_household() -> None:
     assert result["playing"] is True
     speakers.calls.clear()
     result = await plugin.command(bath.id, {"live_audio": False}, "command")
-    assert speakers.actions("192.0.2.32") == ["Stop"] and result["playing"] is False
+    assert speakers.actions("192.0.2.32") == ["Stop", "SetAVTransportURI"] and result["playing"] is False
+    restored = [arguments for _, action, arguments in speakers.calls if action == "SetAVTransportURI"][-1]
+    assert restored["CurrentURI"] == f"x-rincon-queue:{KITCHEN}#0", "stopping gives the group back what it was set to before"
+    assert result["media"].title == "Lied <eins>" and result["media"].source is None, "no longer shown as the sound of a browser"
+    assert plugin._before_live == {}
     speakers.source[KITCHEN] = "track"
     await plugin.refresh(0, force=True)
     speakers.calls.clear()
@@ -453,6 +472,11 @@ async def plugin_against_household() -> None:
     await plugin.command(bath.id, {"join": kitchen.id}, "plugin:sonos")
     joined = next(arguments for _, action, arguments in speakers.calls if action == "SetAVTransportURI")
     assert joined["CurrentURI"] == f"x-rincon:{KITCHEN}" and plugin.rooms[BATH].coordinator == KITCHEN
+    # a room of the own group: the leader would be told to follow itself
+    speakers.calls.clear()
+    await expect_error(plugin.command(kitchen.id, {"join": bath.id}, "command"), PluginError, "schon zusammen")
+    await expect_error(plugin.command(bath.id, {"join": kitchen.id}, "command"), PluginError, "schon zusammen")
+    assert speakers.actions("192.0.2.32") == [] and speakers.actions("192.0.2.34") == []
 
     # changes are pushed once: here the volume set in the Sonos app
     context.changes.clear()
@@ -480,6 +504,7 @@ async def plugin_against_household() -> None:
     assert status["configured"] and status["connected"] and not status["silent"] and status["favorites"] == 3
     assert [(room["name"], room["boxes"], room["group"], room["leader"]) for room in status["rooms"]] == \
         [("Bad", 1, ["Küche"], "Küche"), ("Küche", 2, ["Bad"], None), ("Wohnzimmer", 3, [], None)]
+    assert [room["group_ids"] for room in status["rooms"]] == [[kitchen.id], [bath.id], []], "the tile offers no room of the own group"
     await call_route(plugin, "POST", "/group", request=GroupRequest(device_id=bath.id, target_id=living.id))
     assert context.switched[-1] == (bath.id, {"join": living.id}), "grouping goes through the core (device lock)"
     await call_route(plugin, "POST", "/ungroup", request=UngroupRequest(device_id=bath.id))
@@ -521,6 +546,25 @@ async def plugin_against_household() -> None:
     await plugin.refresh(0, force=True)
     assert plugin.status()["connected"] and context.events[-1] == "Sonos-Lautsprecher wieder erreichbar"
     assert all(device.online for device in await plugin.devices())
+
+    # one speaker sleeps or is switched off: the others answer and leave it out – it stays as an offline room
+    speakers.asleep = {BATH}
+    plugin._topology_at = sonos.NEVER
+    context.reloads = 0
+    await plugin.refresh(0, force=True)
+    asleep = {device.name: device for device in await plugin.devices()}
+    assert sorted(asleep) == ["Bad", "Küche", "Küche (rechts)", "Wohnzimmer", "Wohnzimmer (Box 3)", "Wohnzimmer (hinten links)"]
+    assert asleep["Bad"].online is False and asleep["Bad"].link_keys == ["sonos:" + BATH] and asleep["Küche"].online
+    assert asleep["Küche"].media.group == [] and plugin.rooms[BATH].leads and context.reloads == 0
+    assert plugin.status()["connected"] and plugin.link_prefixes() == ["sonos:"]
+    assert BATH in [room["uuid"] for room in context.settings.get("rooms")], "a sleeping speaker is not forgotten"
+    before = len(context.requests)
+    await plugin.refresh(0, force=True)
+    assert not any(request.url.host == HOSTS[BATH] for request in context.requests[before:]), "a room the household leaves out is not asked"
+    speakers.asleep = set()
+    plugin._topology_at = sonos.NEVER
+    await plugin.refresh(0, force=True)
+    assert all(device.online for device in await plugin.devices()) and plugin.rooms[BATH].coordinator == KITCHEN
 
     # a restart keeps the rooms; forgetting removes them
     await plugin.stop()

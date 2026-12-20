@@ -41,6 +41,7 @@ def refused(raw: object) -> str:
 # ---------------------------------------------------------------------------
 assert protocol.parse({"type": "ready", "protocol": 1}) == protocol.Ready(1)
 assert protocol.parse({"type": "started"}) == protocol.Started()
+assert protocol.parse({"type": "stopped"}) == protocol.Stopped() and protocol.shutdown_message() == {"type": "shutdown"}
 ops = protocol.parse({"type": "storage", "ops": [["bridge", "set", "root.parts", "__number__", "7"], ["bridge", "delete", "root", "old", None],
                                                  ["controller", "clear", "nodes.peer2", None, None]]})
 assert [(op.namespace, op.action, op.context, op.key, op.value) for op in ops.ops] == [

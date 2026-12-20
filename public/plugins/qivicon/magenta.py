@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from plugin_api import HeatingPlans, PluginContext, PluginError, RemoteRoutine
 
-from .telekom import TelekomCloud, TelekomError, application_id
+from .telekom import PluginRefused, TelekomCloud, TelekomError, application_id
 
 SYNC_SECONDS = 300
 MIN_GAP_SECONDS = 45
@@ -146,8 +146,9 @@ class MagentaSync:
                 plans.done(key, "deleted")
             except TelekomError as error:
                 errors.append(f"Löschen {key}: {error}")
-                # a permanent refusal (e.g. a built-in mode) – trying again does not help
-                if "validationError" in str(error) or "invalid" in str(error).lower():
+                # a permanent refusal (e.g. a built-in mode) – trying again does not help. Only the answer to the
+                # command counts: a refused login ("invalid_grant") or a network failure never confirms a deletion
+                if isinstance(error, PluginRefused) and ("validationError" in str(error) or "invalid" in str(error).lower()):
                     plans.done(key, "deleted")
             except Exception as error:
                 errors.append(f"Löschen {key}: {type(error).__name__}")

@@ -8,7 +8,8 @@ Attacks (C = with a valid session):
   C10c the widget view only writes known widget types, checked ids and limited texts
   C10d the pinboard only writes checked ids, layouts and colours, limited texts and counts; path tricks stay 404
   C10e the watchers only write known types and values, checked ids and device ids, limited texts and numbers
-  C11  device lock, effects, room variants only for existing devices and rooms
+  C10f the heating schedule only takes switching points with HH:MM and 5–30 °C, never NaN or infinity
+  C11 device lock, effects, room variants only for existing devices and rooms
 
     python tests/security/test_inputs.py [path-to-comfyos]
 """
@@ -193,6 +194,20 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
     data_after = {x.name for x in als.ALERTS_FILE.parent.iterdir()}
     check(data_after - data_before <= {"alerts.json", "devices.json", "power.json"}, f"C10e foreign files were created: {sorted(data_after - data_before)}")
     print("C10e watchers: only known types and values, checked ids and device ids, texts and numbers limited, no foreign files")
+
+    # C10f) The weekly heating schedule writes to routines.json and goes to the thermostats: a switching point outside
+    #       5–30 °C, a time that is not HH:MM or a temperature of NaN/infinity is refused with 422 and changes nothing
+    from app import routines_store as rts
+    rkey = rts.create("Angriff")["key"]
+    rts.update_schedule(rkey, [{"room": "r1", "day": 0, "points": [{"time": "06:00", "temp": 20.0}]}])
+    routine_before = rts.get(rkey)
+    for points in ('[{"time": "06:00", "temp": 95}]', '[{"time": "6", "temp": 20}]',
+                   '[{"time": "06:00", "temp": NaN}]', '[{"time": "06:00", "temp": Infinity}]'):
+        body = ('{"changes": [{"room": "r1", "day": 0, "points": ' + points + '}]}').encode()
+        r = raw("PUT", f"/api/routines/{rkey}/schedule", headers=hdr_json, body=body)
+        check(r["status"] == 422 and "Traceback" not in r["text"], f"C10f Heizplan {points[:40]!r} -> {r['status']}")
+        check(rts.get(rkey) == routine_before, f"C10f heating schedule changed by {points[:40]!r}")
+    print("C10f heating schedule: only HH:MM and 5–30 °C, NaN/infinity refused, the routine stays unchanged")
 
     # C11) Device lock, effects, room variants (0.15) write to devices.json/effects.json/scenes.json:
     #      only for devices/rooms that exist – path tricks never end up as a file and never as a key

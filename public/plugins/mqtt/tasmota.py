@@ -16,13 +16,15 @@ A Tasmota device talks on three topics built from its *full topic* (default
     stat/<topic>/RESULT   {"POWER1": "ON"}
     tele/<topic>/STATE    {"POWER1": "ON", "Dimmer": 60, …}       every few minutes
     tele/<topic>/SENSOR   {"AM2301": {"Temperature": 21.5, "Humidity": 48}}
+    stat/<topic>/STATUS10 {"StatusSNS": {"AM2301": {…}}}             answer to "STATUS 10"
     tele/<topic>/LWT      Online / Offline                         (retained)
 
 What this module supports
     * relays as switches (``POWER<n>``; a device with one relay reports plain ``POWER``)
     * lights: on/off, brightness (``Dimmer``), white tone (``CT``), colour (``HSBColor``)
     * shutters: open, close, stop and position (Tasmota counts 100 as open)
-    * sensors: temperature, humidity, power and energy – through the ordinary sensor translator
+    * sensors: temperature, humidity, ambient light, power and energy – from the periodic report and, right after
+      connecting, from the answer to ``STATUS 10`` (``stat/<topic>/STATUS10``)
 
 Reference: the "Commands" page of the Tasmota documentation and the ``hatasmota`` library.
 """
@@ -50,6 +52,14 @@ PLATFORM_RELAY = "tasmota_relay"
 PLATFORM_LIGHT = "tasmota_light"
 PLATFORM_SHUTTER = "tasmota_shutter"
 PLATFORM_ENERGY = "tasmota_energy"
+PLATFORM_SENSOR = "tasmota_sensor"
+
+# "STATUS 10" asks a device for its sensor readings at once; the answer comes on stat/<topic>/STATUS10, wrapped in
+# "StatusSNS". The periodic report tele/<topic>/SENSOR is not retained and only comes every TelePeriod (5 minutes).
+SENSOR_STATUS_COMMAND = "STATUS"
+SENSOR_STATUS_PAYLOAD = "10"
+SENSOR_STATUS_ANSWER = "STATUS10"
+SENSOR_STATUS_KEY = "StatusSNS"
 
 # Action that sets the energy counter of the device itself back to zero ("EnergyTotal 0" – the "Commands" page
 # of the Tasmota documentation). ComfyOS keeps nothing of its own here: the device forgets its total.
@@ -75,6 +85,7 @@ WHITE_RANGE = (153, 500)                    # mirek; the range of Tasmota's CT c
 SENSOR_VALUES = {
     "Temperature": ("temperature", "°C"),
     "Humidity": ("humidity", "%"),
+    "Illuminance": ("illuminance", "lx"),
 }
 ENERGY_SENSOR = "ENERGY"
 ENERGY_VALUES = {
@@ -157,7 +168,8 @@ def _sensor_template(sensor: str, value: str) -> str:
 
 
 def _sensor_entities(sensors: Mapping[str, Any], info: DeviceInfo, topics: _DeviceTopics, shared: Mapping[str, Any]) -> list[Entity]:
-    """Describe the sensors of a device as ordinary sensor entities reading ``tele/<topic>/SENSOR``."""
+    """Describe the sensors of a device as sensor entities reading ``tele/<topic>/SENSOR`` and the answer to
+    ``STATUS 10``."""
     readings = sensors.get("sn")
     if not isinstance(readings, Mapping):
         return []
@@ -171,9 +183,10 @@ def _sensor_entities(sensors: Mapping[str, Any], info: DeviceInfo, topics: _Devi
             if value not in values or len(entities) >= MAX_SENSOR_VALUES:
                 continue
             config = {**shared, "state_topic": topics.report + "SENSOR", "value_template": _sensor_template(sensor, value),
+                      "status_topic": topics.answer + SENSOR_STATUS_ANSWER,
                       "device_class": device_class, "unit_of_measurement": temperature_unit if device_class == "temperature" else unit}
             # the energy total carries the reset action of the device along (EnergyTranslator)
-            platform = PLATFORM_ENERGY if sensor == ENERGY_SENSOR and value == "Total" else "sensor"
+            platform = PLATFORM_ENERGY if sensor == ENERGY_SENSOR and value == "Total" else PLATFORM_SENSOR
             if platform == PLATFORM_ENERGY:
                 config["command_base"] = topics.command
             entities.append(Entity(f"{info.identifier}_{sensor}_{value}", platform, f"{sensor} {value}", info, config))
@@ -237,9 +250,13 @@ class TasmotaDiscovery:
         shared = {"availability_topic": topics.report + "LWT", "payload_available": _clip(config.get("onln")) or "Online",
                   "payload_not_available": _clip(config.get("ofln")) or "Offline"}
         entities = _relay_entities(config, info, topics, shared)
-        entities += _sensor_entities(self._sensors.get(mac) or {}, info, topics, shared)
-        # "STATE" without a value makes the device publish its state on stat/<topic>/RESULT.
+        sensors = _sensor_entities(self._sensors.get(mac) or {}, info, topics, shared)
+        entities += sensors
+        # "STATE" without a value makes the device publish its state on stat/<topic>/RESULT; "STATUS 10" its sensor
+        # readings on stat/<topic>/STATUS10.
         requests = (StateRequest(identifier, topics.command + "STATE"),) if entities else ()
+        if sensors:
+            requests += (StateRequest(identifier, topics.command + SENSOR_STATUS_COMMAND, SENSOR_STATUS_PAYLOAD),)
         return Announcement(source=source, entities=tuple(entities), state_requests=requests)
 
 
@@ -432,10 +449,34 @@ class ShutterTranslator(Translator):
         return [Outgoing(f"{self._command_base}ShutterPosition{self._index}", str(int(round(100 - position))))]
 
 
-class EnergyTranslator(SensorTranslator):
+class TasmotaSensorTranslator(SensorTranslator):
+    """One sensor reading of a Tasmota device: from the periodic report ``tele/<topic>/SENSOR`` like an ordinary
+    sensor, and from the answer to ``STATUS 10`` (the same readings wrapped in ``StatusSNS``), which the plugin asks
+    for after connecting so the value does not stay empty until the next report."""
+
+    def __init__(self, entity: Entity) -> None:
+        """Read topic, unit and template like a sensor, plus the topic of the answer to ``STATUS 10``."""
+        super().__init__(entity)
+        status_topic = self.config.get("status_topic")
+        self._status_topic = status_topic if isinstance(status_topic, str) and protocol.is_publish_topic(status_topic) else None
+
+    @property
+    def topics(self) -> list[str]:
+        """Return the topics to subscribe to: the periodic report and the answer to ``STATUS 10``."""
+        return super().topics + ([self._status_topic] if self._status_topic else [])
+
+    def read(self, topic: str, text: str) -> Reading:
+        """Turn a report or the answer to ``STATUS 10`` into a reading; other answers change nothing."""
+        if self._status_topic is not None and topic == self._status_topic:
+            readings = _json_object(text).get(SENSOR_STATUS_KEY)
+            return super().read(topic, json.dumps(readings)) if isinstance(readings, Mapping) else Reading()
+        return super().read(topic, text)
+
+
+class EnergyTranslator(TasmotaSensorTranslator):
     """The energy total of a Tasmota device, plus the action that resets the counter on the device itself.
 
-    The reading comes through the ordinary sensor path (``tele/<topic>/SENSOR``, ENERGY/Total in kWh). The
+    The reading comes through the sensor path (``tele/<topic>/SENSOR`` and ``STATUS 10``, ENERGY/Total in kWh). The
     action appears in the device dialog under "Weitere Funktionen" and publishes ``cmnd/<topic>/EnergyTotal 0``
     – the device then counts from zero again; its next report brings the new total.
     """
@@ -460,4 +501,5 @@ TRANSLATORS: dict[str, type[Translator]] = {
     PLATFORM_LIGHT: TasmotaLightTranslator,
     PLATFORM_SHUTTER: ShutterTranslator,
     PLATFORM_ENERGY: EnergyTranslator,
+    PLATFORM_SENSOR: TasmotaSensorTranslator,
 }

@@ -190,7 +190,7 @@ def run(p, engine, name, reduced=False, **ctx_args):
     # then "Licht & Szenen" and the key figures as tiles of their own. Below the floor plan only the weather warning is shown as a pill – on
     # the phone in one line with the weather, below the address. The connections are one pill in the top bar.
     lay = page.evaluate("""() => { const top = s => document.querySelector(s).getBoundingClientRect().top
-      const note = document.querySelector('#infoBox .stat-status .stat-note'), card = s => document.querySelector(s).closest('.card')
+      const card = s => document.querySelector(s).closest('.card')
       const wx = document.querySelector('#fpFoot .fp-wx').getBoundingClientRect(), warn = document.querySelector('#fpFoot .fp-warn').getBoundingClientRect()
       const addr = document.querySelector('#fpFoot .fp-addr').getBoundingClientRect()
       return { order: top('#heroBox') < top('#fpHost') && top('#fpHost') < top('#homeBox') && top('#homeBox') < top('#infoBox'),
@@ -202,14 +202,17 @@ def run(p, engine, name, reduced=False, **ctx_args):
         wxRow: Math.abs((wx.top + wx.bottom) / 2 - (warn.top + warn.bottom) / 2) < 6 && wx.top >= addr.top,
         conn: /^(Online|Fehler|Verbindet)$/.test(document.querySelector('#connPill b').textContent) && / – zu den Plugins$/.test(document.querySelector('#connPill').title),
         oldStatus: document.querySelectorAll('#fpFoot [data-act=issues], #fpFoot .fp-issues').length,
-        note: note ? note.textContent.trim() : null } }""")
+        // since 0.41.0 "Geräte online" is a plain count: no "Handlungsbedarf", no warning sign, nothing to tap
+        online: !!document.querySelector('#infoBox div.stat.stat-online') && /Geräte online/.test(document.querySelector('#infoBox .stat-online').textContent),
+        warnings: document.querySelectorAll('#infoBox [data-act=issues], #infoBox .stat-status, #infoBox .stat-issues, #infoBox .stat-online .ic').length
+          + (/Handlungsbedarf|Alles OK/.test(document.querySelector('#infoBox').textContent) ? 1 : 0) } }""")
     if (not lay["order"] or not lay["oneCard"] or lay["heroStats"] or not lay["split"] or lay["pills"] != 1 or not lay["wxRow"] or not lay["conn"]
-            or lay["oldStatus"] or lay["note"] not in ("Alles OK", "Handlungsbedarf")):
+            or lay["oldStatus"] or not lay["online"] or lay["warnings"]):
         problems.append(f"{name}: Aufbau der Startseite falsch: {lay}")
     # since 0.37.1: the key figure "Wächter" stands right beside "Geräte online"; a tap opens the notices in a dialog
     try:
         beside = page.evaluate("""() => { const a = document.querySelector('#infoBox .stat-alert[data-act="alerts"]')
-          return !!a && a.previousElementSibling === document.querySelector('#infoBox .stat-status') && /Wächter/.test(a.textContent) }""")
+          return !!a && a.previousElementSibling === document.querySelector('#infoBox .stat-online') && /Wächter/.test(a.textContent) }""")
         if not beside:
             problems.append(f"{name}: the key figure \"Wächter\" is missing or not beside \"Geräte online\"")
         page.click("#infoBox .stat-alert")

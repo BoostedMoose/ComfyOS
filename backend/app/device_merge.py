@@ -212,6 +212,13 @@ def _overlay(row: dict[str, Any], src: Source, d: Device) -> None:
         row["online"] = bool(d.online)
         row["status_detail"] = d.status_detail
     row.update(_state(d))
+    # values the core owns: what the direct device reports wins, otherwise the hub's value stays
+    for key in ("battery", "low_battery", "last_seen", "power_w"):
+        if getattr(d, key) is not None:
+            row[key] = getattr(d, key)
+    if row.get("energy_kwh") is None:      # one meter only: a hub's reading stays, so consumption never jumps between two
+        row["energy_kwh"] = d.energy_kwh
+    row["errors"] = list(dict.fromkeys([*(row.get("errors") or []), *(str(p) for p in d.problems)]))
     if d.kind in ("light", "switch"):
         row["light"] = light_dict(d.light) if d.kind == "light" else None
     if d.media is not None:
@@ -313,7 +320,8 @@ def merge(sources: list[Source], store: dict[str, Any],
 
     # 4) Found devices: adopted -> own device with a local room, otherwise a candidate with the plugin
     candidates: dict[str, list[Device]] = {}
-    known = set(seen) | absorbed
+    # direct devices shown under a hub's row count as known too: their adoption, room, name and lock stay
+    known = set(seen) | absorbed | {did for _, did in used}
     for s in live:
         for d in s.devices or []:
             if d.relayed or not d.discovered or (s.plugin_id, d.id) in used:
@@ -339,6 +347,8 @@ def merge(sources: list[Source], store: dict[str, Any],
                         "owner": r.get("missing_plugin") or ctl or r.get("plugin"),
                         "orphan": bool(r.get("link_missing")), "missing_at": r.get("missing_at")})
     rows = [r for r in rows if r["id"] not in hidden]
+    # removed devices are not shown, so their live messages and button presses must not reach pages, log and Flow
+    index = {k: v for k, v in index.items() if v not in hidden}
 
     # a further part names its main device as its plugin knows it: point to the row that shows that device now
     # (a hub may lend it its id) – or to nothing, if it is not shown

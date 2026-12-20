@@ -148,6 +148,7 @@ expected = {
     0x0202: ("cover", {"position": 2500}, {"position": 25}), 0x0015: ("contact", {"contact": False}, {"open": True}),
     0x0107: ("motion", {"occupied": True}, {"motion": True}), 0x0302: ("sensor", {"temperature": 2130}, {"temperature": 21.3}),
     0x0307: ("sensor", {"humidity": 5500}, {"humidity": 55}), 0x0076: ("smoke", {"smoke": True}, {"alarm": True}),
+    0x010F: ("switch", {"on": True}, {"on": True}), 0x0110: ("light", {"on": True, "level": 127}, {"on": True, "brightness": 50}),
 }
 for type_id, (kind, matter_state, comfy_state) in expected.items():
     made = devices.device_of(*remote([type_id], matter_state))

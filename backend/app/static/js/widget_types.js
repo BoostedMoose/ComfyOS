@@ -26,7 +26,9 @@
   const deviceOptions = filter => ctx => devices(ctx).filter(filter).sort((a, b) => HO.byName(a.name, b.name))
     .map(d => [d.id, d.name + (d.room && d.room !== 'Nicht zugeordnet' ? ' · ' + d.room : '')])
   const find = (ctx, id) => devices(ctx).find(d => d.id === id) || null
-  const none = (icon, text) => `<div class="wg-none">${HO.icon(icon)}<span>${HO.esc(text)}</span></div>`
+  const none = (icon, text, extra) => `<div class="wg-none">${HO.icon(icon)}<span>${HO.esc(text)}</span>${extra || ''}</div>`
+  // a shared request that failed (ctx.data gives null): say so instead of showing it as empty
+  const failed = () => none('warn', 'Konnte nicht geladen werden')
   const proHint = text => `<div class="wg-pro">${HO.icon('star', 'sm')}<span>${HO.esc(text)} gehört zu ComfyOS Pro.</span></div>`
   const pad2 = n => String(n).padStart(2, '0')
   const lampTint = d => { const c = HO.lightColors(d); return c.length ? `style="--wg-lamp:rgb(${c[0].join(',')})"` : '' }
@@ -139,7 +141,8 @@
         destroy() { fp.destroy() }
       }
     },
-    render: () => none('map', 'Noch kein Grundriss – in der Ansicht „Details“ zeichnen')
+    render: () => none('map', 'Noch kein Grundriss – unter System → Grundriss zeichnen',
+      `<button type="button" class="btn sm" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button>`)
   })
 
   /* ---------- Room */
@@ -185,19 +188,28 @@
     }
   })
 
-  /* ---------- Devices online and problems */
+  /* ---------- Devices online and the watchers (since 0.41.0 the notices of the watchers in place of the former
+     "Handlungsbedarf" – the type name `status` and the setting `list` stay, stored widgets keep working) */
+  // A notice of the watchers as a row: at its device (tapping opens the device with "Ausblenden"), otherwise – a plugin,
+  // the heating sync – a row that opens the notices.
+  function noticeRow(ctx, a) {
+    const d = a.device ? find(ctx, a.device) : null
+    if (d) return deviceRow(d, a.title, 'warn')
+    return `<button type="button" class="wg-row warn" data-act="alerts"><span class="dev-ic">${HO.icon('bell', 'sm')}</span>
+      <span class="wg-row-name">${HO.esc(a.place)}</span><span class="wg-row-state">${HO.esc(a.title)}</span></button>`
+  }
   W.register('status', {
-    title: 'Geräte und Probleme', icon: 'shield', group: 'overview', desc: 'Wie viele Geräte erreichbar sind – und was Aufmerksamkeit braucht', size: [3, 2], min: [2, 2],
-    fields: [{ key: 'list', label: 'Geräte mit Problemen auflisten', type: 'bool', def: true }],
+    title: 'Geräte und Wächter', icon: 'shield', group: 'overview', desc: 'Wie viele Geräte erreichbar sind – und was die Wächter melden', size: [3, 2], min: [2, 2],
+    fields: [{ key: 'list', label: 'Hinweise der Wächter auflisten', type: 'bool', def: true }],
     render(w, ctx) {     // HTML of the widget from the current state of the home (contract: head of widgets.js)
-      const list = devices(ctx), online = list.filter(d => d.online).length, issues = ctx.home.issues(ctx.ov)
-      const bad = list.filter(d => HO.devIssues(d).length)
-      const ring = ringSVG(list.length ? online / list.length : 0, `${online}<small>/${list.length}</small>`, 'online', issues.length ? 'warn' : 'ok')
+      const list = devices(ctx), online = list.filter(d => d.online).length
+      const A = HO.alerts, st = A ? A.stat() : { count: 0, tone: '' }, notes = A ? A.active().filter(a => !a.dismissed) : []
+      const ring = ringSVG(list.length ? online / list.length : 0, `${online}<small>/${list.length}</small>`, 'online')
       const small = ctx.sz === 'xs' || ctx.sz === 's'
-      const rows = ctx.opt('list') && bad.length && (ctx.hz === 'm' || ctx.hz === 'l') ? `<div class="wg-list">${bad.map(d => deviceRow(d, HO.devIssues(d)[0].t, 'warn')).join('')}</div>` : ''
+      const rows = ctx.opt('list') && notes.length && (ctx.hz === 'm' || ctx.hz === 'l') ? `<div class="wg-list">${notes.map(a => noticeRow(ctx, a)).join('')}</div>` : ''
       return `<div class="wg-status ${rows ? 'with-list' : ''}"><div class="wg-status-top">${ring}
-        <div class="wg-status-text"><b class="${issues.length ? 'warn' : 'ok'}">${HO.icon(issues.length ? 'warn' : 'check', 'sm')}${issues.length ? (small ? 'Prüfen' : 'Handlungsbedarf') : 'Alles OK'}</b>
-          <span class="wg-sub">${HO.esc(issues.join(' · ') || 'Alle Geräte melden sich.')}</span></div></div>${rows}</div>`
+        <div class="wg-status-text" data-act="alerts" role="button" tabindex="0" title="Hinweise der Wächter anzeigen"><b class="${st.count ? st.tone : 'ok'}">${HO.icon(st.count ? 'warn' : 'check', 'sm')}${st.count ? (small ? 'Wächter' : st.note) : 'Alles im Rahmen'}</b>
+          <span class="wg-sub">${HO.esc(st.count ? A.summary().join(' · ') : 'Die Wächter melden nichts.')}</span></div></div>${rows}</div>`
     }
   })
 
@@ -248,7 +260,8 @@
     render(w, ctx) {     // HTML of the widget from the current state of the home (contract: head of widgets.js)
       const all = ctx.data('events', () => HO.api('events?limit=120'), 20000)
       if (all === undefined) return '<div class="spinner"></div>'
-      const kind = ctx.opt('kind'), list = (all || []).filter(e => !kind || e.type === kind).slice(0, ctx.opt('count'))
+      if (all === null) return failed()
+      const kind = ctx.opt('kind'), list = all.filter(e => !kind || e.type === kind).slice(0, ctx.opt('count'))
       if (!list.length) return none('activity', 'Noch keine Ereignisse')
       return `<div class="wg-list wg-events">${list.map(e => `<div class="wg-row plain"><span class="dev-ic">${HO.icon(EVENT_ICONS[e.type] || 'info', 'sm')}</span>
         <span class="wg-row-name">${HO.esc(e.message)}</span><span class="wg-row-state">${HO.esc(HO.relTime(e.ts))}</span></div>`).join('')}</div>
@@ -284,7 +297,13 @@
     ],
     render(w, ctx) {     // HTML of the widget from the current state of the home (contract: head of widgets.js)
       const wx = ctx.wx
-      if (!wx) return none('cloud', (ctx.ov && ctx.ov.floorplan && ctx.ov.floorplan.address) ? 'Wetter wird geladen …' : 'Adresse im Grundriss eintragen (Bearbeiten)')
+      if (!wx) {
+        // no weather to show: switched off, no address, the reason of the server – or the answer is still on its way
+        const answer = HO.state.weather && HO.state.weather.data
+        if (answer && answer.enabled === false) return none('cloud', 'Wetter ist aus – unter System → Grundriss → Einstellungen einschalten')
+        if (!(ctx.ov && ctx.ov.floorplan && ctx.ov.floorplan.address)) return none('cloud', 'Adresse unter System → Grundriss → Einstellungen eintragen')
+        return none('cloud', answer ? answer.reason || 'Wetter nicht verfügbar' : 'Wetter wird geladen …')
+      }
       const round = v => v == null ? '–' : Math.round(v) + '°', warnings = ctx.opt('warn') ? ctx.home.warnings() : []
       const facts = [wx.apparent != null ? 'gefühlt ' + round(wx.apparent) : '', wx.min != null && wx.max != null ? `${round(wx.min)} / ${round(wx.max)}` : '',
         wx.humidity != null ? Math.round(wx.humidity) + ' % Feuchte' : ''].filter(Boolean)
@@ -358,7 +377,8 @@
         if (!HO.can('energy_analytics')) chart = proHint('Der Verbrauchsverlauf')
         else {
           const hours = ctx.opt('hours'), data = ctx.data('power:' + hours, () => HO.api('power/series?hours=' + encodeURIComponent(hours)), 120000)
-          chart = data ? sparkSVG((data.points || []).map(p => p.w)) || '<div class="wg-sub">Noch kein Verlauf.</div>' : ''
+          chart = data ? sparkSVG((data.points || []).map(p => p.w)) || '<div class="wg-sub">Noch kein Verlauf.</div>'
+            : data === null ? '<div class="wg-sub">Verlauf konnte nicht geladen werden.</div>' : ''
         }
       }
       return `<div class="wg-energy" data-act="power" role="button" tabindex="0" title="Stromverbrauch im Detail">
@@ -540,7 +560,7 @@
       const label = w.opts.label || (node && node.config && node.config.label) || (f ? f.name : 'Los'), off = f && !f.enabled
       return `<div class="wg-flow"><button class="wg-power play" data-wg-play="${HO.esc(key)}" data-name="${HO.esc(label)}" ${w.opts.confirm ? 'data-confirm="1"' : ''}
           ${off ? 'disabled' : ''} aria-label="${HO.esc(label)} starten">${HO.icon('play')}</button>
-        <div class="wg-sub"><b>${HO.esc(label)}</b>${off ? '<br>Flow ist ausgeschaltet' : f && ctx.hz !== 'xs' ? '<br>' + HO.esc(f.name) : ''}</div></div>`
+        <div class="wg-sub"><b>${HO.esc(label)}</b>${off ? '<br>Flow ist ausgeschaltet' : flows === null ? '<br>Flows konnten nicht geladen werden' : f && ctx.hz !== 'xs' ? '<br>' + HO.esc(f.name) : ''}</div></div>`
     }
   })
 
@@ -583,9 +603,10 @@
     if (!M || !M.data) return none('note', 'Lädt …')
     const b = M.board(w.opts.board)
     if (!b) return none('note', M.boards().length ? 'Board wählen' : 'Noch kein Board – unter „Pinnwand“ oben rechts anlegen')
-    const cards = b.cards.filter(c => c.pinned && !c.done).concat(b.cards.filter(c => !c.pinned && !c.done))
+    // open as everywhere else in the app: not ticked off and not in the last column of a Kanban board
+    const cards = M.openOf(b)
     const n = M.unread(b.id), shown = cards.slice(0, 8)
-    const label = c => c.locked ? (c.title || 'Private Notiz') : (c.title || String(c.text || '').split('\n')[0])
+    const label = M.labelOf
     return `<button type="button" class="wg-memo" data-memo-open="${HO.esc(b.id)}" aria-label="${HO.esc(b.name)} öffnen${n ? `, ${n} neu` : ''}">
       <span class="wg-memo-top"><span class="small muted">${cards.length ? `${cards.length} offen` : 'alles erledigt'}</span>${n ? `<span class="badge sm accent">${n} neu</span>` : ''}</span>
       ${shown.length ? `<span class="wg-memo-list">${shown.map(c => `<span class="wg-memo-item${c.color ? ' memo-c-' + c.color : ''}">${HO.esc(label(c))}</span>`).join('')}</span>` : ''}
