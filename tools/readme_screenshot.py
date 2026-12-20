@@ -146,6 +146,8 @@ with sync_playwright() as p:
     left = page.evaluate(SIDEBAR_JS)
     # down to the end of the main tile: floor plan with lamp light and weather, address, consumption, home/away
     bottom = page.evaluate(HOME_CARD_BOTTOM_JS)
+    # a toast of the demo (a watcher's notice) may still fade over the tile – it is no part of the picture
+    page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
     page.screenshot(path=shot("screenshot.png"), full_page=True, clip={"x": left, "y": 0, "width": WIDE["width"] - left, "height": bottom})
     print("home ok", left, bottom)
 
@@ -160,12 +162,14 @@ with sync_playwright() as p:
 
     # floor plan editor
     page.evaluate("() => window.scrollTo(0, 0)")
-    page.click('[data-act="fpEdit"]')
+    page.evaluate("() => { location.hash = 'settings?tab=plan' }")   # since 0.40 a tab of the system page
+    page.wait_for_selector("#planEditor svg.fp-svg .fp-room", timeout=20000)
     page.wait_for_timeout(2000)
-    box = page.evaluate("() => { const r = document.querySelector('.home-card').getBoundingClientRect(); return {x: r.left, y: r.top + scrollY, w: r.width, h: r.height} }")
+    box = page.evaluate("() => { const r = document.querySelector('#planEditor').closest('.card').getBoundingClientRect(); return {x: r.left, y: r.top + scrollY, w: r.width, h: r.height} }")
     page.screenshot(path=shot("editor.png"), full_page=True,
                     clip={"x": box["x"] - 16, "y": max(0, box["y"] - 16), "width": box["w"] + 32, "height": min(box["h"], 830) + 32})
-    page.click('[data-act="fpEdit"]')               # "Fertig"
+    page.evaluate("() => { location.hash = 'home' }")
+    page.wait_for_selector("#fpHost .fp-svg .fp-room", timeout=20000)
     page.wait_for_timeout(800)
     print("editor ok", box)
 

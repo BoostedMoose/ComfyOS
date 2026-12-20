@@ -2,6 +2,36 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.40.0 – 2026-12-20
+
+Eine neue Ansicht für die Startseite, ein Grundriss-Editor mit eigenem Platz und Hubs, die im Plan stehen.
+
+### Neu
+
+- **Ansicht „Spatial“ (Pro).** Dein Zuhause als räumliches Modell, das sich drehen, kippen und zoomen lässt: Räume leuchten in ihrem Licht und ihrer Temperatur, von jedem Gerät läuft eine Leitung zu seinem Hub, und jede Nachricht siehst du als Lichtpunkt darauf wandern – ein Schaltbefehl hin zum Gerät, eine Meldung zurück, ein Flow, der auslöst. Die Leitungen liegen am Boden und laufen wie Leiterbahnen auf einer Platine: jedes Gerät mit seiner eigenen, die eines Raums eng nebeneinander und mit runden Bögen. Nur zu Geräten an der Decke – Lampen, Rauchmelder – steigt die Leitung an der nächsten Wand hoch und läuft über die Decke. Ein Tipp auf einen Raum holt ihn heran und zeigt Temperatur, Licht und Geräte zum Schalten.
+- **Hubs im Grundriss.** Home Base, Hue Bridge, FRITZ!Box und ComfyOS selbst bekommen ein eigenes Symbol, das du wie ein Gerät an seinen Platz im Plan stellst – sie warten im Editor unter „Nicht platziert“. Der Plan zeigt damit, wo die Kästen stehen; die Ansicht „Spatial“ führt die Leitungen dorthin und zeigt auch den Weg zwischen den Hubs und ComfyOS.
+- **Gerät an einen Hub hängen.** Ein Gerät ohne eigenen Hub (etwa eines über MQTT oder Matter) hängt an ComfyOS. Im Editor wählst du am Gerät unter „Hängt an“ einen anderen, wenn es in Wirklichkeit dort angeschlossen ist.
+- **Startansicht wählbar.** Unter System → Einstellungen → „Startansicht“ legst du fest, womit die Startseite auf diesem Gerät öffnet: Spatial, Klassisch, Klassisch im Vollbild, Widgets – oder wie bisher mit der zuletzt genutzten Ansicht.
+- **Grundriss-Editor als eigener Tab.** Der Editor steht jetzt unter System → Grundriss. Der Plan nutzt die ganze Breite unter der Werkzeugleiste; der Tipp zum gewählten Werkzeug steht als Zeile direkt darunter. Am großen Bildschirm schweben die Einstellungen des gewählten Elements über dem Plan – auf der Seite, die es nicht verdeckt.
+- **Rechtsklick-Menü im Editor.** Ein Rechtsklick auf Wand, Raum, Tür, Fenster, Treppe, Gerät oder Objekt öffnet ein Menü mit dem, was dort Sinn ergibt – Umbenennen, Löschen, Spiegeln, Art ändern, auf ein anderes Stockwerk setzen. Auf freier Fläche: Rückgängig, Raum aufziehen, Wand zeichnen, Objekt hier aufstellen, Alles auswählen.
+- **Werkzeug „Raum“.** Ein Rechteck aufziehen, Namen eingeben, fertig – die vier Wände entstehen von selbst.
+- **Raum löschen.** Ein gewählter Raum hat jetzt „Löschen“: Die Wände, die nur ihm gehören, verschwinden samt ihren Türen und Fenstern; Wände zu Nachbarräumen bleiben stehen.
+
+### Verbessert
+
+- **Drei Ansichten statt „Home“ und „Details“.** Die Startseite kennt jetzt **Spatial**, **Klassisch** und **Widgets**. „Home“ ist das Vollbild von „Klassisch“ geworden: Der Knopf „Vollbild“ am Grundriss öffnet es, „Vollbild verlassen“ führt zurück. ComfyOS merkt sich je Gerät, in welcher Form du „Klassisch“ zuletzt genutzt hast.
+- **Stockwerke an einer Stelle.** Neben den Stockwerken stehen jetzt ein Stift (umbenennen, löschen) und „+ Stockwerk“ – beides öffnet einen kleinen Dialog, statt weit unten in der Seite zu stehen.
+- **Einstellungen des Plans in einem Dialog.** Name, Adresse, Wetter, Warnungen, Schatten, Norden, Heatmap und die Größe der Zeichenfläche liegen gesammelt hinter „Einstellungen“ in der Werkzeugleiste.
+- **Aufgeräumte Werkzeugleiste.** Rückgängig und Wiederholen, Raster, Alles, Geräte verteilen, Räume und Einstellungen stehen in einer Zeile unter den Werkzeugen.
+
+### Hinweise
+
+- **Der Knopf „Bearbeiten“ am Grundriss der Startseite ist weg** – den Editor findest du unter System → Grundriss. Die Raumverwaltung („Räume“) bleibt auf der Startseite und steht zusätzlich im Editor.
+- Wer bisher „Home“ nutzte, landet weiter dort: Es ist jetzt „Klassisch“ im Vollbild.
+- Stell nach dem Update „ComfyOS“ und deine Hubs an ihren Platz (System → Grundriss → „Nicht platziert“). Solange ComfyOS keinen Platz im Plan hat, zeigt die Ansicht „Spatial“ keine Leitungen und weist darauf hin.
+- „Spatial“ gehört zu Pro; in Basic zeigt der Knopf, was die Ansicht kann.
+- Plugin-Entwickler: Ein Plugin, dessen Geräte an einem Kasten hängen, nennt ihn im Manifest (`"hub": {"name": "…"}`, API-Revision 10).
+
 ## 0.39.0 – 2026-12-18
 
 Eine Runde für Stabilität und Tempo – keine neuen Funktionen, dafür soll alles Vorhandene verlässlicher laufen.

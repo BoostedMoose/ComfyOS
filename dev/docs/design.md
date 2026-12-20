@@ -364,7 +364,8 @@ existing class, never a copy under a new name.
 | Navigation | `.bottomnav` (phone), `.sidebar` (from 900 px) | at most six destinations; icon + word; active: word `--text`, icon accent |
 | Top bar | `.topbar` | page title left, connection pill, pinboard (with `.memo-count`) and refresh right |
 | Tabs of a page | `.seg.sys-tabs` | two or three sub-pages; the choice is kept in the hash |
-| Capsule | `.cp-bar`, `.cp-glyph` | the one control group of the view "Home" |
+| Capsule | `.cp-bar`, `.cp-glyph` | the one control group of the full screen of "Klassisch" (the former view "Home") |
+| Context menu | `HO.contextMenu`, `.ctx-menu`, `.ctx-sep` | the menu at the pointer on a canvas (right button): a card of radius 14 with rows of radius 10, icon + word, destructive entries in `--bad` with the trash icon; at most about ten entries in groups; never the only way to an action |
 
 ## 5. Patterns
 
@@ -435,6 +436,13 @@ A toast shows for 4 s plus 1 s per 20 characters above 40 (errors at least 6 s),
 - Whatever stands on a canvas keeps `--cp-inset` from its edges and the safe areas.
 - Tap selects and opens; drag moves (mouse and pen everywhere, a finger only on a handle); pinch and wheel zoom.
 - Editors offer undo/redo and never lose work on a failed save (toast + the state stays).
+- **The view "Spatial"** (since 0.40) is the one canvas that draws its content itself. It takes every colour from the
+  tokens (accent = ComfyOS and selection, `--ok` = active, lamp colour and temperature as data), type and radii from
+  the scales, and keeps the rules of this section: controls float as glass at the edges, nothing but the model in the
+  middle. Text over the model stands on a **veil** (the readout `.sp-read`, the labels `.sp-lb`: translucent ground, blurred above `perf-low`) so that it
+  keeps 4.5 : 1 over any light. Traces lie on the floor, one per device, side by side in a bundle, and turn only in arcs. Ambient motion stops under `prefers-reduced-motion`.
+- **Hub markers** (since 0.40): a hub looks like a device at rest with a dashed ring (`.fp-dev.hub`) and its own icon
+  (`hub` – a low cylinder, `hubcore` for ComfyOS); it shows a place, never a state.
 - **Passive symbols on the floor plan** (an Objekt without a device, since 0.35): they only show where something stands –
   dashed frame (`--line-2`, `4 3`), ground `--card-2`, ink `--text-2`, no glow and no state. One that carries a board
   of the pinboard looks like a device at rest and shows what is new there with the count mark (`.fp-badge.count`,

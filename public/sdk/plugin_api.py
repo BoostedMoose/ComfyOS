@@ -72,6 +72,9 @@ Revision history
         ``panel(body, tools)`` in ``static/settings.js``; flow actions: :class:`FlowAction`,
         ``Plugin.flow_actions`` and ``Plugin.run_flow_action`` for the flow node "Plugin-Aktion"
         (ComfyOS 0.37)
+    10  the hub of a plugin: manifest ``"hub": {"name": "…"}`` says that the devices of the plugin hang on one box in
+        the home (a gateway, a bridge, a router). ComfyOS offers it for the floor plan as a marker without a device of
+        its own; the data lines of the view "Spatial" run to it (ComfyOS 0.40)
 """
 from __future__ import annotations
 
@@ -83,7 +86,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Mapping, Protocol, Sequence
 
 API_VERSION = 1
-API_REVISION = 9
+API_REVISION = 10
 
 # ---------------------------------------------------------------------------
 # Vocabulary

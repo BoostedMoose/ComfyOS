@@ -6,10 +6,11 @@ Der Grundriss ist das Herz von ComfyOS. Er zeigt, wo was ist, und er bestimmt di
 
 ## Zeichnen
 
-Tippe im Grundriss auf **Bearbeiten**. Änderungen werden sofort gespeichert.
+Den Editor findest du unter **System → Grundriss**. Änderungen werden sofort gespeichert. Unter dem Plan steht der Tipp zum gewählten Werkzeug; am großen Bildschirm schweben die Einstellungen des gewählten Elements über dem Plan.
 
 | Werkzeug | So geht’s |
 |---|---|
+| **Raum** | Ein Rechteck aufziehen und den Raum benennen – die vier Wände entstehen von selbst. Der schnellste Weg zu einem neuen Raum. |
 | **Wand** | Punkt für Punkt zeichnen. Jede rundum geschlossene Fläche wird ein Raum. Eine Wand auswählen und die Mitte ziehen macht einen Bogen. Ein Rechtsklick bricht das Zeichnen ab; im Dialog „Raum benennen“ entfernt **Abbrechen** den gerade gezeichneten Raum wieder. |
 | **Tür, Fenster** | Auf eine Wand ziehen. Türen und Fenster lassen sich spiegeln und auf die andere Wandseite setzen. |
 | **Durchbruch** | Eine Öffnung ohne Tür, etwa zwischen Küche und Wohnzimmer. |
@@ -20,7 +21,19 @@ Tippe im Grundriss auf **Bearbeiten**. Änderungen werden sofort gespeichert.
 | **Auswählen** | Antippen bearbeitet. Rahmen aufziehen, Umschalt- oder Strg-Klick und **Alles** (Strg+A) wählen mehrere Teile – dann gemeinsam verschieben oder skalieren. |
 | **Raster** | Einrasten am Raster an- und abschalten. An Wandecken rastet der Editor immer ein. |
 
-**Fläche** legt die Größe der Zeichenfläche in Kästchen fest. Wie groß ein Kästchen ist, bestimmst du selbst – etwa ein halber Meter.
+**Rechtsklick** öffnet ein Menü zu dem, was unter dem Zeiger liegt: Umbenennen und Löschen beim Raum, Begradigen bei der Wand, Spiegeln und Art ändern bei Tür und Fenster, Richtung tauschen bei der Treppe, „Vom Plan nehmen“ oder ein anderes Stockwerk beim Gerät. Auf freier Fläche bietet es Rückgängig, die Werkzeuge, „Objekt hier aufstellen“ und „Alles auswählen“.
+
+**Raum löschen:** Raum antippen und **Löschen** wählen (oder per Rechtsklick). Wände, die nur diesem Raum gehören, verschwinden mit ihren Türen und Fenstern; Wände zu Nachbarräumen bleiben.
+
+**Stockwerke:** In der Zeile der Stockwerke legt **+ Stockwerk** ein weiteres an (Pro), der Stift daneben benennt das gewählte um oder löscht es.
+
+**Einstellungen** in der Werkzeugleiste sammelt, was für den ganzen Plan gilt: Name des Zuhauses, Adresse, Wetter und Warnungen, Schatten und Norden, Heatmap und die Größe der Zeichenfläche in Kästchen. Wie groß ein Kästchen ist, bestimmst du selbst – etwa ein halber Meter.
+
+## Hubs
+
+Home Base, Hue Bridge, FRITZ!Box und ComfyOS selbst haben ein eigenes Symbol im Plan. Sie warten im Editor unter **Nicht platziert** und werden wie ein Gerät an ihren Platz gezogen – auch wenn es dazu kein Gerät in der Liste gibt. Der Plan zeigt so, wo die Kästen im Haus stehen; ein Tipp nennt, wofür die Marke steht. Die Ansicht „Spatial“ führt die Leitungen der Geräte dorthin.
+
+Ein Gerät ohne eigenen Hub hängt an ComfyOS. Ist es in Wirklichkeit an einem der Kästen angeschlossen, wählst du im Editor am Gerät unter **Hängt an** den passenden.
 
 ## Objekte
 
@@ -74,7 +87,7 @@ Für Wetter, Warnungen und Sonnenstand trägst du im Editor eine **Adresse** ein
 
 - Antippen eines Geräts öffnet sein Menü, Antippen eines Raums seine Details – mit allen Schaltern wie in der Übersicht: Raumlicht, Helligkeit, Szenen und die Bedienung jedes Geräts.
 - Plus/Minus, zwei Finger oder Strg+Mausrad zoomen. Wie in Karten-Apps: zweimal tippen (oder klicken), halten und ziehen zoomt – nach unten größer, nach oben kleiner. Zweimal tippen ohne Ziehen oder **Ansicht zurücksetzen** zeigt wieder alles.
-- **Vollbild** zeigt den Plan bildschirmfüllend mit Wetterdetails. Die Ansicht **Grundriss** der Startseite macht ihn zur Schaltzentrale und dreht ihn auf Wunsch automatisch passend zum Bildschirm ([Startseite](04-startseite-und-widgets.md)).
+- **Vollbild** macht den Plan zur Schaltzentrale der Startseite und dreht ihn auf Wunsch automatisch passend zum Bildschirm ([Startseite](04-startseite-und-widgets.md)).
 - **Namen** blendet die Gerätenamen ein und aus, **Heatmap** die Wärme, **Wetter** die Wettereffekte und **Effekte** Lampenschein und Schallwellen. „Effekte“ merkt sich jedes Gerät selbst und gehört zu Basic.
 
 ## Wetterwarnungen

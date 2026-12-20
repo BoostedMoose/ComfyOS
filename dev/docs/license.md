@@ -4,6 +4,12 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.40
+
+- **`spatial_view` (Pro):** the view "Spatial" of the home page. Gated in the interface alone (`HO.can`, upsell from the
+  view switch and the card "Startansicht") – the view draws from data every plan gets, so there is nothing for a route to
+  refuse. Hubs in the floor plan, tethers, the editor tab and the context menu are Basic.
+
 ## Since 0.35
 
 - **`memo_push` (Pro, decision of the operator):** push messages of the pinboard. Gated in two places, both monotonic:

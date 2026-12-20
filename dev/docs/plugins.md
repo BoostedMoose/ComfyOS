@@ -4,6 +4,15 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.40 – plugin API revision 10: the hub
+
+- **Manifest field `hub`** (optional): `{"name": "Hue Bridge"}` (at most 40 characters) – the box the devices of the
+  plugin hang on. It is a label, not a device: `plugins.public()` and `core.integrations()` hand the name on, the
+  interface builds the marker `hub:<plugin id>` from it (`floorplan.md`). A plugin without a box (MQTT, Matter, network)
+  names none; its devices hang on ComfyOS. A plugin that names one writes `"api_revision": 10`.
+- Named today: `qivicon` ("Home Base", 1.3.0), `hue` ("Hue Bridge", 1.2.0), `fritzbox` ("FRITZ!Box", 1.1.0); the demo
+  home names "Zentrale". The plugin id `comfyos` is reserved (`RESERVED_IDS`) – `hub:comfyos` is the core's marker.
+
 ## Since 0.37 – plugin API revision 9 and the AI assistant
 
 - **Permission `weather`:** `context.weather()` returns a `WeatherView` put together by `core._plugin_weather`: current values,

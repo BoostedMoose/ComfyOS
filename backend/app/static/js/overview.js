@@ -1,22 +1,34 @@
 /* ComfyOS – home page: home/away, key figures, floor plan, devices by room */
 (function (HO) {
   'use strict'
-  let fp = null, timer = null, editing = false, filter = 'all', gen = 0, heat = null
+  let fp = null, timer = null, filter = 'all', gen = 0, heat = null
+  let editor = null                                // the floor plan editor mounted in the tab "Grundriss" of the System page (since 0.40)
+  let space = null                                 // the mounted view "Spatial" (spatial.js)
   let mode = 'home', peek = null   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
   let alive = false                                // home or full-screen page currently open
   let view = (() => { try { return localStorage.getItem('ho.view') || 'tiles' } catch (e) { return 'tiles' } })()
-  /* Three views of the home page: 'plan' (since 0.31: the floor plan as a control panel, see "View Grundriss";
-     since 0.32 the first one, "Home"), 'classic' (the detail view: floor plan, key figures, room tiles) and 'widgets'
-     (since 0.24: the freely arranged widget view, widgets.js).
+  /* Three views of the home page (since 0.40): "Spatial" ('spatial', Pro: the home as a scene in space with its data
+     lines, spatial.js), "Klassisch" and "Widgets" ('widgets', since 0.24: the freely arranged widget view, widgets.js).
+     "Klassisch" has two forms that share one button of the switch: 'classic' (floor plan, key figures, room tiles)
+     and 'plan' – its full screen, the floor plan as a control panel (the former view "Home", see "View Grundriss");
+     "Vollbild" above the plan of the one leads to the other, "Vollbild verlassen" back.
      The choice belongs to the device (localStorage ho.homeView) – a wall tablet can show widgets while the phone stays
      on the plan – and is still there after leaving the page or the app. Without a choice the home page opens with the
-     plan, as long as one is drawn, otherwise with the details (defaultView). */
-  const HOME_VIEWS = ['plan', 'classic', 'widgets']
-  let viewChosen = (() => { try { return HOME_VIEWS.indexOf(localStorage.getItem('ho.homeView')) >= 0 } catch (e) { return false } })()
-  let homeView = (() => { try { return viewChosen ? localStorage.getItem('ho.homeView') : 'classic' } catch (e) { return 'classic' } })()
-  // nothing chosen on this device: the plan if there is one, else the details (nothing is stored for it)
+     plan, as long as one is drawn, otherwise with the details (defaultView). The device may name a start
+     view instead (localStorage ho.homeStart, chosen under System → Darstellung): the app then always opens with it,
+     whatever was shown last. The floor plan is no longer edited here: the editor is a tab of the System page. */
+  const HOME_VIEWS = ['plan', 'spatial', 'classic', 'widgets']
+  const stored = key => { try { return localStorage.getItem(key) || '' } catch (e) { return '' } }
+  const startView = HOME_VIEWS.indexOf(stored('ho.homeStart')) >= 0 ? stored('ho.homeStart') : ''
+  let viewChosen = !!startView || HOME_VIEWS.indexOf(stored('ho.homeView')) >= 0
+  let homeView = startView || (viewChosen ? stored('ho.homeView') : 'classic')
+  // the form of "Klassisch" shown last ('classic' or its full screen 'plan'): its button in the switch leads back to it
+  let classicForm = homeView === 'plan' || homeView === 'classic' ? homeView : stored('ho.homeClassic') === 'plan' ? 'plan' : 'classic'
+  // nothing chosen on this device: the plan if there is one, else the details (nothing is stored for it); and the
+  // view "Spatial" belongs to Pro – without it the home page falls back the same way
   const defaultView = () => {
     const ov = HO.state.overview
+    if (homeView === 'spatial' && !HO.can('spatial_view')) viewChosen = false
     if (!viewChosen && ov && ov.floorplan) homeView = HO.floorplan.hasWalls(ov.floorplan) ? 'plan' : 'classic'
   }
   /* Floor of the floor plan this device shows (since 0.25, localStorage ho.fpFloor): home page and full screen open on
@@ -239,7 +251,7 @@
         ${w.windows ? warnTipHTML(ov, w, anyOpen(ov)) : ''}</div>`
     }).join('') : '<p class="muted">Für deinen Ort liegt gerade keine Warnung vor.</p>')
       + `<p class="tiny muted mt14">Quelle: ${HO.esc(warnSource())}, amtliche Warnungen für deinen Ort. Übertragen werden nur die gerundeten Koordinaten.
-        Abschaltbar im Grundriss unter „Bearbeiten“.</p>` })
+        Abschaltbar unter System → Grundriss → „Einstellungen“.</p>` })
   }
   // Hide the current weather warnings (remembered on this device); the warning sign stays.
   function hideWarnings() {
@@ -315,7 +327,7 @@
     // address; weather and warning sign in a group of their own – on the phone they share the line below the address
     const addr = (ov.floorplan && ov.floorplan.address) || '', warnChip = addr ? warnChipHTML() : '', wx = addr ? wxInline() : ''
     return `<div class="fp-foot">
-      <div class="fp-loc"><div class="fp-addr">${addr ? `${HO.icon('pin', 'sm')}<span>${HO.esc(addr)}</span>` : `<span class="muted small">${editing ? '' : 'Adresse im Grundriss unter „Bearbeiten“ eintragen'}</span>`}</div>
+      <div class="fp-loc"><div class="fp-addr">${addr ? `${HO.icon('pin', 'sm')}<span>${HO.esc(addr)}</span>` : `<span class="muted small">Adresse unter System → Grundriss → Einstellungen eintragen</span>`}</div>
         ${wx || warnChip ? `<div class="fp-wxrow">${wx}${warnChip ? `<div class="fp-pills">${warnChip}</div>` : ''}</div>` : ''}</div>
       ${ov.room_pending && ov.room_pending.count ? `<button class="fp-pending small" data-act="roomPending">${HO.icon('cloud', 'sm')}
         ${ov.room_pending.count} Raumänderung${ov.room_pending.count === 1 ? '' : 'en'} noch nicht übertragen (${HO.esc(hubName())})</button>` : ''}
@@ -594,17 +606,20 @@
   // the right of the greeting – so that switching never moves it. `solo` = the classic view; in the widget view the bar
   // of the board (#wgBar: pages, tools) follows as a line of its own and shares that line with the switch on wide screens.
   function viewBarHTML(solo, refresh) {
-    const titles = { plan: 'Home – der Grundriss als Leitstand', classic: 'Details – Kennzahlen, Räume und Geräte', widgets: 'Widget-Ansicht' }
-    const button = (id, icon, label) => `<button type="button" data-homeview="${id}" class="${homeView === id ? 'active' : ''}" role="tab" aria-selected="${homeView === id}"
-      title="${titles[id]}">${HO.icon(icon, 'sm')}<span class="lbl">${label}</span></button>`
+    const titles = { spatial: 'Spatial – das Zuhause im Raum, mit seinen Datenwegen', classic: 'Klassisch – Grundriss, Kennzahlen, Räume und Geräte', widgets: 'Widget-Ansicht' }
+    const shown = homeView === 'plan' ? 'classic' : homeView
+    const button = (id, icon, label, tag) => `<button type="button" data-homeview="${id}" class="${shown === id ? 'active' : ''}" role="tab" aria-selected="${shown === id}"
+      title="${titles[id]}">${HO.icon(icon, 'sm')}<span class="lbl">${label}</span>${tag || ''}</button>`
     // widget view on a wide screen: a button hides the sidebar, so that the widgets get the whole width
     const nav = solo ? '' : `<button type="button" class="btn-icon sm nav-toggle ${navHidden ? 'on' : ''}" data-act="navToggle" aria-pressed="${navHidden}"
       title="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}" aria-label="${navHidden ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden'}">${HO.icon('sidebar', 'sm')}</button>`
-    // view "Grundriss": beside the switch stand "Ganzen Grundriss zeigen" (whole plan, centred) and – the head of the
-    // page is hidden there – its button "Aktualisieren"
-    const reload = refresh ? `<button type="button" class="btn-icon round cp-refresh" data-act="fpFit" title="Ganzen Grundriss zeigen" aria-label="Ganzen Grundriss zeigen">${HO.icon('fit')}</button><button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
+    // full screen and Spatial: beside the switch stand "Vollbild verlassen" (full screen only), "Ganzen Grundriss zeigen"
+    // (whole plan, centred; on a phone it gives way to "Vollbild verlassen") and – the head of the page is hidden
+    // there – its button "Aktualisieren"
+    const leave = homeView === 'plan' ? `<button type="button" class="btn-icon round cp-refresh" data-act="cpLeave" title="Vollbild verlassen" aria-label="Vollbild verlassen">${HO.icon('minimize')}</button>` : ''
+    const reload = refresh ? `${leave}<button type="button" class="btn-icon round cp-refresh${leave ? ' cp-fit' : ''}" data-act="fpFit" title="${homeView === 'spatial' ? 'Ansicht zurücksetzen' : 'Ganzen Grundriss zeigen'}" aria-label="${homeView === 'spatial' ? 'Ansicht zurücksetzen' : 'Ganzen Grundriss zeigen'}">${HO.icon('fit')}</button><button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
     return `<div class="view-bar ${solo ? 'solo' : 'with-bar'}" id="viewBar"><div class="row g6 view-switch">${nav}<div class="seg view-seg" role="tablist" aria-label="Ansicht der Startseite">
-      ${button('plan', 'home', 'Home')}${button('classic', 'list', 'Details')}${button('widgets', 'grid', 'Widgets')}</div>${reload}</div></div>`
+      ${button('spatial', 'spatial', 'Spatial', HO.proTag('spatial_view'))}${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}</div>${reload}</div></div>`
   }
   /* Sidebar in the widget view (since 0.24): it can be hidden on a wide screen – remembered on this device
      (localStorage ho.navHidden). It only applies while the widget view is shown; every other page keeps its sidebar. */
@@ -612,7 +627,7 @@
   // (the same moment decides about `cp-on`: the view "Grundriss" fills the window, the page below it has no margin)
   const applyNav = () => {
     document.body.classList.toggle('nav-hidden', navHidden && alive && mode === 'home' && homeView === 'widgets')
-    const panel = alive && mode === 'home' && homeView === 'plan' && !editing
+    const panel = alive && mode === 'home' && (homeView === 'plan' || homeView === 'spatial')
     // the window itself never scrolls under the plan (app.css html.cp-on): back to the top before it is locked
     if (panel && !document.body.classList.contains('cp-on') && (window.pageYOffset || 0) > 0) window.scrollTo(0, 0)
     document.body.classList.toggle('cp-on', panel)
@@ -632,12 +647,14 @@
   // Choose the view of the home page, remember it on this device and draw the page anew.
   function setHomeView(next, page) {
     if (next === homeView || HOME_VIEWS.indexOf(next) < 0) return
+    if (next === 'plan' || next === 'classic') { classicForm = next; try { localStorage.setItem('ho.homeClassic', next) } catch (e) { } }
+    if (next === 'spatial' && !HO.can('spatial_view')) return HO.upsell({ title: 'Ansicht Spatial', message: 'Die Ansicht „Spatial“ – das Zuhause im Raum, mit Licht, Wärme und Datenwegen in Bewegung – gehört zu ComfyOS Pro.' })
+    if (space) { space.destroy(); space = null }
     homeView = next
     viewChosen = true
     peek = null
     try { localStorage.setItem('ho.homeView', next) } catch (e) { }
     if (board) { board.destroy(); board = null }
-    editing = false
     render(page)
     window.scrollTo(0, 0)
   }
@@ -677,8 +694,51 @@
   }
   /* What the widgets need from the home page (ctx.home in widgets.js): weather and warnings, formats, the overall state and
      the floor plan as a widget – with the same dialogs and the same way of saving as the classic view. */
+  /* ---------- Floor plan editor (since 0.40 the tab "Grundriss" of the System page; before, a mode of the classic
+     view): the same plan, mounted in its edit mode, with the dialogs of the home page for new rooms and the room
+     management. While it is mounted it is `fp` – the home page is not shown then. */
+  // Read the state of the home for the editor (the home page may never have been open) and hand it the fresh data.
+  async function reloadEditor() {
+    try {
+      const data = await HO.api('overview', { busy: false })
+      if (!editor) return
+      HO.state.overview = data
+      editor.update({ devices: data.devices, rooms: data.rooms, plan: data.floorplan })
+    } catch (e) { /* no contact right now: the editor keeps what it shows, the next change asks again */ }
+  }
+  // Mount the editor into an element. Returns {destroy}; a second editor replaces the first.
+  async function mountEditor(el) {
+    if (!HO.state.overview) HO.state.overview = await HO.api('overview')
+    openStream()
+    const ov = HO.state.overview
+    if (fp) fp.destroy()
+    editor = fp = HO.floorplan.mount(el, {
+      plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, heat: false, floor: planFloor, onFloor: floorChanged, onSave: savePlan,
+      onAssign: (d, key, name) => assignRoom(d, key, name), onNewRoom: r => newPlanRoom(r), onRooms: () => roomManagerSheet(),
+      onRoomsRenamed: HO.debounce(() => reloadEditor(), 800)
+    })
+    const mine = editor
+    mine.setEditing(true)
+    // Take the editor out of the page (a change not saved yet has gone out with its last step).
+    return { destroy() { mine.destroy(); if (editor === mine) { editor = null; if (fp === mine) fp = null } } }
+  }
+
   HO.home = {
+    mountEditor,
     weather: () => wxNow(), warnings: () => wxWarnings(), fx: () => wxFx(),
+    // The views of the home page for the choice "Startansicht" (System): [{id, label, pro}], and the one chosen on
+    // this device ('' = the view shown last).
+    views: () => [{ id: 'spatial', label: 'Spatial', pro: 'spatial_view' }, { id: 'classic', label: 'Klassisch' }, { id: 'plan', label: 'Klassisch im Vollbild' }, { id: 'widgets', label: 'Widgets' }],
+    startView: () => { const v = stored('ho.homeStart'); return HOME_VIEWS.indexOf(v) >= 0 ? v : '' },
+    // Choose the view this device opens the home page with ('' = the one shown last); it applies at once.
+    setStartView(id) {
+      const view = HOME_VIEWS.indexOf(id) >= 0 ? id : ''
+      try { if (view) localStorage.setItem('ho.homeStart', view); else localStorage.removeItem('ho.homeStart') } catch (e) { }
+      if (!view) return
+      homeView = view; viewChosen = true
+      if (view === 'plan' || view === 'classic') classicForm = view
+      try { localStorage.setItem('ho.homeView', view) } catch (e) { }
+    },
     watt: v => watt(v), kwh: v => kwhText(v), issues: ov => issuesOf(ov),
     // Mount the floor plan into a widget: a camera view inside the tile, still or free (`still`), fed by the home page.
     // `floor` = id of the floor it shows; `floorNav` = buttons in the frame to change the floor.
@@ -704,8 +764,10 @@
       return
     }
     defaultView()
+    if (space && homeView !== 'spatial') { space.destroy(); space = null }
     if (homeView === 'widgets') return renderWidgets(page)
     if (homeView === 'plan') return renderPanel(page)
+    if (homeView === 'spatial') return renderSpatial(page)
     if (board) { board.destroy(); board = null }
     applyNav()
     const hasPlan = HO.floorplan.hasWalls(ov.floorplan)
@@ -717,17 +779,15 @@
     page.innerHTML = `${viewBarHTML(true)}<div id="heroBox">${heroHTML(ov)}</div>
       <div id="warnBox">${warnShown}</div>
       <section class="card home-card">
-        <div class="card-head"><div><h3>Grundriss</h3><div class="small muted">${editing ? 'Bearbeiten – Änderungen werden automatisch gespeichert' : 'Antippen für Details'}</div></div>
-        <div class="row fp-tools fp-toolscroll">${hasPlan && !editing ? `${floorSwitchHTML(ov, 'btn-icon sm')}<button class="btn-icon sm" data-act="fpZoomOut" title="Verkleinern" aria-label="Verkleinern">−</button><button class="btn-icon sm" data-act="fpZoomIn" title="Vergrößern" aria-label="Vergrößern">+</button><button class="btn-icon sm" data-act="fpFit" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen">${HO.icon('fit', 'sm')}</button>
+        <div class="card-head"><div><h3>Grundriss</h3><div class="small muted">Antippen für Details</div></div>
+        <div class="row fp-tools fp-toolscroll">${hasPlan ? `${floorSwitchHTML(ov, 'btn-icon sm')}<button class="btn-icon sm" data-act="fpZoomOut" title="Verkleinern" aria-label="Verkleinern">−</button><button class="btn-icon sm" data-act="fpZoomIn" title="Vergrößern" aria-label="Vergrößern">+</button><button class="btn-icon sm" data-act="fpFit" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen">${HO.icon('fit', 'sm')}</button>
           ${tool('fpNames', 'type', 'Namen')}${tool('fpFull', 'maximize', 'Vollbild')}${tool('fpHeat', 'flame', 'Heatmap', heat ? 'on' : '').replace('<button ', `<button aria-pressed="${heat}" `)}${HO.weatherFx ? `<button class="btn sm fp-tool ${fxOn(ov) ? 'on' : ''}" data-act="fpFx" aria-pressed="${fxOn(ov)}" aria-label="Wetter"
             title="Wettereffekte rund um den Grundriss: Regen, Schnee, Wind, Sonne, Sterne">${HO.icon('cloud', 'sm')}<span class="lbl">Wetter</span>${HO.proTag('floorplan_weather')}</button>` : ''}${effectsButton('btn sm fp-tool', 'on', 'fpEffects', true)}` : ''}
-        ${tool('roomManage', 'layers', 'Räume')}
-        ${tool('fpEdit', editing ? 'check' : 'edit', editing ? 'Fertig' : 'Bearbeiten', editing ? 'primary' : '')}</div></div>
-        <div id="fpEmpty" class="${hasPlan || editing ? 'hidden' : ''}"><div class="empty">${HO.icon('map', 'lg')}
+        ${tool('roomManage', 'layers', 'Räume')}</div></div>
+        <div id="fpEmpty" class="${hasPlan ? 'hidden' : ''}"><div class="empty">${HO.icon('map', 'lg')}
           <div class="m0 mt6 mb14">Zeichne deinen Grundriss und setze die Geräte hinein – mit Raumtemperaturen auf einen Blick.</div>
-          <div class="row jc-center fwrap"><button class="btn primary" data-act="fpAuto">${HO.icon('wand', 'sm')} Räume automatisch anlegen</button>
-          <button class="btn" data-act="fpEdit">${HO.icon('wall', 'sm')} Wände zeichnen</button></div></div></div>
-        <div id="fpHost" class="${hasPlan || editing ? '' : 'hidden'}"></div>
+          <button class="btn primary" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div></div>
+        <div id="fpHost" class="${hasPlan ? '' : 'hidden'}"></div>
         <div id="fpFoot">${footHTML(ov)}</div>
         <div id="homeBox">${homeHTML(ov)}</div></section>
       <div id="infoBox">${infoHTML(ov)}</div>
@@ -753,7 +813,6 @@
       onNewRoom: (r, existing) => newPlanRoom(r),
       onRoomsRenamed: HO.debounce(() => refresh(true), 800)
     })
-    if (editing) fp.setEditing(true)
     syncFloorSwitch()
   }
 
@@ -805,8 +864,8 @@
   function toggleFx(btn, cls) {
     const plan = HO.state.overview.floorplan
     if (!HO.can('floorplan_weather')) return HO.upsell({ title: 'Wettereffekte', message: 'Wettereffekte rund um den Grundriss gehören zu ComfyOS Pro.' })
-    if (!plan.address) return HO.toast('Für Wettereffekte zuerst die Adresse eintragen: Grundriss → Bearbeiten.', 'warn', 6000)
-    if (plan.weather === false) return HO.toast('Für Wettereffekte zuerst das Wetter einschalten: Grundriss → Bearbeiten → „Außentemperatur und Wetter anzeigen“.', 'warn', 6000)
+    if (!plan.address) return HO.toast('Für Wettereffekte zuerst die Adresse eintragen: System → Grundriss → „Einstellungen“.', 'warn', 6000)
+    if (plan.weather === false) return HO.toast('Für Wettereffekte zuerst das Wetter einschalten: System → Grundriss → „Einstellungen“ → „Außentemperatur und Wetter anzeigen“.', 'warn', 6000)
     if (!fp) return
     const on = fp.toggleFx()
     plan.fx = on   // at once, so that a reload before saving does not jump back
@@ -864,6 +923,7 @@
     if (mode === 'plan') { if (fp) fp.update({ devices: ov.devices, rooms: ov.rooms, plan: ov.floorplan, heatRange: ov.heat_range }); renderPeek(); return }
     if (!ov.status.configured) return
     if (homeView === 'plan') return drawPanel(page, ov)
+    if (homeView === 'spatial') return drawSpatial(page, ov)
     if (homeView === 'widgets') {
       // widget view: every widget draws what changed – not under a finger on a slider (the board itself waits while a
       // widget is dragged or a list of favourites is open)
@@ -984,7 +1044,7 @@
   let loading = null, again = false, missed = null
   // Start the request, or join the one under way.
   function refresh(quiet) {
-    if (!alive) return Promise.resolve()
+    if (!alive) return editor ? reloadEditor() : Promise.resolve()
     if (loading) { again = true; return loading }
     const mine = loading = load(quiet)
     const done = () => { if (loading === mine) loading = null }
@@ -1031,6 +1091,8 @@
       if (m.type === 'reload') return refreshSoon()
       if (m.type === 'toast') return alive ? HO.toast(m.text, 'ok', 6000) : undefined   // Flow-Benachrichtigung (away: the page shown says it)
       if (m.type === 'alerts') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
+      // the view "Spatial" shows what travels: a report of a device, a press of a button, a step of a flow
+      if (space && alive && (m.type === 'device' || m.type === 'button' || m.type === 'flow')) space.signal(m)
       if (m.type !== 'device' && m.type !== 'scenes' && m.type !== 'effects') return
       if (missed) missed.push(m)     // a request is under way: its answer is older than this message (refresh)
       const d = applyLive(ov, m)
@@ -1060,12 +1122,13 @@
     return d
   }
   // back in the app (phone from the background): refresh at once, the stream may have been paused
-  function onVisible() { if (!document.hidden && !editing) refresh(true) }
+  function onVisible() { if (!document.hidden) refresh(true) }
 
   // Send a command to a device. The tapped state appears at once; if the command fails, it jumps back and a
   // message names the reason.
   async function command(id, state, label) {
     const d = (HO.state.overview.devices || []).find(x => x.id === id)
+    if (space) space.signal({ type: 'command', id })     // the view "Spatial" shows the command on its way
     if ('on' in state && d) {
       // already running or tapped just now – catch an accidental double tap
       if (d._busy || Date.now() - (lastTap[id] || 0) < 700) return
@@ -1618,7 +1681,7 @@
           <div class="r-main"><div class="r-name">${HO.esc(d.name)}</div><div class="r-state">${HO.esc(HO.devState(d))}</div></div>
           <div class="row">${groupSwitchable(d) ? `<button class="btn-icon sm ${d.on ? 'on' : ''}" data-gon="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" title="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>` : ''}
             <button class="btn sm ghost" data-gout="${HO.esc(d.id)}" title="Aus der Gruppe nehmen und einzeln platzieren">Herauslösen</button></div></div>`).join('')}</div>
-        <p class="small muted m0 mt12">Gruppen legst du im Grundriss unter „Bearbeiten“ an: ein Gerät auf ein anderes ziehen.</p>`
+        <p class="small muted m0 mt12">Gruppen legst du unter System → Grundriss an: ein Gerät auf ein anderes ziehen.</p>`
     }
     const s = HO.sheet({ title: g.name || 'Gruppe', body: body() })
     const redraw = () => { s.body().innerHTML = body() }
@@ -1683,7 +1746,7 @@
   // Write greeting, date and clock – only when they changed (runs every few seconds).
   function drawStatus() {
     const box = document.getElementById('cpStatus'), clock = document.getElementById('cpClock'), date = document.getElementById('cpDate')
-    if (!box || !clock || !date || !HO.state.overview || homeView !== 'plan') return
+    if (!box || !clock || !date || !HO.state.overview || (homeView !== 'plan' && homeView !== 'spatial')) return
     HO.setHTML(box, statusHTML())
     if (date.textContent !== panelDate()) date.textContent = panelDate()
     if (clock.textContent !== clockText()) clock.textContent = clockText()
@@ -1743,11 +1806,11 @@
   // The capsule at the lower edge of the plan: home/away, the figures that matter right now as symbol and number, what
   // the plan shows (since 0.33.4, wish of the operator: heat map, effects of the devices, weather – one tap instead of
   // the way through "Schaltzentrale" → "Ansicht") and "Mehr".
-  function barHTML(ov) {
+  function barHTML(ov, plain) {
     const away = (ov.home || {}).state === 'AWAY'
     const layer = (id, icon, name, on, hint) => `<button type="button" class="cp-glyph cp-glyph-layer ${on ? 'on' : ''}" data-act="cpLayer" data-layer="${id}"
       aria-pressed="${!!on}" aria-label="${name}" title="${name} ${on ? 'ausblenden' : 'einblenden'} – ${hint}">${HO.icon(icon, 'sm')}</button>`
-    const layers = !HO.floorplan.hasWalls(ov.floorplan) ? '' : `<i class="cp-sep" aria-hidden="true"></i>
+    const layers = plain || !HO.floorplan.hasWalls(ov.floorplan) ? '' : `<i class="cp-sep" aria-hidden="true"></i>
       ${layer('heat', 'thermostat', 'Heatmap', fp ? fp.heat : heat, 'die Temperaturen der Räume als Wärmebild')}
       ${HO.weatherFx ? layer('effects', 'sparkle', 'Effekte', HO.floorplan.effectsOn(), 'Licht der Lampen in ihrer Farbe, Schallwellen der Lautsprecher') : ''}
       ${HO.weatherFx ? layer('fx', 'cloud', 'Wetter', fxOn(ov), 'Regen, Schnee, Wind, Sonne und das Licht durch die Fenster') : ''}
@@ -1781,7 +1844,7 @@
           <div class="cp-plan" id="cpStage"></div>
           <i class="cp-corner tl"></i><i class="cp-corner tr"></i><i class="cp-corner bl"></i><i class="cp-corner br"></i>
           ${hasPlan ? '' : `<div class="pv-empty">${HO.icon('map', 'lg')}<div>Noch kein Grundriss gezeichnet.</div>
-            <button class="btn primary" data-act="cpEdit">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
+            <button class="btn primary" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
           <div class="pv-bar cp-top"><div class="cp-status" id="cpStatus">${statusHTML()}</div>
             <div class="cp-sub"><span class="cp-date" id="cpDate">${panelDate()}</span><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div>
               <button type="button" class="pv-chip cp-wind hidden" id="cpWind" data-act="pvWx" aria-haspopup="dialog"></button></div></div>
@@ -1810,6 +1873,53 @@
     renderPeek()
     setTitle()
     if (HO.lights.onData) HO.lights.onData()
+  }
+  /* ---------- View "Spatial" (since 0.40, Pro): the home as a scene in space – rooms, light, warmth, the hubs and the
+     data lines between them, everything in motion (spatial.js). It shares the frame of the view "Grundriss": the line
+     of text at the top, the capsule at the bottom, the whole window. Nothing is edited here. */
+  // What the scene is drawn from, taken from the state of the home right now.
+  const spatialData = ov => ({ plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, power: ov.power, weather: wxFx(),
+    geo: ov.geo, heatRange: ov.heat_range, away: (ov.home || {}).state === 'AWAY' })
+  // Write the frame of the view "Spatial" and mount the scene; drawSpatial() keeps it up to date.
+  function renderSpatial(page) {
+    const ov = HO.state.overview, hasPlan = HO.floorplan.hasWalls(ov.floorplan)
+    if (board) { board.destroy(); board = null }
+    if (rgrid) { rgrid.destroy(); rgrid = null }
+    if (fp) { fp.destroy(); fp = null }
+    if (space) { space.destroy(); space = null }
+    applyNav()
+    setTitle()
+    page.innerHTML = `${viewBarHTML(true, true)}<div id="heroBox" hidden></div>
+      <div class="cp sp" id="cp">
+        <div class="cp-stage">
+          <div class="sp-scene" id="spStage"></div>
+          <i class="cp-corner tl"></i><i class="cp-corner tr"></i><i class="cp-corner bl"></i><i class="cp-corner br"></i>
+          ${hasPlan ? '' : `<div class="pv-empty">${HO.icon('map', 'lg')}<div>Noch kein Grundriss gezeichnet.</div>
+            <button class="btn primary" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button></div>`}
+          <div class="pv-bar cp-top"><div class="cp-status" id="cpStatus">${statusHTML()}</div>
+            <div class="cp-sub"><span class="cp-date" id="cpDate">${panelDate()}</span><span class="cp-clock" id="cpClock">${clockText()}</span><div class="pv-wx" id="pvWx">${pvWeatherHTML()}</div></div></div>
+          <div class="cp-bar" id="cpFacts">${barHTML(ov, true)}</div>
+        </div>
+      </div>`
+    fadeBar(page.querySelector('#cpFacts'))
+    if (!hasPlan) return
+    space = HO.spatial.mount(page.querySelector('#spStage'), Object.assign(spatialData(ov), {
+      pad: PANEL_PAD, floor: planFloor, onFloor: floorChanged, onDevice: d => deviceSheet(d), onGroup: g => groupSheet(g) }))
+    loadSpatialFlows()
+  }
+  // Bring the view "Spatial" up to date: the scene, the clock and the capsule.
+  function drawSpatial(page, ov) {
+    if (space) space.update(spatialData(ov))
+    drawStatus()
+    if (HO.setHTML(page.querySelector('#cpFacts'), barHTML(ov, true))) fadeBar(page.querySelector('#cpFacts'))
+    setTitle()
+    if (HO.lights.onData) HO.lights.onData()
+  }
+  // The flows for the instrument "Logik" of the scene: read once per visit; without them the scene shows none.
+  function loadSpatialFlows() {
+    const my = space
+    HO.api('flows', { busy: false }).then(r => { if (space === my && my) my.update({ flows: (r && r.flows) || [] }) },
+      () => { /* no flows to show (no right, no contact): the scene lives without the instrument */ })
   }
   // The panel carries whether the plan stands turned right now (class `turned`).
   function syncTurn() {
@@ -1852,12 +1962,6 @@
       location.hash = 'plan'
     })
   }
-  // From the view "Grundriss" into the editor: the classic view with the editor open (the chosen view stays stored).
-  function editFromPanel(page) {
-    homeView = 'classic'; editing = true; peek = null
-    render(page)
-    window.scrollTo(0, 0)
-  }
   // Dialog "Ansicht" of the view "Grundriss": what the plan shows (heat map, names, weather, effects), the auto turn
   // and the ways to the editor and to the list of rooms.
   function layersSheet(page) {
@@ -1874,7 +1978,7 @@
         <button type="button" class="btn sm" data-layer-go="rooms">${HO.icon('layers', 'sm')} Räume</button></div>` })
     s.el.addEventListener('click', e => {
       const go = e.target.closest('[data-layer-go]'), t = e.target.closest('[data-layer]')
-      if (go) { s.close(); return go.dataset.layerGo === 'rooms' ? roomManagerSheet() : editFromPanel(page) }
+      if (go) { s.close(); return go.dataset.layerGo === 'rooms' ? roomManagerSheet() : HO.go('settings?tab=plan') }
       if (!t || !fp) return
       const id = t.dataset.layer
       if (id === 'turn') { setAutoTurn(!autoTurn); t.classList.toggle('on', autoTurn) }
@@ -1943,7 +2047,7 @@
     // Open the home page: draw at once from the last state, then refresh; set up live stream, controls and regular
     // reloading.
     async render(page) {
-      editing = false; mode = 'home'; alive = true; peek = null; fxFromHash()
+      mode = 'home'; alive = true; peek = null; fxFromHash()
       clockTimer = setInterval(drawStatus, 5000)     // the clock of the view "Grundriss" (written only when the minute changes)
       widgetDoc = null     // the widget view fresh from /api/widgets on every visit (it may have been changed on another device)
       const my = ++gen
@@ -1961,7 +2065,7 @@
       }
       loadWeather().then(() => { if (my === gen) updateWeather() })
       HO.kickSync().then(() => { if (my === gen) refresh(true) }).catch(() => {})  // trigger the sync (throttled, never twice)
-      timer = setInterval(() => { if (!document.hidden && !editing) { refresh(true); pollWeather(my) } }, 30000)
+      timer = setInterval(() => { if (!document.hidden) { refresh(true); pollWeather(my) } }, 30000)
       openStream()
       HO.lights.onScenes = schedulePartial
       document.addEventListener('visibilitychange', onVisible)
@@ -1983,7 +2087,7 @@
         if (HO.media.handle(e, schedulePartial)) return     // Wiedergabe, Titelwechsel, Stumm
         const t = e.target.closest('[data-home],[data-act],[data-cols],[data-view],[data-filter],[data-cmd],[data-dev],[data-goto],[data-lights],[data-room-lights],[data-lt-toggle],[data-lt-open],[data-room-head],[data-house],[data-house-off],[data-homeview]')
         if (!t) return
-        if (t.dataset.homeview) return setHomeView(t.dataset.homeview, page)
+        if (t.dataset.homeview) return setHomeView(t.dataset.homeview === 'classic' ? (homeView === 'plan' ? 'plan' : classicForm) : t.dataset.homeview, page)
         if (t.dataset.act === 'navToggle') return toggleNav(t)
         if (t.dataset.house || t.hasAttribute('data-house-off')) return houseScene(t.dataset.house || null)
         if (t.dataset.goto) return HO.go(t.dataset.goto)
@@ -2031,19 +2135,12 @@
           return
         }
         if (t.dataset.act === 'cpRefresh') { const b = document.querySelector('.topbar [data-act=refresh]'); return b && b.click() }
-        if (t.dataset.act === 'cpEdit') return editFromPanel(page)
+        if (t.dataset.act === 'cpLeave') return setHomeView('classic', page)
         if (t.dataset.act === 'pvPeekClose') return showPeek(null)
         if (t.dataset.act === 'pvWx') return weatherSheet()
         if (t.dataset.act === 'pvRoom') {
           if (!peek) return
           return roomSheet(peek, (HO.state.overview.rooms || []).find(x => x.room_id === peek.key))
-        }
-        if (t.dataset.act === 'fpEdit') {
-          if (editing && fp) heat = fp.heat
-          editing = !editing
-          if (!editing) await refresh(true)
-          render(page)
-          return
         }
         if (t.dataset.act === 'roomPending') return pendingSheet()
         if (t.dataset.act === 'power') return powerSheet()
@@ -2055,26 +2152,18 @@
         if (t.dataset.act === 'fpHeat') { heat = !heat; fp.setHeat(heat); t.classList.toggle('on', heat); t.setAttribute('aria-pressed', heat); return }
         if (t.dataset.act === 'fpZoomIn') { if (fp) fp.zoomBy(1.2); return }
         if (t.dataset.act === 'fpZoomOut') { if (fp) fp.zoomBy(1 / 1.2); return }
-        if (t.dataset.act === 'fpFit') { if (fp) fp.fit(); return }
+        if (t.dataset.act === 'fpFit') { if (space) space.fit(); else if (fp) fp.fit(); return }
         if (t.dataset.act === 'fpFloorUp' || t.dataset.act === 'fpFloorDown') { if (fp) fp.stepFloor(t.dataset.act === 'fpFloorUp' ? 1 : -1); return }
         if (t.dataset.act === 'fpNames') { if (fp) fp.toggleNames(); t.classList.toggle('on', !!(fp && fp.plan.show_names)); return }
         if (t.dataset.act === 'roomManage') return roomManagerSheet()
-        if (t.dataset.act === 'fpFull') {
-          // own view #plan (the back button of browser/phone leads back here)
-          HO.state.planHeat = fp ? fp.heat : heat
-          location.hash = 'plan'
-          return
-        }
+        // "Vollbild": the full screen of the classic view – the floor plan as a control panel (since 0.40)
+        if (t.dataset.act === 'fpFull') return setHomeView('plan', page)
         if (t.dataset.act === 'memos') { location.hash = 'memos'; return }
         if (t.dataset.act === 'alerts') return HO.alerts.sheet()
         if (t.dataset.act === 'issues') {
           filter = 'issues'; render(page)
           const box = page.querySelector('#devBox'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' })
           return
-        }
-        if (t.dataset.act === 'fpAuto') {
-          editing = true; render(page); fp.startWithAutoRooms()
-          HO.toast('Räume angelegt – Wände antippen und ziehen zum Anpassen.')
         }
       }
     },
@@ -2096,6 +2185,8 @@
       const page = document.getElementById('page')
       if (page) { page.onpointerdown = null; page.onchange = null; page.onkeydown = null; page.removeEventListener('blur', onFavoriteBlur, true) }
       if (fp) fp.destroy(); fp = null
+      if (space) space.destroy()
+      space = null
     }
   }
 
@@ -2198,7 +2289,7 @@
     chromeless: true,
     // Open the full screen: load the state, draw, set up live stream and controls.
     async render(page) {
-      editing = false; mode = 'plan'; peek = null; alive = true; fxFromHash()
+      mode = 'plan'; peek = null; alive = true; fxFromHash()
       const my = ++gen
       page.innerHTML = '<div class="pv"><div class="spinner mt40vh"></div></div>'
       if (!HO.state.overview) await refresh()

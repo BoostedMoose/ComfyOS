@@ -395,8 +395,7 @@ def run(p, engine, name, **ctx_args):
         page.click('.sheet-bg [data-close]')
 
     # ---------- Grundriss im Vollbild: eigene Ansicht #plan
-    page.locator('[data-act="fpFull"]').scroll_into_view_if_needed()
-    tap('[data-act="fpFull"]')
+    page.evaluate("() => { location.hash = 'plan' }")   # since 0.40 "Vollbild" switches the classic view; #plan stays a page of its own
     page.wait_for_selector('.pv .fp-wrap.cam svg.fp-svg .fp-room')
     page.wait_for_timeout(400)
     page.evaluate(PTR_JS)

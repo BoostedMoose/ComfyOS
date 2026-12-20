@@ -62,7 +62,7 @@ Small plugins stay one file (`__init__.py`). Larger ones split by task as above 
 |---|---|
 | `id` | lower-case letters, digits, `_`; equal to the folder name |
 | `api` | version of the plugin API the plugin is built for (today `1`) |
-| `api_revision` | optional: smallest revision of the API the plugin needs (today up to `8`). Whoever uses `context.open_stream` writes `2`, whoever needs a helper program or access to all devices `3`, whoever uses UDP in the home network, actions or playback (`MediaState`) `4`, whoever reports labelled capabilities (`Capability.label`) `5`, live audio `6`, buttons or ambient light (`Device.buttons`, `button_pressed`, `STATE_ILLUMINANCE`) `7`, a further part of another device (`Device.part_of`) `8` – an older ComfyOS then rejects the plugin with a clear note |
+| `api_revision` | optional: smallest revision of the API the plugin needs (today up to `10`). Whoever uses `context.open_stream` writes `2`, whoever needs a helper program or access to all devices `3`, whoever uses UDP in the home network, actions or playback (`MediaState`) `4`, whoever reports labelled capabilities (`Capability.label`) `5`, live audio `6`, buttons or ambient light (`Device.buttons`, `button_pressed`, `STATE_ILLUMINANCE`) `7`, a further part of another device (`Device.part_of`) `8`, weather or a panel `9`, a `hub` `10` – an older ComfyOS then rejects the plugin with a clear note |
 | `entry` | `module:function`, usually `__init__:setup` |
 | `id_prefixes` | every device id of the plugin starts with one of these prefixes; ComfyOS discards devices without a matching prefix. Only for hubs that carry devices of other systems under their own ids: `["*"]` (any id; the exact prefix of another plugin takes precedence) |
 | `egress` | everything the plugin talks to. `"scope": "lan"` = only addresses in the home network; otherwise fixed `hosts`. Without an entry the plugin cannot send anything. Targets on the internet are visible to the user under *System → Externe Verbindungen*. Only on a home-network target (revision 4): `"udp": true` allows UDP in the home network (`open_datagram`, `discover`); the tile names it |
@@ -72,6 +72,7 @@ Small plugins stay one file (`__init__.py`). Larger ones split by task as above 
 | `requires` | additional Python packages; if they are missing, the plugin does not start (ComfyOS installs nothing) |
 | `helper` | optional (revision 3): `{"desc": "…"}` – the plugin starts a helper program (see "Helper programs"). Tile and approval prompt show the description; without the field nothing starts |
 | `access` | optional (revision 3): access to what ComfyOS controls as a whole – `"devices"` (see and switch all devices), `"rooms"` (light of whole rooms), `"scenes"` (house scenes), `"home"` (home/away). Tile and approval prompt name the rights in plain words; without permission the calls raise `PluginError` |
+| `hub` | optional (revision 10): `{"name": "…"}` (at most 40 characters) – the box the devices of the plugin hang on (bridge, gateway, router). ComfyOS shows it as a marker the user places in the floor plan and runs the data lines of the view "Spatial" to it. A plugin without such a box leaves it out |
 
 Texts in the manifest (`name`, `description`, `desc`, `label`) are shown to the user and are German for now.
 

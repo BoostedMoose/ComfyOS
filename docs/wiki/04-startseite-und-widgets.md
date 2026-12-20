@@ -1,8 +1,8 @@
 # Startseite und Widgets
 
-Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Home**, **Details** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy bei Home bleibt. Ohne eigene Wahl öffnet die Startseite mit Home – solange noch kein Grundriss gezeichnet ist, mit den Details.
+Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Spatial** (Pro), **Klassisch** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy bei Klassisch bleibt. Unter *System → Einstellungen → Startansicht* legst du fest, womit die Startseite auf diesem Gerät öffnet – oder lässt sie bei der zuletzt genutzten Ansicht. Ohne eigene Wahl öffnet sie mit Klassisch im Vollbild, solange noch kein Grundriss gezeichnet ist, mit der klassischen Seite.
 
-## Ansicht „Details“
+## Ansicht „Klassisch“
 
 Von oben nach unten:
 
@@ -14,15 +14,27 @@ Von oben nach unten:
 
 Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Raums (siehe [Licht und Szenen](06-licht-und-szenen.md)). Raumkarten stehen am großen Bildschirm in 1, 2 oder 3 Spalten. Mit **Anordnen** ziehst du sie an ihren Platz – die Reihenfolge gilt dann auf allen Geräten.
 
-## Ansicht „Home“
+## „Klassisch“ im Vollbild
 
-Der Grundriss als Schaltzentrale: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr, Wetter, Wind (mit Wettereffekten) und Wetterwarnung als Text (am Handy der Gruß neben den Ansichten, der Rest in einer Zeile darunter; ein Tipp aufs Wetter zeigt Wind und Stundenprognose), die Ansichten mit „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
+**Vollbild** am Grundriss macht aus der klassischen Seite die Schaltzentrale, **Vollbild verlassen** (oben bei den Ansichten) führt zurück; der Knopf „Klassisch“ öffnet die Form, die du zuletzt genutzt hast. Im Vollbild gilt: Der Plan steht groß in der Mitte, drumherum nur Gruß, Datum, Uhr, Wetter, Wind (mit Wettereffekten) und Wetterwarnung als Text (am Handy der Gruß neben den Ansichten, der Rest in einer Zeile darunter; ein Tipp aufs Wetter zeigt Wind und Stundenprognose), die Ansichten mit „Vollbild verlassen“, „Ganzen Grundriss zeigen“ und „Aktualisieren“ und eine Leiste am unteren Rand. Die Kopfzeile entfällt hier; der Punkt links oben zeigt, ob alle Plugins verbunden sind (grün), und führt zu ihnen.
 
 - **Antippen** eines Raums zeigt seine Karte mit Raumlicht, Helligkeit, Szenen und Geräten; Antippen eines Geräts öffnet sein Menü.
 - **Die Leiste** zeigt nur, was gerade zählt: Zuhause/Abwesend, Lampen an, offene Fenster, Leistung, Wiedergabe, Probleme. Jede Zahl öffnet ihre Liste mit den Schaltern der Geräte.
-- **Schaltzentrale** (das Haus-Symbol oder „Mehr“ in der Leiste): Zuhause/Abwesend, alle Kennzahlen, Ansicht, Ganz zeigen und Vollbild.
+- **Schaltzentrale** (das Haus-Symbol oder „Mehr“ in der Leiste): Zuhause/Abwesend, alle Kennzahlen, Ansicht, Ganz zeigen und Vollbild (nur der Plan, ohne alles andere).
 - **Automatisch drehen** (*Schaltzentrale → Ansicht*): dreht den Plan um 90°, wenn er so größer auf den Bildschirm passt – praktisch am Handy. Norden, Sonne und Wind drehen mit; jedes Gerät merkt sich die Wahl.
-- **Ansicht** (in der Schaltzentrale) blendet Heatmap, Gerätenamen, Wetter und Effekte ein und aus und führt zum Editor.
+- **Ansicht** (in der Schaltzentrale) blendet Heatmap, Gerätenamen, Wetter und Effekte ein und aus und führt zum Editor (*System → Grundriss*).
+
+## Ansicht „Spatial“ (Pro)
+
+Dein Zuhause als räumliches Modell auf dunklem Grund – zum Ansehen ebenso wie zum Schalten.
+
+- **Drehen, kippen, zoomen:** mit einem Finger oder der Maus ziehen dreht, zwei Finger oder das Mausrad zoomen. „Ansicht zurücksetzen“ zeigt wieder alles.
+- **Räume** leuchten in ihrem Licht und ihrer Temperatur. Ein Tipp auf den Namen eines Raums holt ihn heran und zeigt Temperatur, Licht und seine Geräte – jedes lässt sich dort schalten, der Kopf öffnet die Lichteinstellung.
+- **Leitungen:** Von jedem Gerät läuft eine Leitung zu seinem Hub (Home Base, Hue Bridge, FRITZ!Box …), von dort weiter zu ComfyOS. Die Leitungen liegen am Boden, jedes Gerät hat seine eigene, die eines Raums laufen nebeneinander; nur zu Lampen und Rauchmeldern an der Decke steigen sie an der Wand hoch. Ein Schaltbefehl wandert als Lichtpunkt zum Gerät, eine Meldung zurück; löst ein Flow aus, pulsiert ComfyOS.
+- **Hubs** stehen dort, wo du sie im Grundriss-Editor hingestellt hast ([Grundriss](05-grundriss.md#hubs)). Solange „ComfyOS“ keinen Platz im Plan hat, bleiben die Leitungen aus.
+- Mehrere Stockwerke wählst du über die Knöpfe am Rand.
+
+Auf schwächeren Geräten zeichnet die Ansicht sparsamer; wer im System „Bewegung reduzieren“ eingestellt hat, sieht sie ohne Dauerbewegung.
 
 ## Bedienung überall
 

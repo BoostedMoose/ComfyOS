@@ -70,10 +70,15 @@ def manifest_error(change: dict, folder: str = "probe") -> str:
 
 assert manifest_error({}) == "" and manifest_error({"api_revision": plugin_api.API_REVISION}) == ""
 assert "aktualisieren" in manifest_error({"api_revision": plugin_api.API_REVISION + 1})      # braucht ein neueres ComfyOS
-assert good.api_revision == 7 and plugins.read_manifest(PUBLIC / "plugins" / "mqtt").api_revision == 7   # buttons (0.23)
+assert good.api_revision == 10 and plugins.read_manifest(PUBLIC / "plugins" / "mqtt").api_revision == 7   # hub (0.40), buttons (0.23)
+# the hub (since revision 10): the box the devices hang on gets a marker in the floor plan; a plugin without one names none
+assert good.hub == {"name": "Hue Bridge"} and plugins.read_manifest(PUBLIC / "plugins" / "qivicon").hub == {"name": "Home Base"}
+assert not plugins.read_manifest(PUBLIC / "plugins" / "mqtt").hub and manifest_error({"hub": {"name": "Kasten"}}) == ""
+assert "hub" in manifest_error({"hub": "Kasten"}) and manifest_error({"hub": {}}) and manifest_error({"hub": {"name": "x" * 41}})
+assert "reserviert" in manifest_error({"id": "comfyos", "id_prefixes": ["comfyos:"]}, folder="comfyos"), "the marker hub:comfyos is the core's own"
 assert "reserviert" in manifest_error({"id": "demo", "id_prefixes": ["demo:"]}, folder="demo"), "the demo plugin is the core's own"
 fritz_manifest = plugins.read_manifest(PUBLIC / "plugins" / "fritzbox")
-assert fritz_manifest.api_revision == 7 and fritz_manifest.secrets == ["password"] and fritz_manifest.id_prefixes == ["fritzbox:"]
+assert fritz_manifest.api_revision == 10 and fritz_manifest.hub == {"name": "FRITZ!Box"} and fritz_manifest.secrets == ["password"] and fritz_manifest.id_prefixes == ["fritzbox:"]
 assert [(e["key"], e["scope"], e["udp"]) for e in fritz_manifest.egress] == [("box", "lan", False)], "the FRITZ!Box only in the home network"
 for change, word in (({"id": None}, "id"), ({"id": "Probe!"}, "id"), ({"id": "anders"}, "Ordnernamen"), ({"name": ""}, "name"),
                      ({"version": "eins"}, "version"), ({"api": plugin_api.API_VERSION + 1}, "Plugin-API"), ({"api": "1"}, "api"),
@@ -404,7 +409,7 @@ def setup(context):
 
     # "port closed" is an answer (the device is there), silence is not – the network plugin distinguishes by that
     assert client.portal.call(stream_error, "refused") == "ConnectionRefused" and client.portal.call(stream_error, "silent") == "DeviceUnreachable"
-    assert nctx.api_revision == plugin_api.API_REVISION == 9
+    assert nctx.api_revision == plugin_api.API_REVISION == 10
     enable("netz", False)
     assert {c["id"]: c for c in ok(client.get("/api/system/egress"))["connections"]}["plugin.netz.cloud"]["state"] == "off"
     print("8 egress: LAN target only into the home network, internet target only to declared hosts and in the register – for HTTP and"

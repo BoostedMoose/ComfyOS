@@ -28,6 +28,7 @@ PLUGIN_ID = "demo"
 NAME = "Demo-Wohnung"
 DESCRIPTION = "Beispielgeräte der Demo – nur in der Demo sichtbar, ohne echte Geräte und ohne Internet."
 ID_PREFIX = "demo:"
+HUB_NAME = "Zentrale"   # the box the sample devices hang on (manifest "hub"): a marker on the floor plan
 ROOMS = {"wohnen": "Wohnzimmer", "kueche": "Küche", "schlafen": "Schlafzimmer", "kind": "Kinderzimmer",
          "arbeit": "Arbeitszimmer", "bad": "Bad", "flur": "Flur", "studio": "Dachstudio"}
 MOTION_EVERY = 180            # s – the motion detector reports motion at the start of every such window …
@@ -355,7 +356,9 @@ PLAN: dict[str, Any] = {
         _id("nachtlicht"): {"x": 15.4, "y": 2.8}, _id("rauchmelder-kind"): {"x": 17.4, "y": 6},
         _id("schreibtisch"): {"x": 22, "y": 2.2}, _id("pc"): {"x": 21.6, "y": 5.6, "furniture": "computer"},
         _id("flurlicht"): {"x": 12.5, "y": 8.5}, _id("rauchmelder"): {"x": 21.5, "y": 8.5},
-        _id("bewegung-flur"): {"x": 9, "y": 8.5}},
+        _id("bewegung-flur"): {"x": 9, "y": 8.5},
+        # the hubs (since 0.40): the box of the sample devices in the hallway, ComfyOS itself in the study
+        "hub:" + PLUGIN_ID: {"x": 24, "y": 8.5}, "hub:comfyos": {"x": 24.6, "y": 6.2}},
     "groups": [{"id": "g1", "name": "Licht Sofa", "x": 4.6, "y": 8.4, "members": [_id("decke"), _id("strip")]}],
     "decks": [{"id": "d1", "pts": [[12, 15], [19, 15], [19, 17.5], [12, 17.5], [12, 15]]}],
     "stairs": [{"id": "s1", "a": [20.2, 8.5], "b": [16.6, 8.5], "width": 1.6}],   # in the hallway, up to the studio

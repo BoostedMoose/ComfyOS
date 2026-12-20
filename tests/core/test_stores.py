@@ -14,6 +14,7 @@ existing installations: there are no conversion routines, so a format must never
        `rot` in whole degrees (since 0.29)
     7  loads ("Verbraucher", since 0.29): only stored when a floor has any, checked and limited, ids unique across floors
     8  the place of a docked dot along its element (since 0.29.1): only when docked, the middle is not stored
+    9  hubs and tethers (since 0.40): a hub marker is placed like a device, `tethers` is only stored when there are any
 
     python tests/core/test_stores.py [path-to-comfyos]
     python tests/core/test_stores.py [path-to-comfyos] --write   # regenerate the sample files – only after a
@@ -506,6 +507,20 @@ if fps.clean({"openings": [{"id": "o1", "type": "window", "a": [1, 1], "b": [4, 
     problems.append("cleaning the place of a docked dot twice does not give the same")
 settle()
 print("8 docked dots: their place along the element only when docked, the middle not stored, limited to the element")
+
+# 9) Hubs and tethers (since 0.40): additive – the marker of a hub (`hub:<plugin>`, `hub:comfyos`) stands in `devices`
+#    like any device; `tethers` (device id → hub) is only stored when there are any, takes hubs only, is limited
+hubs = fps.clean({"devices": {"hub:hue": {"x": 3, "y": 4}, "hub:comfyos": {"x": 5, "y": 6}},
+                  "tethers": {"dev:lampe": "hub:hue", "dev:falsch": "hue", "dev:zahl": 7, "hub:hue": "hub:comfyos", "": "hub:hue",
+                              "dev:gross": "hub:HUE"}})
+if set(hubs["devices"]) != {"hub:hue", "hub:comfyos"} or hubs.get("tethers") != {"dev:lampe": "hub:hue"}:
+    problems.append(f"hub markers or tethers: {hubs['devices']} {hubs.get('tethers')}")
+if "tethers" in fps.clean({"walls": [], "tethers": {}}) or "tethers" in fps.clean({"tethers": ["hub:hue"]}) or fps.clean(hubs) != hubs:
+    problems.append("a plan without tethers stores a map, or cleaning twice does not give the same")
+if len(fps.clean({"tethers": {f"dev:{n}": "hub:hue" for n in range(fps.MAX_TETHERS + 5)}})["tethers"]) != fps.MAX_TETHERS:
+    problems.append("the number of tethers is not limited")
+settle()
+print("9 hubs and tethers: markers stand like devices, tethers only stored when there are any, hubs only, limited")
 
 if found:
     sys.exit(f"{len(found)} Befunde")

@@ -2,9 +2,10 @@
   "id": "qivicon",
   "name": "Home Base",
   "description": "Telekom Magenta Home Base 2 (QIVICON) im Heimnetz: Geräte lesen und schalten, Räume, Geräte anlernen – dazu optional der Magenta-Sync für Heizroutinen und Zuhause/Abwesend.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "api": 1,
-  "api_revision": 7,
+  "api_revision": 10,
+  "hub": {"name": "Home Base"},
   "entry": "__init__:setup",
   "id_prefixes": ["*"],
   "egress": [

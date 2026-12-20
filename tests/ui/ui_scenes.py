@@ -417,24 +417,28 @@ def run(p, engine, name, **ctx_args):
 
     # ---------- Floor plan editor (desktop): grid on/off, select all, scale to 50 %
     if name == "desktop":
-        page.click('[data-act="fpEdit"]')
-        page.wait_for_selector('.fp-tools [data-act="selall"]')
+        page.evaluate("() => { location.hash = 'settings?tab=plan' }")   # since 0.40 the editor is a tab of the system page
+        page.wait_for_selector('#planEditor .fp-tools [data-act="selall"]')
         page.click('[data-act="gridsnap"]')
         if page.evaluate("localStorage.getItem('ho.fpSnap')") != "0" or page.locator('[data-act="gridsnap"].on').count():
             bad("Raster-Schalter schaltet nicht aus")
         page.click('[data-act="gridsnap"]')
-        if not page.locator('[data-f="north"]').count() or not page.locator('[data-f="shadow"]').count():
+        page.click('#planEditor [data-act="plansettings"]')
+        page.wait_for_selector('.sheet [data-f="north"]', state="attached")
+        if not page.locator('.sheet [data-f="shadow"]').count():
             bad("editor without settings for north/shadow")
+        page.click('.sheet-bg [data-close]')
+        page.wait_for_selector('.sheet-bg', state="detached")
         page.click('[data-act="selall"]')
-        page.wait_for_selector("#fpHost .fp-mbox")
+        page.wait_for_selector("#planEditor .fp-mbox")
         wait_for(lambda: not page.locator(".toast").count(), 8)   # toasts otherwise lie over the corner handle
-        page.evaluate("document.querySelector('#fpHost').scrollIntoView({ block: 'start' })")
-        if page.locator("#fpHost .fp-mhandle").count() != 8:
-            bad(f"Auswahlrahmen mit {page.locator('#fpHost .fp-mhandle').count()} statt 8 Griffen")
+        page.evaluate("document.querySelector('#planEditor').scrollIntoView({ block: 'start' })")
+        if page.locator("#planEditor .fp-mhandle").count() != 8:
+            bad(f"Auswahlrahmen mit {page.locator('#planEditor .fp-mhandle').count()} statt 8 Griffen")
         shot("9-editor-auswahl")
-        to_screen = lambda x, y: page.evaluate("""([x, y]) => { const m = document.querySelector('#fpHost svg.fp-svg').getScreenCTM()
+        to_screen = lambda x, y: page.evaluate("""([x, y]) => { const m = document.querySelector('#planEditor svg.fp-svg').getScreenCTM()
             return [m.a * x + m.e, m.d * y + m.f] }""", [x, y])  # noqa: E731
-        hb_ = page.locator('#fpHost .fp-mhandle[data-c="se"]').bounding_box()
+        hb_ = page.locator('#planEditor .fp-mhandle[data-c="se"]').bounding_box()
         h = [hb_["x"] + hb_["width"] / 2, hb_["y"] + hb_["height"] / 2]
         corner, target = to_screen(19, 11), to_screen(10, 6)
         page.mouse.move(*h)
@@ -461,8 +465,8 @@ def run(p, engine, name, **ctx_args):
             if links != [("Flur", "flur"), ("Wohnzimmer", "wohnen")]:
                 bad(f"rooms lost name/link: {links}")
         shot("10-editor-skaliert")
-        page.click('[data-act="fpEdit"]')
         time.sleep(0.8)
+        page.evaluate("HO.go('home')")
         floorplan_store.save(PLAN)   # next passes with the initial plan
 
     errs = [e for e in errs if "favicon" not in e]

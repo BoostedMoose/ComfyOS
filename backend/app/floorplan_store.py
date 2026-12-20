@@ -21,6 +21,8 @@ floorplan.json:
     "loads":    [ {"id", "x", "y", "kind", "device_id", "board", "name", "tone" | "color", "brightness",   # since 0.29, only
                    "icon" | "furniture", "size", "rot", "stretch"} ],   # stored when there are any: appliances without
                                                                # intelligence of their own, only for the picture (below)
+    "tethers":  { "<device_id>": "hub:<id>" },   # since 0.40, only stored when there are any: the hub a device hangs
+                                                 # on in the view "Spatial" if it is not the one of its plugin (below)
     "floor_id": "ground", "floor_name": "",    # since 0.25: id and name of the floor stored at the top level (level 0)
     "floors":   [ {"id", "name", "level": ±n,  # the further floors: level > 0 above, < 0 below the one at the top level
                    "walls", "rooms", "openings", "devices", "groups", "decks", "stairs", "loads"} ] }
@@ -42,6 +44,12 @@ stores no list, so a plan from before reads and writes as before. Since 0.35 a l
 of the pinboard (`board`, its id in memos.json; since 0.35.1 also one that hangs on a device): tapping it opens the
 board, its mark counts what is new there.
 Additive as well – an older ComfyOS drops the field and shows the load as before.
+
+Hubs (since 0.40): the box the devices of a plugin hang on (manifest "hub") and ComfyOS itself are no devices, but the
+floor plan offers a marker for each – an ordinary entry in `devices` under the id `hub:<plugin id>` or `hub:comfyos`.
+The data lines of the view "Spatial" run from every device to the hub of its plugin and from there to ComfyOS; a
+device of a plugin without a hub hangs on ComfyOS. `tethers` names another hub for single devices. Both additive: an
+older ComfyOS keeps the positions as those of unknown devices and drops `tethers`.
 
 Units are grid cells (freely chosen, e.g. 1 cell = 0.5 m).
 Only walls are drawn (open polylines, bend[i] = control point of a
@@ -87,6 +95,8 @@ LOAD_TONES = ("candle", "warm", "neutral", "cold")   # white tone of a light amo
 LOAD_ICON = re.compile(r"^[a-z]{2,20}$")   # symbol of the bubble of a load (since 0.29.1, a key of the icons of the interface)
 LOAD_BOARD = re.compile(r"^[A-Za-z0-9_-]{1,24}$")   # board of the pinboard a load carries (since 0.35, as memos_store ids)
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")   # own colour of a light among the loads (since 0.29.1)
+HUB_ID = re.compile(r"^hub:[a-z0-9][a-z0-9_.-]{0,39}$")   # marker of a hub on the plan (since 0.40): hub:<plugin id>, hub:comfyos
+MAX_TETHERS = 400           # devices tied to a hub of their own choice (since 0.40)
 LOAD_BRIGHTNESS = (10, 100)                # per cent; 100 is the standard
 
 
@@ -338,6 +348,17 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
     return content
 
 
+def _tethers(raw: Any) -> dict[str, str]:
+    """The hubs single devices are tied to (since 0.40): device id → `hub:<id>`. Everything else is dropped; whether the
+    hub exists is left to the interface – a plugin may be switched off for a while without losing the choice."""
+    out: dict[str, str] = {}
+    for did, hub in list(raw.items())[:MAX_TETHERS] if isinstance(raw, dict) else []:
+        did = str(did)[:160]
+        if did and isinstance(hub, str) and HUB_ID.match(hub) and not HUB_ID.match(did):
+            out[did] = hub
+    return out
+
+
 def _level(raw: dict) -> int:
     """Level of a further floor as stored: a whole number, 0 if it is missing or unreadable."""
     try:
@@ -367,6 +388,7 @@ def _clean(plan: dict[str, Any]) -> dict[str, Any]:
                             **_content(raw, width, height, taken, room_ids, group_ids, load_ids)})
     further.sort(key=lambda f: f["level"])
     address = " ".join(str(plan.get("address") or "").split())[:120]
+    tethers = _tethers(plan.get("tethers"))
     return {"width": width, "height": height, "address": address, "heatmap": bool(plan.get("heatmap")),
             "show_names": bool(plan.get("show_names", True)), "weather": bool(plan.get("weather", True)),
             "warnings": bool(plan.get("warnings", True)),
@@ -377,6 +399,7 @@ def _clean(plan: dict[str, Any]) -> dict[str, Any]:
             "home_name": _name(plan.get("home_name")),
             "decks": ground["decks"], "stairs": ground["stairs"],
             **({"loads": ground["loads"]} if ground.get("loads") else {}),
+            **({"tethers": tethers} if tethers else {}),
             "floor_id": ground_id, "floor_name": _name(plan.get("floor_name")), "floors": further}
 
 

@@ -196,6 +196,12 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 .room-switch.part { opacity: .6; }
 /* Tabs of the System page (since 0.19.3): Einstellungen | Plugins */
 .sys-tabs button { padding: 0 16px; }
+/* three tabs on a phone (since 0.40): as wide as their words, without the icons – they must not push the page wider */
+@media (max-width: 480px) {
+  .sys-tabs { grid-auto-columns: auto; max-width: 100%; }
+  .sys-tabs button { min-width: 0; padding: 0 10px; }
+  .sys-tabs button svg { display: none; }
+}
 /* Arranging: over every tile a surface with handle, name and arrows; empty columns take tiles */
 .mz.arranging .mz-col { min-height: 120px; border-radius: var(--r-lg); outline: 1px dashed var(--line-2); outline-offset: 4px; }
 .mz.arranging .mz-col > * { position: relative; }
@@ -280,7 +286,7 @@ a.brand, a.brand-sm { color: inherit; text-decoration: none; cursor: pointer; }
 .btn-icon:active, .chip:active, .seg button:active, .nav button:active, .bottomnav button:active, .menu-list button:active,
 .status-pill:active, .conn-pill:active, .cp-glyph:active, .power-bar:active, .sc-card:active, .wg-cat:active, .cp-fact:active,
 .wg-switch2 button:active, .wg-scene:active, .lc-power:active, .memo-tile:active, .memo-check:active, .memo-main:active,
-.memo-note:active, .sc-sw:active, .wg-memo:active, button.stat:not([disabled]):active { transform: scale(.98); }
+.memo-note:active, .sc-sw:active, .wg-memo:active, .sp-row-main:active, button.stat:not([disabled]):active { transform: scale(.98); }
 .pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active { transform: scale(.95); }
 /* a grouped area inside a card or sheet */
 .panel { padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
@@ -370,6 +376,19 @@ input[type=time], input[type=date] { color-scheme: dark; }
   background: none; color: var(--text); font-weight: 600; text-align: left; cursor: pointer; }
 @media (hover: hover) { .menu-list button:hover { background: var(--card-2); } }
 .menu-list button.danger { color: var(--bad); }
+/* context menu (since 0.40, HO.contextMenu, design.md 4.9): a small menu at the pointer – a group of controls, so a
+   rounded rectangle (radius 14, padding 4, entries radius 10); it floats above a working surface, hence glass */
+.ctx-menu { position: fixed; z-index: 110; display: grid; gap: 2px; min-width: 210px; max-width: 300px; padding: 4px; border-radius: var(--r);
+  border: 1px solid var(--line-2); background: var(--glass-2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow-2); }
+.ctx-menu button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 0;
+  border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ctx-menu button .ic { color: var(--text-2); }
+.ctx-menu button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ctx-menu button.danger, .ctx-menu button.danger .ic { color: var(--bad); }
+.ctx-menu button:disabled { opacity: .4; cursor: default; }
+@media (hover: hover) { .ctx-menu button:not(:disabled):hover { background: var(--card-3); } }
+.ctx-menu button:active { background: var(--card-3); }
+.ctx-sep { height: 1px; margin: 2px 8px; background: var(--line); }
 
 /* ---------- Toasts */
 #toasts { position: fixed; z-index: 200; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + var(--safe-b) + 12px);
@@ -828,6 +847,27 @@ polyline.fp-draft { fill: none; }
 .fp-gm .row { gap: 6px; min-width: 0; }
 .fp-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
 .fp-tray { margin-top: 10px; }
+/* the editor (since 0.40 a tab of its own under System): the frame of the plan takes the whole width below the toolbar
+   – the drawing area stands in its middle, the ground beside it is the darker `--bg`. The hint of the tool in use is one quiet line right below the plan; on a wide screen the panel of the selection floats over the
+   plan (in its grid cell, on the side away from the selection) instead of taking a column of its own */
+.fp-editing > .fp-wrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+.fp-editing > .fp-wrap .fp-svg { border-top: 0; border-bottom: 0; border-radius: 0; }
+.fp-hintbar { display: grid; gap: 4px; margin-top: 8px; }
+.fp-hint { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.fp-hint svg { flex: 0 0 auto; margin-top: 1px; }
+.fp-hint b { color: var(--text-2); font-weight: 600; }
+@media (min-width: 1100px) {
+  .fp-editing { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "tools" "plan" "hint" "tray"; }
+  .fp-editing > .fp-tools { grid-area: tools; }
+  .fp-editing > .fp-wrap { grid-area: plan; min-width: 0; }
+  .fp-editing > .fp-hintbar { grid-area: hint; }
+  .fp-editing > .fp-tray { grid-area: tray; min-width: 0; }
+  .fp-editing > .fp-side { grid-area: plan; z-index: 6; justify-self: end; align-self: start; width: 328px; margin: 12px; overflow-y: auto;
+    border-radius: var(--r); box-shadow: var(--shadow-2); }
+  .fp-editing > .fp-side.left { justify-self: start; }
+  .fp-editing > .fp-side.empty { display: none; }
+  .fp-editing > .fp-side > :first-child { margin-top: 0; }
+}
 .fp-tray-head { margin: 0 2px 6px; gap: 8px; }
 .fp-tray-head h4 { margin: 0; }
 /* one line, swipe sideways; vertical dragging belongs to picking up a device (not to scrolling the page) */
@@ -958,6 +998,8 @@ polyline.fp-draft { fill: none; }
 .fp-dev.on .bg, .fp-dev.heat .bg, .fp-dev.open .bg, .fp-dev.motion .bg { stroke: var(--ok); stroke-width: 2px; }
 .fp-dev.off .bg { fill: var(--off); stroke: var(--off-line); } .fp-dev.off .glyph { stroke: var(--off-ink); }
 .fp-dev.sel .bg { stroke-width: 3px; }
+/* marker of a hub (since 0.40): no device – a calm ring in the accent, grey without connection */
+.fp-dev.hub .bg { fill: var(--bg-2); stroke-dasharray: 1 3; stroke-linecap: round; }
 .fp-dev.merge .bg { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
 /* status dot: a docked device (.dock-ind .bg) and the corner of a plan symbol (.fp-dot) */
 .fp-dev.dock-ind .bg, .fp-dev .fp-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
@@ -1821,6 +1863,7 @@ body.cp-on .page > .cp { margin-top: 0; }   /* no gap below the head (.page > * 
    it – date, clock, weather, warnings – has the whole width */
 .cp-top { z-index: 5; top: calc(14px + var(--safe-t)); left: var(--cp-inset); right: var(--cp-inset); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; }
 .cp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; max-width: calc(100% - 216px); min-height: 38px; }
+@media (max-width: 699px) { .cp-fit { display: none; } }
 .cp-greet { min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px var(--bg); }
 .cp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; max-width: 100%; }
 .cp-date, .cp-clock { display: inline-grid; align-items: center; min-height: 32px; white-space: nowrap; font-size: 14px; font-weight: 600;
@@ -1843,6 +1886,84 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .cp-tools { right: var(--cp-inset); bottom: 78px; }
 .cp-peek { left: var(--cp-inset); right: var(--cp-inset); bottom: 78px; }
 @media (max-width: 699px) { .cp .pv-chip .muted { display: none; } }
+/* ---------- View "Spatial" (since 0.40, Pro; spatial.js, design.md 7.9): the home as a scene in space, drawn on one
+   canvas in the frame of the view "Home". Text stands on the surface without a frame (instruments, names of the
+   rooms); only the readout of the selection lies on a veil, so that it reads above the lines of the scene. */
+.sp-scene { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.sp-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; cursor: grab;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.sp-labels { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+/* name and temperature of a room at its column: a button, placed by the script (transform) */
+.sp-lb { position: absolute; top: 0; left: 0; display: grid; align-content: end; justify-items: center; gap: 0; width: max-content; min-width: 44px; min-height: 36px; max-width: 150px;
+  padding: 0 4px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; cursor: pointer; text-shadow: 0 1px 6px var(--bg);
+  transition: opacity var(--t-fast); }
+.sp-lb span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--text-2); }
+.sp-lb b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-lb.sel span { color: var(--accent-text); }
+.sp-lb.dim { opacity: .4; }
+.sp-lb:active { opacity: .7; }
+/* instruments: plain text at the edges of the stage */
+.sp-inst { position: absolute; z-index: 3; top: 76px; display: grid; gap: 6px; width: 210px; pointer-events: none; text-shadow: 0 1px 6px var(--bg); }
+.sp-inst-l { left: var(--cp-inset); top: 124px; }
+.sp-inst-r { right: var(--cp-inset); }
+.sp-cap { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.sp-inst .sp-cap + * + .sp-cap { margin-top: 10px; }
+.sp-fig { display: inline-grid; grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 6px; }
+.sp-fig b { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sp-fig i { font-style: normal; font-size: 13px; color: var(--text-2); }
+.sp-loads, .sp-flows, .sp-log { display: grid; gap: 6px; }
+.sp-load { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-bottom: 5px; font-size: 12px; color: var(--text-2); }
+.sp-load span, .sp-flow span, .sp-line span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-load b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.sp-load i { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent-text); transition: width var(--t-value); }
+.sp-flow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.sp-flow i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--muted); transition: background var(--t-fast), border-color var(--t-fast); }
+.sp-flow.run { color: var(--text); }
+.sp-flow.run i { border-color: var(--soll); background: var(--soll); }
+.sp-flow.off { opacity: .55; }
+.sp-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; font-size: 11px; color: var(--text-2); }
+.sp-line time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sp-line:first-child { color: var(--text); animation: sp-in var(--t-move) ease-out; }
+.sp-line:nth-child(n+4) { opacity: .6; }
+.sp-line:nth-child(n+6) { opacity: .35; }
+@keyframes sp-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sp-line:first-child { animation: none; } .sp-lb, .sp-load i, .sp-flow i { transition: none; } }
+/* readout of the selection: text on a veil with two corner brackets, tied to its place by a line on the canvas */
+.sp-read { position: absolute; z-index: 4; top: 76px; right: var(--cp-inset); width: 300px; padding: 14px; border-radius: var(--r); border: 1px solid var(--line-2);
+  background: var(--veil); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.sp-read::before, .sp-read::after { content: ""; position: absolute; width: 16px; height: 16px; border: 0 solid var(--accent-text); pointer-events: none; }
+.sp-read::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: var(--r); }
+.sp-read::after { right: -1px; bottom: -1px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: var(--r); }
+.sp-read-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.sp-read-head h3 { margin: 2px 0 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.sp-facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0; }
+.sp-facts div { display: grid; gap: 2px; }
+.sp-facts b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-facts span { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sp-facts .warn b { color: var(--warn); }
+.sp-rows { display: grid; gap: 2px; max-height: 38vh; margin: 8px -8px 0; overflow-y: auto; }
+.sp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-right: 8px; }
+.sp-row.off { opacity: .55; }
+.sp-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ic name" "ic state"; align-items: center; column-gap: 10px; min-height: 44px;
+  padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sp-row-main .ic { grid-area: ic; color: var(--text-2); }
+.sp-row-main span { grid-area: name; font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-row-main small { grid-area: state; font-size: 12px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (hover: hover) { .sp-row-main:hover { background: var(--card-2); } .sp-lb:hover span { color: var(--text); } }
+.sp-floors { position: absolute; z-index: 3; right: var(--cp-inset); bottom: 78px; }
+.sp-floors .seg { grid-auto-flow: row; }
+.sp-hint { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: 76px; margin: 0; font-size: 12px; color: var(--text-2); text-align: center;
+  text-shadow: 0 1px 6px var(--bg); pointer-events: none; }
+.sp-focus .sp-inst-r { display: none; }
+@media (max-width: 699px) {
+  .sp-inst-r, .sp-loads, .sp-focus .sp-inst-l, .sp-focus .sp-floors, .sp-focus .sp-hint { display: none; }
+  .sp-inst-l { top: 132px; }
+  .sp-fig b { font-size: 22px; }
+  .sp-read { top: auto; right: 12px; bottom: 78px; left: 12px; width: auto; }
+  .sp-rows { max-height: 24vh; }
+}
 /* the capsule: home/away, the figures that matter right now, "Mehr" */
 /* a group of controls is a rounded rectangle like the view switch at the top (.seg: radius 14, padding 4, parts with
    radius 10); only a single floating button is round (since 0.33.4, wish of the operator) */

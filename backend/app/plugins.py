@@ -57,7 +57,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 ENTRY_RE = re.compile(r"^(__init__|[a-z_][a-z0-9_]{0,40}):([a-z_][a-z0-9_]{0,40})$")
 BUTTON_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")     # form of a Button.id (since API revision 7)
-RESERVED_IDS = ("demo",)                                   # the plugin of the demo home (demo_world.py) – never a real one
+RESERVED_IDS = ("demo", "comfyos")                                   # the plugin of the demo home (demo_world.py) – never a real one
 WIDGETS = ("text", "number", "toggle", "select", "password")
 MAX_MANIFEST_BYTES = 64_000
 MAX_DEVICES = 2000
@@ -103,6 +103,7 @@ class Manifest:
     helper: str = ""                         # description of the helper program; empty = the plugin starts none
     access: list[str] = field(default_factory=list)   # Erlaubnisse aus plugin_api.ACCESS_KINDS
     panel: dict[str, str] = field(default_factory=dict)   # button in the top bar {"label", "icon"} (since revision 9); empty = none
+    hub: dict[str, str] = field(default_factory=dict)     # the box the devices hang on {"name"} (since revision 10); empty = none
 
 
 @dataclass
@@ -258,12 +259,18 @@ def read_manifest(path: Path) -> Manifest:
         if icon not in PANEL_ICONS:
             raise ManifestError("„panel“ → icon kennt nur: " + ", ".join(PANEL_ICONS) + ".")
         panel = {"label": _str(panel_raw.get("label"), 40, "panel.label"), "icon": icon}
+    hub_raw = raw.get("hub")
+    hub: dict[str, str] = {}
+    if hub_raw is not None:
+        if not isinstance(hub_raw, dict):
+            raise ManifestError("„hub“ muss ein Objekt mit „name“ sein.")
+        hub = {"name": _str(hub_raw.get("name"), 40, "hub.name")}
     return Manifest(id=pid, name=_str(raw.get("name"), 60, "name"), version=version, api=api, entry=entry,
                     api_revision=revision,
                     description=_str(raw.get("description"), 300, "description", required=False), id_prefixes=prefixes,
                     egress=egress_entries, settings=settings, secrets=strings("secrets", 41, KEY_RE),
                     static=static, requires=strings("requires", 60, re.compile(r"^[A-Za-z0-9_.-]+$")),
-                    helper=helper_desc, access=access, panel=panel)
+                    helper=helper_desc, access=access, panel=panel, hub=hub)
 
 
 # ---------------------------------------------------------------- Settings per plugin (settings.json → plugins)
@@ -995,7 +1002,7 @@ def _registry() -> dict[str, Record]:
         rec = Record(id=demo_world.PLUGIN_ID, name=demo_world.NAME, origin="builtin", state="active", started=True)
         rec.manifest = Manifest(id=demo_world.PLUGIN_ID, name=demo_world.NAME, version="1.0.0", api=API_VERSION,
                                 entry="__init__:setup", description=demo_world.DESCRIPTION, api_revision=API_REVISION,
-                                id_prefixes=[demo_world.ID_PREFIX])
+                                id_prefixes=[demo_world.ID_PREFIX], hub={"name": demo_world.HUB_NAME})
         rec.plugin = demo_world.DemoPlugin(None)
         _demo_records = {rec.id: rec}
     return _demo_records
@@ -1066,6 +1073,7 @@ def public(rec: Record) -> dict[str, Any]:
             "script": bool(m and m.static and rec.active and static_file(rec.id, "settings.js")),
             "rooms": bool(rec.active and getattr(rec.plugin, "manages_rooms", False)),
             "panel": dict(m.panel) if m and m.panel else None,
+            "hub": m.hub.get("name") if m and m.hub else None,
             "flow_actions": [{"id": a.id, "label": a.label, "hint": a.hint} for a in _flow_actions_of(rec)],
             "status": {k: status.get(k) for k in ("configured", "connected", "live", "message", "name") if k in status}}
 

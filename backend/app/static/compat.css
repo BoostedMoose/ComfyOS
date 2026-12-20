@@ -177,6 +177,8 @@ html.no-flexgap .fp-gm .row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.
 html.no-flexgap .fp-gm .row > .fg-a { margin-right: 6px; } html.no-flexgap .fp-gm .row > .fg-b { margin-left: 6px; }
 html.no-flexgap .fp-tools > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot):not(.memo-foot) { margin-left: 8px; }
 html.no-flexgap .fp-tools > .fg-a { margin-right: 8px; } html.no-flexgap .fp-tools > .fg-b { margin-left: 8px; }
+html.no-flexgap .fp-hint > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot):not(.memo-foot) { margin-left: 8px; }
+html.no-flexgap .fp-hint > .fg-a { margin-right: 8px; } html.no-flexgap .fp-hint > .fg-b { margin-left: 8px; }
 html.no-flexgap .fp-tray-head.between.row > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot):not(.memo-foot) { margin-left: 8px; }
 html.no-flexgap .fp-tray-head.between.row > .fg-a { margin-right: 8px; } html.no-flexgap .fp-tray-head.between.row > .fg-b { margin-left: 8px; }
 html.no-flexgap .legend > :not(.hidden) ~ :not(.hidden):not(.sidefoot):not(.wx-facts):not(.t-state):not(.fp-pills):not(.btn-ack):not(.wg-foot):not(.memo-foot) { margin-left: 10px; }

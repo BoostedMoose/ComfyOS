@@ -4,6 +4,35 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.40 – hubs, tethers, the editor as a tab with a context menu
+
+- **Hubs** (`HO.hubs` in `js/core.js`): a row `hub:<plugin id>` for every active plugin whose manifest names a `hub`
+  (`plugins.md`), and `hub:comfyos` for the core. They are no devices of the backend – the interface adds them
+  (`withHubs()` in `floorplan.js`) – but they are **placed like devices**: an ordinary entry in `devices` of the plan,
+  waiting in the tray "Nicht platziert". A hub belongs to no room, joins no group, has nothing to switch (a tap opens
+  `HO.hubs.sheet`), and carries the class `hub` (icons `hub`, `hubcore`).
+- **`tethers`** (new optional field of the plan, additive): `{device id: "hub:<id>"}` – the hub a device hangs on when
+  it is not the one of its plugin. `floorplan_store._tethers` takes hub ids only (`HUB_ID`), at most `MAX_TETHERS`, and
+  the field is only stored when there is one (an old plan reads and writes unchanged; `core/test_stores` 9). Whether the
+  hub exists is left to the interface (`HO.hubs.of` falls back to the plugin's hub, then to ComfyOS). In the editor: the
+  field "Hängt an" of a device (`data-f="devtether"`, shown from two hubs on).
+- **Editor layout:** mounted in System → Grundriss. Class `fp-editing` on the host: the frame of the plan takes the whole width below
+  the toolbar (the drawing area – still exactly the plan – stands in its middle on the darker ground `--bg`). The hint of the tool in use is one quiet line right below the plan (`.fp-hintbar`, `.fp-hint` – never a
+  column or a card of its own; "Noch nicht im Grundriss" stands there too). From 1100 px the panel of the chosen element
+  floats over the plan (`.fp-side` in the grid cell of the plan, never taller than it, on the side away from the press
+  that selected – `.left`); below that width it stands under the plan as before. Rows: tools · actions (undo/redo, Raster, Alles, Geräte
+  verteilen, Räume, Einstellungen) · floors. What belongs together opens together:
+  - **floors:** beside the floor switch a pen (`flooredit` → `floorSheet()`: name, delete) and "+ Stockwerk"
+    (`flooradd` → `addFloorSheet()`); the former panels below the plan are gone.
+  - **plan-wide settings** (name, address, weather, warnings, shadow, north, heat map, size of the drawing area):
+    `planSettingsSheet()` behind "Einstellungen"; the handlers are the editor's own (`onChange`, `onInput`, `onAct`).
+  - **rooms:** tool "Raum" drags a rectangle (four walls, then "Raum benennen"); a chosen room has "Löschen"
+    (`deleteRoom`: walls that border only this room go with their openings, shared walls stay).
+- **Context menu:** `contextmenu` in the editor selects what lies under the pointer and opens `HO.contextMenu` with
+  `menuItems()` – per kind of element, on empty space undo/redo, tools, "Objekt hier aufstellen", "Alles auswählen",
+  grid, settings. A draft is still cancelled by the right button. Every entry is also reachable without the menu.
+- Lamp light stays in the editor (0.33); weather effects were never mounted there.
+
 ## Since 0.35.1 – "Objekt" instead of "Verbraucher"; boards are dragged onto Objekte
 
 - **Wish of the operator:** loads are called „Objekt“ in the interface (tool, panel, tooltip, counts, toast, the device

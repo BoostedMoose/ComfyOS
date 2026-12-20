@@ -38,6 +38,7 @@ FEATURES: dict[str, tuple[str, str, str]] = {
     "custom_icons": ("Eigene Gerätesymbole", "Hochgeladene Symbole für Geräte.", "planned"),
     "custom_accent": ("Eigene Akzentfarbe", "Farbschema von ComfyOS individuell anpassen.", "available"),
     "memo_push": ("Pinnwand aufs Handy", "Neue Einträge der Pinnwand als Push-Nachricht.", "available"),
+    "spatial_view": ("Ansicht Spatial", "Das Zuhause als räumliche Ansicht: Licht, Wärme, Leistung und Datenwege in Bewegung.", "available"),
 }
 
 LIMITS: dict[str, str] = {
@@ -53,7 +54,7 @@ PLANS: dict[str, dict[str, Any]] = {
     "pro": {"title": "Pro",
             "features": ["ai_import", "flow_ai_import", "floorplan_elements", "floorplan_heatmap", "floorplan_weather",
                          "custom_appearance", "flow_pro_nodes", "energy_analytics", "custom_accent",
-                         "advanced_dashboard", "multi_floorplan", "memo_push"],
+                         "advanced_dashboard", "multi_floorplan", "memo_push", "spatial_view"],
             "limits": {"floorplan_rooms": None, "flows_active": None, "history_hours": 744}},
     "owner": {"title": "Owner", "features": ["*"],
               "limits": {"floorplan_rooms": None, "flows_active": None, "history_hours": None}},

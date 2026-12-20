@@ -369,7 +369,11 @@ window.HO = window.HO || {};
     palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.4-2l-.4-1a1.8 1.8 0 0 1 1.7-2.5H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/>',
     sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
-    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    // Hubs on the floor plan (since 0.40): the box of a plugin (a low cylinder) and ComfyOS itself (a rounded cube)
+    hub: '<ellipse cx="12" cy="9" rx="8" ry="3.5"/><path d="M4 9v6c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V9"/><path d="M12 8.6v.8"/>',
+    hubcore: '<rect x="5" y="5" width="14" height="14" rx="4"/><circle cx="12" cy="12" r="2.6"/>',
+    spatial: '<ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="3.6" ry="9"/><circle cx="12" cy="12" r="1.4"/>'
   }
   HO.iconPaths = P
   /* ---------- Columns (since 0.19.2): System page and room tiles of the home page in 1–3 columns. Chosen per device
@@ -972,6 +976,37 @@ window.HO = window.HO || {};
     return (p && p.hub) || null
   }
 
+  /* Hubs (since 0.40): the box the devices of a plugin hang on (manifest "hub": a gateway, a bridge, a router) and
+     ComfyOS itself. They are no devices, but the floor plan offers a marker for each – a row like a device with the id
+     `hub:<plugin id>` or `hub:comfyos`, so placing, moving and floors work as for every device. The data lines of the
+     view "Spatial" run from every device to its hub and from every hub to ComfyOS. */
+  HO.hubs = {
+    CORE: 'hub:comfyos',
+    is: id => String(id).slice(0, 4) === 'hub:',
+    // The markers on offer: ComfyOS first, then one per configured plugin that names a hub.
+    rows() {
+      const list = ((HO.state.overview || {}).integrations || []).filter(p => p.hub)
+      const row = (id, kind, name, room, online, extra) => Object.assign({ id, hub: true, kind, name, room, room_id: null, online, caps: [],
+        values: [{ label: 'Verbindung', state: online ? 'steht' : 'keine' }] }, extra)
+      return [row(HO.hubs.CORE, 'hubcore', 'ComfyOS', 'Zentrale', true, { core: true, values: [{ label: 'Zentrale', state: 'läuft' }] })]
+        .concat(list.map(p => row('hub:' + p.id, 'hub', p.hub, p.hub === p.name ? 'Hub' : p.name, !!p.connected, { plugin: p.id })))
+    },
+    // The hub a device hangs on: the one it is tied to (`tethers` of the plan), else the one of its plugin, else ComfyOS.
+    of(d, tethers, rows) {
+      const known = id => (rows || HO.hubs.rows()).some(h => h.id === id)
+      const tied = tethers && tethers[d.id]
+      if (tied && known(tied)) return tied
+      return d.plugin && known('hub:' + d.plugin) ? 'hub:' + d.plugin : HO.hubs.CORE
+    },
+    // Tapping a marker: what it stands for – a hub has nothing to switch.
+    sheet(h) {
+      const text = h.core ? 'Hier läuft ComfyOS. Alle Hubs und alle Geräte ohne eigenen Hub hängen an dieser Zentrale.'
+        : `Der Hub von „${HO.esc(h.room === 'Hub' ? h.name : h.room)}“ – seine Geräte hängen an diesem Kasten. Die Marke zeigt nur, wo er steht.`
+      return HO.sheet({ title: h.name, body: `<div class="row mb14"><div class="dev-ic ${HO.devClass(h)}">${HO.icon(h.kind)}</div>
+        <div><b>${HO.esc(HO.devState(h))}</b></div></div><p class="small muted m0">${text}</p>` })
+    }
+  }
+
   HO.syncToast = (sync, okText) => {
     if (!sync) return HO.toast(okText)
     if (sync.synced) HO.toast(okText + ' · in Magenta-App übernommen')
@@ -1125,6 +1160,53 @@ window.HO = window.HO || {};
       onMount: s => s.el.querySelector('#promptVal').addEventListener('keydown', e => {
         if (e.key === 'Enter') { res(e.target.value.trim() || null); s.close() } }) })
   })
+  /* ---------- Context menu (since 0.40): a small menu at the pointer for a right-click in a working surface (floor
+     plan editor). items: [{label, icon, onClick, danger, disabled} | {sep: true}]. Only one is open at a time; it
+     closes with a choice, a click elsewhere, Escape, scrolling or a change of the window size. Arrow keys move
+     through the entries. Everything it offers is also reachable without it (toolbar, panels) – touch has no right-click. */
+  let closeContext = null
+  HO.contextMenu = (x, y, items) => {
+    if (closeContext) closeContext()
+    const box = document.createElement('div'), opener = document.activeElement
+    box.className = 'ctx-menu'
+    box.setAttribute('role', 'menu')
+    box.innerHTML = items.map((it, i) => it.sep ? '<i class="ctx-sep" role="separator"></i>'
+      : `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${HO.icon(it.icon, 'sm')}<span>${HO.esc(it.label)}</span></button>`).join('')
+    document.body.appendChild(box)
+    box.style.left = Math.max(8, Math.min(x, window.innerWidth - box.offsetWidth - 8)) + 'px'
+    box.style.top = Math.max(8, Math.min(y, window.innerHeight - box.offsetHeight - 8)) + 'px'
+    const entries = () => Array.prototype.slice.call(box.querySelectorAll('button:not([disabled])'))
+    const onDown = e => { if (!box.contains(e.target)) close() }
+    // Keys of the menu: Escape closes it, the arrows walk through its entries.
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); if (opener && opener.focus && document.body.contains(opener)) opener.focus(); return }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      e.preventDefault()
+      const list = entries(), at = list.indexOf(document.activeElement)
+      if (list.length) list[(at + (e.key === 'ArrowDown' ? 1 : list.length - 1) + (at < 0 && e.key === 'ArrowUp' ? 1 : 0)) % list.length].focus()
+    }
+    // Take the menu away and with it everything that listened for its end.
+    function close() {
+      document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('resize', close); window.removeEventListener('scroll', close, true); window.removeEventListener('blur', close)
+      box.remove()
+      if (closeContext === close) closeContext = null
+    }
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-i]'), it = b && items[+b.dataset.i]
+      if (!it) return
+      close()
+      if (it.onClick) it.onClick()
+    })
+    box.addEventListener('contextmenu', e => e.preventDefault())
+    document.addEventListener('pointerdown', onDown, true); document.addEventListener('keydown', onKey, true)
+    window.addEventListener('resize', close); window.addEventListener('scroll', close, true); window.addEventListener('blur', close)
+    closeContext = close
+    const first = entries()[0]
+    if (first) first.focus()
+    return close
+  }
+
   HO.menu = (title, items) => {
     const s = HO.sheet({ title, body: `<div class="menu-list">${items.map((it, i) =>
       `<button data-m="${i}" class="${it.danger ? 'danger' : ''}">${HO.icon(it.icon || 'chevron')}${HO.esc(it.label)}</button>`).join('')}</div>` })

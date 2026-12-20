@@ -72,7 +72,7 @@ def open_panel(browser, **ctx_args):
     page.on("console", lambda m: errs.append(m.text) if m.type == "error" and "/api/scenes/image/" not in (m.location or {}).get("url", "") else None)
     page.on("pageerror", lambda e: errs.append(str(e)))
     page.goto(BASE + "/")
-    page.wait_for_selector("#viewBar [data-homeview=plan]")   # nothing chosen: the home page opens with this view
+    page.wait_for_selector("#viewBar [data-homeview=classic].active")   # nothing chosen: "Klassisch" in its full screen
     page.wait_for_selector("#cpStage .fp-svg")
     page.wait_for_selector("#cpFacts [data-fact]")
     page.wait_for_timeout(800)
@@ -102,8 +102,20 @@ def phone(p):
     check(len(head["greet"]) > 5 and head["reload"] and head["conn"] in ("ok", "wait", "bad", "none"), f"1 greeting, connection dot or refresh button missing: {head}")
     views = page.evaluate("""() => ({ order: Array.prototype.map.call(document.querySelectorAll('#viewBar [data-homeview]'), b => b.dataset.homeview),
       now: document.querySelector('#viewBar [data-homeview].active').dataset.homeview, stored: localStorage.getItem('ho.homeView') })""")
-    check(views == {"order": ["plan", "classic", "widgets"], "now": "plan", "stored": None},
-          f"1 the plan is not the first view or not the one a fresh device opens with: {views}")
+    check(views == {"order": ["spatial", "classic", "widgets"], "now": "classic", "stored": None},
+          f"1 not the three views, or a fresh device does not open with the full screen of \"Klassisch\": {views}")
+    # since 0.40: "Vollbild verlassen" leads to the classic page, its button "Vollbild" back – and the switch remembers the form
+    page.evaluate("() => document.querySelector('#viewBar [data-act=cpLeave]').click()")
+    page.wait_for_selector("#fpHost .fp-svg")
+    left = page.evaluate("""() => ({ on: document.body.classList.contains('cp-on'), view: localStorage.getItem('ho.homeView'),
+      form: localStorage.getItem('ho.homeClassic'), edit: document.querySelectorAll('[data-act=fpEdit]').length })""")
+    check(left == {"on": False, "view": "classic", "form": "classic", "edit": 0}, f"1 \"Vollbild verlassen\" does not lead to the classic page: {left}")
+    page.evaluate("() => document.querySelector('[data-act=fpFull]').click()")
+    page.wait_for_selector("#cpStage .fp-svg")
+    page.wait_for_selector("#cpFacts [data-fact]")
+    check(page.evaluate("() => localStorage.getItem('ho.homeView') + '/' + localStorage.getItem('ho.homeClassic')") == "plan/plan",
+          "1 \"Vollbild\" of the classic page does not open its full screen")
+    page.wait_for_timeout(600)
     line = page.evaluate("""() => { const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
       const q = s => document.querySelector(s), chips = document.querySelectorAll('#pvWx .pv-chip')
       return { greet: mid(q('.cp-greet')), tabs: mid(q('#viewBar .view-seg')), date: mid(q('#cpDate')), text: q('#cpDate').textContent,
@@ -284,7 +296,7 @@ FAKE_VIEWPORT = """() => { const fake = new EventTarget(); fake.scale = 1; fake.
   Object.defineProperty(fake, 'height', { get: () => window.innerHeight + fake.extra })
   Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true }); window.__vv = fake }"""
 NAV_AT = """async extra => { window.__vv.extra = extra; window.__vv.dispatchEvent(new Event('resize'))
-  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  await new Promise(done => setTimeout(done, 400))   // since 0.39 the bar is placed once the page has been still for a moment
   return Math.round(document.querySelector('.bottomnav').getBoundingClientRect().bottom - window.innerHeight) }"""
 
 

@@ -429,7 +429,8 @@ def plugin_status(plugin_id: str) -> dict:
 
 def integrations() -> list[dict]:
     """Configured plugins with their connection state (for the status line of the main tile). `script` = the plugin
-    brings its own interface (tile, actions in the device menu)."""
+    brings its own interface (tile, actions in the device menu); `hub` = the name of the box its devices hang on
+    (manifest "hub", since 0.40) – the floor plan offers a marker for it."""
     out = []
     for rec in plugins.records():
         if not rec.active:
@@ -442,7 +443,8 @@ def integrations() -> list[dict]:
             fresh = rec.started_at > 0 and time.monotonic() - rec.started_at < CONNECT_GRACE
             out.append({"id": rec.id, "name": rec.name, **st, "connecting": bool(fresh and not st["connected"]),
                         "script": bool(rec.manifest and rec.manifest.static and plugins.static_file(rec.id, "settings.js")),
-                        "version": rec.manifest.version if rec.manifest else None})
+                        "version": rec.manifest.version if rec.manifest else None,
+                        "hub": (rec.manifest.hub.get("name") if rec.manifest and rec.manifest.hub else None)})
     hub = room_hub()
     out.sort(key=lambda i: hub is None or i["id"] != hub[0])     # the room hub (main system) comes first, otherwise as found
     return out

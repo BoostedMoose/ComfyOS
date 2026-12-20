@@ -2,9 +2,10 @@
   "id": "hue",
   "name": "Philips Hue",
   "description": "Lampen, Steckdosen, Bewegungsmelder und Schalter einer Hue Bridge im Heimnetz – direkt geschaltet, Änderungen und Tastendrücke kommen sofort an.",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "api": 1,
-  "api_revision": 7,
+  "api_revision": 10,
+  "hub": {"name": "Hue Bridge"},
   "entry": "__init__:setup",
   "id_prefixes": ["huebridge:"],
   "egress": [

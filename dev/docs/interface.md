@@ -4,6 +4,40 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.40 – three views, the view "Spatial", start view, the editor as a tab
+
+- **Three views** (`js/overview.js`): the switch shows "Spatial" (Pro), "Klassisch", "Widgets". Internally there are still
+  four values of `homeView` (`'plan' | 'spatial' | 'classic' | 'widgets'`, `ho.homeView`): `'plan'` – the former view
+  "Home" – is the **full screen of "Klassisch"**. "Vollbild" at the floor plan (`fpFull`) opens it, "Vollbild verlassen"
+  (`cpLeave`, beside the switch; on a phone it takes the place of "Ganzen Grundriss zeigen", `.cp-fit`) leads back. The
+  button "Klassisch" opens the form used last (`classicForm`, `ho.homeClassic`). Stored values from before keep their
+  meaning – nothing is converted. Without a choice the page opens as before (full screen when a plan is drawn).
+  The chromeless page `#plan` stays; it is reached through "Schaltzentrale → Vollbild".
+- **Start view:** card "Startansicht" on System → Einstellungen (`#startCard`, chips `data-start`); `HO.home.views()`,
+  `startView()`, `setStartView(id)`; stored per device in `ho.homeStart` (empty = "Zuletzt genutzt"). A start view that is
+  not licensed (Spatial in Basic) falls back in `defaultView()`.
+- **View "Spatial"** (`js/spatial.js`, `HO.spatial.mount(el, opts)` → `{ update, signal, fit, destroy }`; feature
+  `spatial_view`, gated in the interface only – it reads nothing Basic does not get): one canvas with a projection of its
+  own (yaw, elevation, zoom), model from `HO.floorplan.floorsOf/computeFaces/assign/flatten`. Rooms glow in lamp light and
+  temperature; every device has a trace to its hub (`HO.hubs.of`), the hubs a backbone to ComfyOS. **Routing like a
+  circuit board** (`buildRoutes`, `layBundle`): the lines lie **on the floor** (`ZF`) and every device has a line of its
+  own – the devices of one room and hub form a bundle whose lines run **side by side** (`offsetPath`, `PITCH`), never
+  merged into one; the order across a bundle and the lanes beside a hub (as wide as their bundle) are chosen so that no
+  line crosses another, and every corner is rounded (`roundPath`) – never a hard edge. Only a device on the ceiling
+  (`CEILING`: lamp, smoke detector) leaves the floor: its line climbs the nearest wall of its room (`wallPoint`) and
+  crosses the ceiling to it. Live messages
+  (`device | button | flow` from `HO.live`, `{type: 'command', id}` from `command()`) travel as dots: up from the device,
+  down to it; a flow pulses ComfyOS. HTML lies over the canvas only where it is operated: room labels (`data-sp-room`),
+  floors (`data-sp-floor`), the readout of the chosen room on a veil (`.sp-read`; switches through the data attributes of
+  the home page, `data-lt-toggle`, `data-room-head`). No hovering info tiles. Without a place for `hub:comfyos` there
+  are no traces and a hint says so. `HO.perf.low`: no gradients and glow, fewer dots; `prefers-reduced-motion`: no
+  ambient motion, messages only flash. Drawing runs only while something moves or travels.
+- **Editor:** no longer part of the home page (`fpEdit`, `fpAuto`, `cpEdit` are gone). `HO.home.mountEditor(el)` mounts it
+  in the third tab of the system page (`settings?tab=plan`, `renderPlan`/`closePlan` in `js/settings.js`); "Räume"
+  (room manager) stays on the home page and is also in the editor's toolbar (`opts.onRooms`). Details: `floorplan.md`.
+- **`HO.contextMenu(x, y, items)`** (`js/core.js`): the one menu at the pointer – items `{label, icon, onClick, danger,
+  disabled}` or `{sep: true}`; closes on a choice, a press outside, Escape, scrolling, resizing and blur; arrow keys move.
+
 ## Since 0.39 – stability round (switching, state, page changes, navigation bar)
 
 Reports of the operator: devices switch slowly or not at all and sometimes show a wrong state; pages load several times

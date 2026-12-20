@@ -180,15 +180,17 @@
      Both have the same head (tabs, columns, arranging) and each its own tile arrangement (tileGrid with the
      key "system" or "plugins"). The tab is part of the address – back button and links (connection pill,
      "Zu den Plugins") thereby work as with a page of its own. */
-  const sysTab = () => /(^|&)tab=plugins(&|$)/.test(HO.hashParams || '') ? 'plugins' : 'system'
-  // Head of the System page: tabs Einstellungen/Plugins, column choice, "Automatisch" and "Anordnen".
+  const sysTab = () => /(^|&)tab=plugins(&|$)/.test(HO.hashParams || '') ? 'plugins' : /(^|&)tab=plan(&|$)/.test(HO.hashParams || '') ? 'plan' : 'system'
+  const TAB_HASH = { system: 'settings', plugins: 'settings?tab=plugins', plan: 'settings?tab=plan' }
+  // Head of the System page: tabs Einstellungen/Plugins/Grundriss and – for the tabs made of tiles – column choice,
+  // "Automatisch" and "Anordnen".
   function headHTML(tab) {
     return `<div class="section-head sys-head">
-        <div class="seg sys-tabs" role="tablist">${[['system', 'Einstellungen', 'settings'], ['plugins', 'Plugins', 'layers']].map(([k, l, ic]) =>
+        <div class="seg sys-tabs" role="tablist">${[['system', 'Einstellungen', 'settings'], ['plugins', 'Plugins', 'layers'], ['plan', 'Grundriss', 'map']].map(([k, l, ic]) =>
           `<button type="button" role="tab" data-systab="${k}" class="${k === tab ? 'active' : ''}" aria-selected="${k === tab}">${HO.icon(ic, 'sm')}${l}</button>`).join('')}</div>
-        <div class="row">${HO.cols.segHTML(tab, HO.cols.chosen(tab, 2))}
+        ${tab === 'plan' ? '' : `<div class="row">${HO.cols.segHTML(tab, HO.cols.chosen(tab, 2))}
           <button class="btn sm" data-act="arrangeAuto" hidden title="Eigene Anordnung für diese Spaltenzahl vergessen">${HO.icon('refresh', 'sm')} Automatisch</button>
-          <button class="btn sm" data-act="arrange" aria-pressed="false" title="Kacheln frei anordnen – je Spaltenzahl merkt sich ComfyOS eine eigene Anordnung">${HO.icon('move', 'sm')} Anordnen</button></div></div>`
+          <button class="btn sm" data-act="arrange" aria-pressed="false" title="Kacheln frei anordnen – je Spaltenzahl merkt sich ComfyOS eine eigene Anordnung">${HO.icon('move', 'sm')} Anordnen</button></div>`}</div>`
   }
   // Set up the tile grid of the tab shown; it sorts in new plugin tiles itself.
   function mountGrid(page, s, tab) {
@@ -225,9 +227,32 @@
     // nothing (fixed in 0.29.2).
   }
 
+  /* Tab "Grundriss" (since 0.40; before, the editor was a mode of the home page): the floor plan editor on a page of
+     its own – tools and floors above the plan, the panel of the selection beside it, the unplaced devices below.
+     The editor itself belongs to the home page (HO.home.mountEditor: the same plan, the same dialogs). It also works
+     in the demo home – there it edits the plan of the demo. */
+  let planEditor = null
+  // Take the editor out of the page, if it is mounted.
+  const closePlan = () => { if (planEditor) { planEditor.destroy(); planEditor = null } }
+  // Draw the tab "Grundriss" and mount the editor.
+  async function renderPlan(page) {
+    if (grid) { grid.destroy(); grid = null }
+    page.innerHTML = headHTML('plan') + `<section class="card"><div class="card-head"><div><div class="eyebrow">Grundriss</div><h3>Editor</h3>
+        <div class="small muted">Änderungen werden automatisch gespeichert. Rechtsklick im Plan öffnet das Menü zum Element.</div></div>${HO.icon('map')}</div>
+      <div id="planEditor"><div class="spinner"></div></div></section>`
+    const host = page.querySelector('#planEditor')
+    try {
+      const mounted = await HO.home.mountEditor(host)
+      if (!page.contains(host) || sysTab() !== 'plan') return mounted.destroy()
+      planEditor = mounted
+    } catch (e) { host.innerHTML = `<p class="muted m0">Der Grundriss lässt sich gerade nicht laden: ${HO.esc(e.message)}</p>` }
+  }
+
   // Load and draw the tab "Einstellungen": all tiles of the System page, then the tile grid and the content that
   // loads later.
   async function render(page) {
+    closePlan()
+    if (sysTab() === 'plan') return renderPlan(page)
     if (sysTab() === 'plugins') return renderPlugins(page)
     if (HO.demo && HO.demo.active) return renderDemo(page)
     sysData = await loadSys()
@@ -301,6 +326,13 @@
               : '<button class="btn sm' + (active ? ' primary' : '') + '" data-accent="">Standard</button>'
           }).join('')}
           <label class="btn sm over-btn">Eigene …<input type="color" id="accentCustom" value="${HO.esc(s.accent_color || '#109482')}" class="over-in"></label>
+        </div></section>
+
+      <section class="card" id="startCard"><div class="card-head"><div><div class="eyebrow">Dieses Gerät</div><h3>Startansicht</h3></div>${HO.icon('home')}</div>
+        <p class="small muted">Mit dieser Ansicht öffnet die Startseite auf diesem Gerät – ein Wand-Tablet kann so immer mit derselben beginnen.</p>
+        <div class="chips m0 mt12" role="group" aria-label="Startansicht">
+          ${[{ id: '', label: 'Zuletzt genutzt' }].concat(HO.home.views()).map(v => `<button type="button" class="chip ${HO.home.startView() === v.id ? 'active' : ''}"
+            data-start="${v.id}" aria-pressed="${HO.home.startView() === v.id}">${v.label}${v.pro ? HO.proTag(v.pro) : ''}</button>`).join('')}
         </div></section>
 
       <section class="card" id="pushCard"><div class="card-head"><div><div class="eyebrow">Dieses Gerät</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
@@ -631,7 +663,8 @@
     // Open the System page: draw and set up all controls (forms, buttons, uploads, tab change).
     async render(page) {
       const my = ++sysGen
-      if (sysData && sysTab() !== 'plugins' && !(HO.demo && HO.demo.active)) {
+      if (sysData && sysTab() === 'system' && !(HO.demo && HO.demo.active)) {
+        closePlan()
         // page change (since 0.33.4): at once from the last state, then refresh – drawn anew only if an answer differs
         // and nobody is typing on the page
         const was = JSON.stringify(sysData)
@@ -725,9 +758,16 @@
       page.onclick = async e => {
         const ab = e.target.closest('[data-accent]')
         if (ab) { try { const r = await HO.api('settings/accent', { method: 'PUT', body: { color: ab.dataset.accent } }); HO.applyAccent(r.accent_color || ''); rerender() } catch (err) { HO.toast(err.message, 'bad', 5000) } return }
+        const sv = e.target.closest('[data-start]')
+        if (sv) {
+          const view = HO.home.views().find(v => v.id === sv.dataset.start)
+          if (view && view.pro && !HO.can(view.pro)) return HO.upsell({ title: 'Ansicht ' + view.label, message: `Die Ansicht „${view.label}“ gehört zu ComfyOS Pro.` })
+          HO.home.setStartView(sv.dataset.start)
+          return rerender()
+        }
         const t = e.target.closest('[data-act],[data-cols],[data-systab],[data-copy],[data-install],[data-remove],[data-restore],[data-sess-del],[data-preview]')
         if (!t) return
-        if (t.dataset.systab) { if (t.dataset.systab !== sysTab()) location.hash = t.dataset.systab === 'plugins' ? 'settings?tab=plugins' : 'settings'; return }
+        if (t.dataset.systab) { if (t.dataset.systab !== sysTab()) location.hash = TAB_HASH[t.dataset.systab] || 'settings'; return }
         if (t.dataset.cols) { HO.cols.choose(sysTab(), +t.dataset.cols); if (grid) grid.relayout(); return }
         if (t.dataset.act === 'arrange') { if (grid) grid.arrange(!grid.arranging); return }
         if (t.dataset.act === 'arrangeAuto') { if (grid) grid.reset(); return }
@@ -836,6 +876,7 @@
       clearTimeout(srvTimer); clearTimeout(liveTimer); clearInterval(sysTimer); if (liveOff) { liveOff(); liveOff = null }
       if (grid) grid.destroy()
       grid = null; HO.plugins.onChange = null
+      closePlan()
     }
   }
 })(window.HO)

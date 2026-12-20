@@ -262,13 +262,13 @@ def run(p, engine, name, **ctx_args):
     # editor: boards on no Objekt wait under "Nicht verknüpft"; one is dragged (mouse) or tapped and the Objekt tapped
     # (phone) onto the washing machine, "Trennen" gives it back, put on empty space it brings a new Objekt along
     ids = {b["name"]: b["id"] for b in memos_store.get()["boards"]}
-    page.click('[data-act="fpEdit"]')
+    page.evaluate("() => { location.hash = 'settings?tab=plan' }")   # since 0.40 the editor is a tab of the system page
     page.wait_for_selector(".fp-tray [data-arm-board]")
-    page.evaluate("() => document.querySelector('#fpHost').scrollIntoView({ block: 'start' })")
+    page.evaluate("() => document.querySelector('#planEditor').scrollIntoView({ block: 'start' })")
     head = page.locator('.fp-tray h4:has-text("Nicht verknüpft")').text_content() or ""
     if "(2)" not in head or page.locator(f'.fp-tray [data-arm-board="{ids["Einkauf"]}"]').count():
         problems.append(f"{name}: \"Nicht verknüpft\" does not list exactly the two boards on no Objekt ({head})")
-    to_screen = lambda x, y: page.evaluate("""([x, y]) => { const m = document.querySelector('#fpHost svg.fp-svg').getScreenCTM()
+    to_screen = lambda x, y: page.evaluate("""([x, y]) => { const m = document.querySelector('#planEditor svg.fp-svg').getScreenCTM()
         return [m.a * x + m.e, m.d * y + m.f] }""", [x, y])  # noqa: E731
 
     def put(bid, sel=None, at=None, shot=None):
@@ -276,8 +276,9 @@ def run(p, engine, name, **ctx_args):
         desktop, tapped and then the target tapped on the phone."""
         chip = f'.fp-tray [data-arm-board="{bid}"]'
         if name == "desktop":
-            # plan and bar in view (a click on "Trennen" before scrolled the page to the panel)
-            page.evaluate("() => document.querySelector('#fpHost').scrollIntoView({ block: 'start' })")
+            # plan and bar in view (a click on "Trennen" before scrolled the page to the panel; since 0.40 the bar
+            # stands below the hint line – its lower edge decides)
+            page.evaluate("() => document.querySelector('#planEditor .fp-tray').scrollIntoView({ block: 'end' })")
             a = page.locator(chip).bounding_box()
             if sel:
                 b = page.locator(sel).bounding_box()
@@ -299,9 +300,10 @@ def run(p, engine, name, **ctx_args):
             if sel:
                 page.click(sel)
             else:
+                page.evaluate("() => document.querySelector('#planEditor svg.fp-svg').scrollIntoView({ block: 'center' })")
                 page.mouse.click(*to_screen(*at))
 
-    washer = '#fpHost .fp-load[data-id="l2"]'
+    washer = '#planEditor .fp-load[data-id="l2"]'
     put(ids["Haushalt"], sel=washer, shot="8-ziehen")
     if not wait_store(page, lambda loads: loads.get("l2", {}).get("board") == ids["Haushalt"]):
         problems.append(f"{name}: the board does not hang on the washing machine after putting it there")
@@ -320,8 +322,8 @@ def run(p, engine, name, **ctx_args):
     if not wait_store(page, lambda loads: any(ld.get("board") == ids["Familie"] and ld["id"] not in ("l1", "l2")
                                             and ld.get("name") == "Familie" for ld in loads.values())):
         problems.append(f"{name}: a board put on empty space brings no new Objekt along")
-    page.click('[data-act="fpEdit"]')
-    page.wait_for_selector(".fp-tray", state="hidden")
+    page.evaluate("() => { location.hash = 'home' }")
+    page.wait_for_selector("#fpHost .fp-svg")
 
     # since 0.37: the key figure "Pinnwand" on the home page opens the pinboard; the button of the top bar is pressed
     # there and leads back to the page before; a board is hung on an Objekt from its own dialog

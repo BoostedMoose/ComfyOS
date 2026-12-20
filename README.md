@@ -33,7 +33,7 @@ Du zeichnest nur Wände, gerade, schräg oder als Bogen. Jede geschlossene Fläc
 
 ### Startseite nach Wunsch
 
-Die Startseite öffnet mit **Home**: der Grundriss als Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen – am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. Die Ansicht **Details** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+Die Startseite hat drei Ansichten. **Klassisch** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten – im Vollbild wird der Grundriss zur Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen; am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. **Spatial** (Pro) zeigt das Zuhause als räumliches Modell mit Leitungen von jedem Gerät zu seinem Hub, auf denen Befehle und Meldungen sichtbar wandern. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
 
 ![Widget-Ansicht mit Grundriss, Wetter, Licht, Stromverbrauch, Heizung und Wiedergabe](docs/widgets.png)
 

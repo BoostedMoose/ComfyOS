@@ -497,11 +497,12 @@
   // Himmelsrichtungen in 16 Schritten ab Norden im Uhrzeigersinn (Windpfeil am Grundriss)
   const COMPASS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
 
-  const TOOLS = [['select', 'pointer', 'Auswählen'], ['wall', 'wall', 'Wand'], ['door', 'door', 'Tür'],
+  const TOOLS = [['select', 'pointer', 'Auswählen'], ['room', 'square', 'Raum'], ['wall', 'wall', 'Wand'], ['door', 'door', 'Tür'],
     ['window', 'contact', 'Fenster'], ['passage', 'passage', 'Durchbruch'], ['radiator', 'radiator', 'Heizkörper'],
     ['deck', 'deck', 'Balkon'], ['stair', 'stairs', 'Treppe'], ['load', 'light', 'Objekt']]
   const HINTS = {
     select: 'Antippen zum Bearbeiten. Bei einer ausgewählten Wand: Punkte ziehen (verbundene Wände ziehen mit), Mitte ziehen = Bogen, Mitte doppelt antippen = neuer Punkt, Punkt doppelt antippen = löschen.',
+    room: 'Ziehen spannt einen rechteckigen Raum auf – vier Wände auf einmal. Danach bekommt er seinen Namen; die Form änderst du an den Wänden (Punkte ziehen, Mitte ziehen = Bogen).',
     wall: 'Punkte nacheinander antippen. Ist eine Fläche rundum von Wänden umschlossen, wird sie automatisch ein Raum. Ersten Punkt erneut antippen schließt den Zug; „Fertig“ oder Doppeltippen beendet ihn. Shift = 45°-Schritte.',
     door: 'Entlang einer Wand ziehen – rastet ein. Aufschlag-Seite danach umschaltbar.',
     window: 'Entlang einer Wand ziehen – rastet ein. Mit einem Fensterkontakt verknüpfbar.',
@@ -514,8 +515,11 @@
   const OPEN_LABEL = { door: 'Tür', window: 'Fenster', passage: 'Durchbruch', radiator: 'Heizkörper' }
   const HOME_DEFAULT = 'Wohnung', MAX_MEMBERS = 24
 
+  // The devices of a plan plus the markers of the hubs (since 0.40, HO.hubs): they are placed like devices.
+  const withHubs = list => (list || []).filter(d => !d.hub).concat(HO.hubs ? HO.hubs.rows() : [])
+
   HO.floorplan = {
-    computeFaces, assign, heatScale, floorsOf, turnPlan,
+    computeFaces, assign, heatScale, floorsOf, turnPlan, flatten,
     // Are the effects of the devices (lamp light, sound waves – button "Effekte") switched on in this browser?
     effectsOn: () => readPref(EFFECTS_PREF, true),
     // Is anything drawn on any floor of this stored plan?
@@ -568,11 +572,11 @@
     // `windBox` = an element outside the plan that shows the wind arrow instead of the pill in the plan), floor
     // (id of the floor shown first), floorNav (buttons in the frame to change the floor) and callbacks (onSave,
     // onDeviceClick, onRoomClick, onGroupClick, onBackgroundClick, onAssign, onNewRoom, onRoomsRenamed, onFloor,
-    // onTurn). Returns the controller: update, setEditing, setHeat, zoomBy, fit, highlight, ungroup, floors, setFloor,
+    // onTurn, onRooms = the button "Räume" of the editor). Returns the controller: update, setEditing, setHeat, zoomBy, fit, highlight, ungroup, floors, setFloor,
     // stepFloor, turn, setTurn, autoTurn, setAutoTurn, destroy.
     mount(el, opts) {
       const st = {
-        plan: normPlan(opts.plan, opts.floor), floorId: null, newFloor: null, devices: opts.devices || [], rooms: opts.rooms || [],
+        plan: normPlan(opts.plan, opts.floor), floorId: null, devices: withHubs(opts.devices), rooms: opts.rooms || [],
         editing: false, tool: 'select', sel: null, msel: [], armed: null, drag: null, draft: null, ppu: 30, base: 30, zoom: 1, zc: null, lastTap: null,
         heat: opts.heat != null ? !!opts.heat : !!(opts.plan && opts.plan.heatmap), hm: { key: null, url: null },
         heatRange: opts.heatRange || null,
@@ -698,7 +702,7 @@
         if (!floor || floor === st.plan.floor) return false
         settleLive()
         st.plan.floor = floor; st.floorId = floor.id
-        st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.drag = null; st.focus = null; st.hl = null; st.newFloor = null
+        st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.drag = null; st.focus = null; st.hl = null
         tip.classList.add('hidden')
         render()
         if (opts.onFloor) opts.onFloor(floor.id)
@@ -744,7 +748,7 @@
         const ground = floor.level === 0 ? floorAtLevel(1) || floorAtLevel(-1) : floorAtLevel(0)
         relevel(st.plan.levels, ground)
         st.plan.floor = next; st.floorId = next.id
-        st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.newFloor = null
+        st.sel = null; st.msel = []; st.armed = null; st.draft = null
         save(); render()
         if (opts.onFloor) opts.onFloor(next.id)
       }
@@ -918,7 +922,7 @@
       // Assign the device to the room it now lies in (reports it through onAssign if the room changes).
       function assignByPosition(id) {
         const d = devById()[id], pos = posOf(id), r = pos && roomAt([pos.x, pos.y])
-        if (!d || !r || !r.room_id || roomKey(r) === d.room_id || !opts.onAssign) return
+        if (!d || d.hub || !r || !r.room_id || roomKey(r) === d.room_id || !opts.onAssign) return
         opts.onAssign(d, roomKey(r), roomLabel(r))
       }
 
@@ -1005,9 +1009,10 @@
       function mergeTarget(id, p) {
         const R = clamp(st.ppu * 0.6, 8, 15) / st.ppu, db = devById()
         let best = null
+        if (HO.hubs.is(id)) return null      // the marker of a hub stands alone: it joins no group
         for (const g of st.plan.groups) { const dd = dist(p, [g.x, g.y]); if (dd < R * 1.6 && (!best || dd < best.d)) best = { type: 'group', id: g.id, d: dd } }
         for (const [oid, q] of Object.entries(st.plan.devices)) {
-          if (oid === id || !db[oid] || dockedTo(oid)) continue
+          if (oid === id || !db[oid] || db[oid].hub || dockedTo(oid)) continue
           const dd = dist(p, [q.x, q.y]); if (dd < R * 1.2 && (!best || dd < best.d)) best = { type: 'dev', id: oid, d: dd }
         }
         return best
@@ -1106,11 +1111,16 @@
           <div class="fp-floornav hidden"></div>
           <button type="button" class="fp-fxbtn hidden"></button>
           <div class="fp-legend hidden"><span class="fp-lo"></span><i></i><span class="fp-hi"></span></div></div>
+        <div class="fp-hintbar hidden"></div>
         <div class="fp-tray hidden"></div>
         <div class="fp-side hidden"></div>`
       const tools = el.querySelector('.fp-tools'), wrap = el.querySelector('.fp-wrap'),
         svg = el.querySelector('svg'), tip = el.querySelector('.fp-tip'), side = el.querySelector('.fp-side'),
-        trayBox = el.querySelector('.fp-tray'), floorNav = el.querySelector('.fp-floornav'), fxBtn = el.querySelector('.fp-fxbtn')
+        trayBox = el.querySelector('.fp-tray'), hintBar = el.querySelector('.fp-hintbar'), floorNav = el.querySelector('.fp-floornav'), fxBtn = el.querySelector('.fp-fxbtn')
+      // editor: where across the plan the last press went (0 left … 1 right) – the panel of the selection floats over
+      // the plan and takes the other side, so that it never covers what was just chosen
+      let pressAt = 0, panelFor = ''
+      wrap.addEventListener('pointerdown', e => { const r = wrap.getBoundingClientRect(); pressAt = (e.clientX - r.left) / (r.width || 1) }, true)
       // the buttons of the floor change are no part of the plan: neither a tap on the plan nor the start of a gesture
       floorNav.addEventListener('pointerdown', e => e.stopPropagation())
       floorNav.addEventListener('click', e => {
@@ -1118,11 +1128,45 @@
         const button = e.target.closest('[data-floorstep]')
         if (button && !button.disabled) stepFloor(+button.dataset.floorstep)
       })
-      // Right-click while drawing cancels the draft (since 0.30, wish of the operator) – a wall, a stair, an
-      // opening or a deck in the making disappears; without a draft the browser menu stays as it is.
+      // Right-click in the editor: while drawing it cancels the draft (since 0.30, wish of the operator) – a wall, a
+      // stair, an opening or a deck in the making disappears. Otherwise it opens the menu of what lies under the
+      // pointer (since 0.40): the element is selected and its actions stand right there; on the free area the menu
+      // offers undo, the tools and "Objekt hier aufstellen". In the view the browser menu stays as it is.
       wrap.addEventListener('contextmenu', e => {
-        if (st.editing && st.draft) { e.preventDefault(); st.draft = null; render() }
+        if (!st.editing) return
+        e.preventDefault()
+        if (st.draft) { st.draft = null; return render() }
+        const target = e.target.closest('[data-kind]'), kind = target && target.dataset.kind, id = target && target.dataset.id
+        if (['dev', 'load', 'open', 'group', 'room', 'wall', 'deck', 'stair'].includes(kind) && id) { st.tool = 'select'; st.msel = []; st.armed = null; st.sel = { type: kind, id }; render() }
+        else { st.sel = null; render() }
+        HO.contextMenu(e.clientX, e.clientY, menuItems(toPlan(e)))
       })
+      // The entries of the context menu for the selection – or, without one, for the free area at the plan point `p`.
+      function menuItems(p) {
+        const it = selItem(), type = st.sel && st.sel.type, act = (name, v) => () => onAct({ dataset: { act: name, v } })
+        const remove = { label: 'Löschen', icon: 'trash', danger: true, onClick: act('delete') }
+        if (type === 'wall' || type === 'deck') return (it && it.bend.some(Boolean) ? [{ label: 'Begradigen', icon: 'minus', onClick: act('straighten') }, { sep: true }] : []).concat([remove])
+        if (type === 'room') return [{ label: 'Umbenennen', icon: 'edit', onClick: () => { const i = side.querySelector('[data-f="name"]'); if (i) { i.focus(); i.select() } } }, { sep: true }, remove]
+        if (type === 'open' && it) {
+          return ['window', 'door', 'passage', 'radiator'].filter(k => k !== it.type).map(k => ({ label: 'In ' + OPEN_LABEL[k] + ' ändern', icon: k === 'window' ? 'contact' : k, onClick: act('otype', k) }))
+            .concat(it.type === 'passage' ? [] : [{ label: 'Spiegeln', icon: 'mirror', onClick: act('oswap') }, { label: 'Auf die andere Wandseite', icon: 'flip', onClick: act('oside') }], [{ sep: true }, remove])
+        }
+        if (type === 'stair') return [{ label: 'Richtung tauschen', icon: 'flip', onClick: act('stairflip') }, { sep: true }, remove]
+        if (type === 'group') return [{ label: 'Gruppe auflösen', icon: 'layers', onClick: act('gdissolve') }]
+        if (type === 'load') return [remove]
+        if (type === 'dev') {
+          const moves = levels().filter(f => f !== st.plan.floor).map(f => ({ label: `Nach „${floorLabel(f)}“ umziehen`, icon: 'layers', onClick: () => moveToFloor(st.sel.id, f.id) }))
+          return moves.concat(moves.length ? [{ sep: true }] : [], [{ label: 'Vom Plan nehmen', icon: 'x', danger: true, onClick: act('unplace') }])
+        }
+        const tool = (id, icon, label) => ({ label, icon, onClick: () => onAct({ dataset: { tool: id } }) })
+        return [{ label: 'Rückgängig', icon: 'undo', disabled: !undoStack.length, onClick: act('histundo') },
+          { label: 'Wiederholen', icon: 'redo', disabled: !redoStack.length, onClick: act('histredo') }, { sep: true },
+          tool('room', 'square', 'Raum aufziehen'), tool('wall', 'wall', 'Wand zeichnen'),
+          { label: 'Objekt hier aufstellen', icon: 'light', onClick: () => { st.tool = 'load'; addLoad(p) } }, { sep: true },
+          { label: 'Alles auswählen', icon: 'maximize', disabled: !st.plan.walls.length, onClick: act('selall') },
+          { label: gridSnap ? 'Raster ausschalten' : 'Raster einschalten', icon: 'grid', onClick: act('gridsnap') },
+          { label: 'Einstellungen', icon: 'settings', onClick: act('plansettings') }]
+      }
       // the effects switch in the frame of the floor plan widget (since 0.30): lamp light and sound waves, the same
       // preference as the button "Effekte" of the classic home page (ho.fpEffects)
       fxBtn.addEventListener('pointerdown', e => e.stopPropagation())
@@ -1897,7 +1941,7 @@
             shadows.push({ p: [stored.x, stored.y], r: R })
             st.bubbles.push({ x: stored.x, y: stored.y, r: R })
             freeMarks(markSpots(d, R * 0.78, R * 0.78, mark, false), stored.x, stored.y)
-            s += `<g class="fp-dev ${HO.devClass(d)} ${sel} ${merge}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${stored.x} ${stored.y})">
+            s += `<g class="fp-dev ${HO.devClass(d)} ${d.hub ? 'hub' : ''} ${sel} ${merge}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${stored.x} ${stored.y})">
             <circle class="bg" r="${R}"/><g class="glyph" transform="translate(${-gs / 2} ${-gs / 2}) scale(${gs / 24})">${HO.iconPaths[d.kind] || HO.iconPaths.device}</g>
             ${deviceMarks(d, R * 0.78, R * 0.78, mark, false)}${nameSVG(d.name, R)}
           </g>`
@@ -1977,6 +2021,8 @@
             const close = i === 0 && dr.pts.length >= 3
             s += `<circle class="fp-draft-pt ${close ? 'close' : ''}" cx="${p[0]}" cy="${p[1]}" r="${(close ? 9 : 4) * u}"/>`
           })
+        } else if (dr && dr.kind === 'rect') {
+          s += `<rect class="fp-draft" x="${Math.min(dr.a[0], dr.b[0])}" y="${Math.min(dr.a[1], dr.b[1])}" width="${Math.abs(dr.b[0] - dr.a[0])}" height="${Math.abs(dr.b[1] - dr.a[1])}"/>`
         } else if (dr && dr.kind === 'stair') {
           if (dist(dr.a, dr.b) > 0.2) s += stairSVG({ a: dr.a, b: dr.b, width: STAIR_WIDTH }, 'draft')
         } else if (dr && dr.kind === 'open') {
@@ -2492,38 +2538,119 @@
             und schaltet nichts. In der Ansicht öffnet Antippen sein Board oder das Gerät, an dem es hängt; ohne beides ist es ein ruhiges, gestricheltes Symbol.
             Sein Licht und seine Schallwellen zeigt die Ansicht mit „Effekte“.</p></div>`
       }
-      // Second line of the toolbar: the floors to switch between (bottom to top), "add a floor" and – with a
-      // neighbouring floor – the switches for shining through and snapping.
+      // Second line of the toolbar – everything about the floors in one place (since 0.40): the floors to switch
+      // between (bottom to top), the dialog of the floor shown (name, delete), "add a floor" and – with a neighbouring
+      // floor – the switches for shining through and snapping.
       function floorBarHTML() {
-        const near = neighbour()
+        const near = neighbour(), here = floorLabel(st.plan.floor)
         return `<div class="fp-floorbar fp-toolscroll"><span class="row g8"><span class="small muted">Stockwerk</span>
           <span class="seg">${levels().map(f => `<button data-floor="${HO.esc(f.id)}" class="${f === st.plan.floor ? 'active' : ''}" title="${HO.esc(floorLabel(f))}">${HO.esc(floorShort(f))}</button>`).join('')}</span>
-          <button class="btn sm" data-act="flooradd" title="Ein weiteres Stockwerk anlegen">${HO.icon('plus', 'sm')} Stockwerk${HO.proTag('multi_floorplan')}</button>
+          <button class="btn-icon sm" data-act="flooredit" title="„${HO.esc(here)}“ umbenennen oder löschen" aria-label="„${HO.esc(here)}“ umbenennen oder löschen" aria-haspopup="dialog">${HO.icon('edit', 'sm')}</button>
+          <button class="btn sm" data-act="flooradd" title="Ein weiteres Stockwerk anlegen" aria-haspopup="dialog">${HO.icon('plus', 'sm')} Stockwerk${HO.proTag('multi_floorplan')}</button>
           ${near ? `<button class="btn sm ${ghostOn ? 'on' : ''}" data-act="ghost" aria-pressed="${ghostOn}" title="„${HO.esc(floorLabel(near))}“ zur Orientierung durchscheinen lassen">${HO.icon('eye', 'sm')} Durchscheinen</button>
           <button class="btn sm ${floorSnap ? 'on' : ''}" data-act="floorsnap" aria-pressed="${floorSnap}" title="An den Wänden von „${HO.esc(floorLabel(near))}“ einrasten">${HO.icon('layers', 'sm')} Einrasten</button>` : ''}</span></div>`
       }
-      // Panel "new floor": above or below, with the outline of the floor shown or empty.
-      function newFloorHTML() {
-        const n = st.newFloor, pick = (act, value, on, label) => `<button data-act="${act}" data-v="${value}" class="${on ? 'active' : ''}">${label}</button>`
-        return `<div class="fp-panel"><h4>Neues Stockwerk</h4>
-          <div class="field mt10"><span>Lage</span><div class="seg">${pick('floorwhere', 'above', n.where !== 'below', 'Ganz oben')}${pick('floorwhere', 'below', n.where === 'below', 'Ganz unten')}</div></div>
-          <div class="field"><span>Grundriss</span><div class="seg">${pick('floorcopy', '1', n.copy, `Von „${HO.esc(floorShort(st.plan.floor))}“ übernehmen`)}${pick('floorcopy', '0', !n.copy, 'Leer anfangen')}</div>
+      // Dialog "Neues Stockwerk": above or below, with the outline of the floor shown or empty.
+      function addFloorSheet() {
+        if (levels().length >= MAX_FLOORS) return HO.toast(`Mehr als ${MAX_FLOORS} Stockwerke passen nicht in einen Grundriss.`, 'warn')
+        if (!HO.can('multi_floorplan')) return HO.upsell({ title: 'Mehrere Stockwerke', message: 'Weitere Stockwerke im Grundriss gehören zu ComfyOS Pro.' })
+        // the outline of the floor shown is offered as the starting point as soon as something is drawn on it
+        const n = { where: 'above', copy: st.plan.walls.length > 0 }
+        const pick = (key, value, on, label) => `<button type="button" data-nf="${key}" data-v="${value}" class="${on ? 'active' : ''}" aria-pressed="${on}">${label}</button>`
+        const body = () => `<div class="field"><span>Lage</span><div class="seg">${pick('where', 'above', n.where !== 'below', 'Ganz oben')}${pick('where', 'below', n.where === 'below', 'Ganz unten')}</div></div>
+          <div class="field"><span>Grundriss</span><div class="seg">${pick('copy', '1', n.copy, `Von „${HO.esc(floorShort(st.plan.floor))}“ übernehmen`)}${pick('copy', '0', !n.copy, 'Leer anfangen')}</div>
             <span class="hint">Übernommen werden Wände, Türen, Fenster, Heizkörper und Balkone – keine Geräte. Die Räume des neuen Stockwerks sind eigene Räume.
-              Beim Zeichnen scheint das Stockwerk darunter durch.</span></div>
-          <div class="row mt12"><button class="btn sm primary" data-act="floorcreate">${HO.icon('check', 'sm')} Anlegen</button>
-            <button class="btn sm ghost" data-act="floorcancel">Abbrechen</button></div></div>`
+              Beim Zeichnen scheint das Stockwerk darunter durch.</span></div>`
+        const sh = HO.sheet({ title: 'Neues Stockwerk', body: body(), actions: [{ label: 'Abbrechen', kind: 'ghost' },
+          { label: 'Anlegen', kind: 'primary', onClick: () => { st.tool = 'select'; st.sel = null; st.msel = []; st.armed = null; st.draft = null; addFloor(n.where, n.copy) } }] })
+        sh.el.addEventListener('click', e => {
+          const b = e.target.closest('[data-nf]')
+          if (!b) return
+          if (b.dataset.nf === 'where') n.where = b.dataset.v === 'below' ? 'below' : 'above'; else n.copy = b.dataset.v === '1'
+          sh.body().innerHTML = body()
+        })
       }
-      // Panel of the floor shown (only with several floors): its name, how many devices stand elsewhere, delete.
-      function floorPanelHTML() {
-        if (levels().length < 2) return ''
+      // Dialog of the floor shown: its name, how many devices stand here and elsewhere, delete.
+      function floorSheet() {
         const floor = st.plan.floor, known = new Set(st.devices.map(d => d.id))
         const count = f => Object.keys(f.devices).filter(id => known.has(id)).length + f.groups.reduce((sum, g) => sum + g.members.filter(id => known.has(id)).length, 0)
-        const elsewhere = levels().filter(f => f !== floor).reduce((sum, f) => sum + count(f), 0)
-        return `<div class="fp-panel mb10"><div class="row between"><h4>Stockwerk</h4>
-            <button class="btn sm danger" data-act="floordelete">${HO.icon('trash', 'sm')} Löschen</button></div>
-          <label class="field mt10"><span>Name</span><input type="text" data-f="floorname" maxlength="40" placeholder="${HO.esc(floorLabel({ name: '', level: floor.level }))}" value="${HO.esc(floor.name)}"></label>
-          <p class="small muted m0 mt8">${count(floor)} Geräte hier, ${elsewhere} auf anderen Stockwerken. Ein Gerät steht immer nur auf einem Stockwerk –
-            zum Umziehen das Gerät antippen und unter „Stockwerk“ ein anderes wählen.</p></div>`
+        const elsewhere = levels().filter(f => f !== floor).reduce((sum, f) => sum + count(f), 0), several = levels().length > 1
+        const sh = HO.sheet({ title: 'Stockwerk', body: `<label class="field"><span>Name</span><input type="text" data-f="floorname" maxlength="40"
+            placeholder="${HO.esc(floorLabel({ name: '', level: floor.level }))}" value="${HO.esc(floor.name)}" autocomplete="off">
+            <span class="hint">Ohne eigenen Namen heißt es nach seiner Lage.</span></label>
+          <p class="small muted m0 mt12">${count(floor)} Geräte hier${several ? `, ${elsewhere} auf anderen Stockwerken` : ''}. Ein Gerät steht immer nur auf einem Stockwerk –
+            zum Umziehen das Gerät antippen und unter „Stockwerk“ ein anderes wählen.</p>`,
+          actions: (several ? [{ label: 'Stockwerk löschen', kind: 'ghost danger', icon: 'trash', onClick: () => { deleteFloor() } }] : []).concat([{ label: 'Fertig', kind: 'primary', onClick: () => { render() } }]) })
+        sh.el.addEventListener('input', onInput)
+      }
+      // What applies to the whole plan (since 0.40 a dialog of its own behind "Einstellungen" in the toolbar; before, it
+      // stood below the plan under the hint of the tool): drawing area, name and address of the home, weather and
+      // warnings, weather effects, shadow and north, heat map and device names.
+      function planSettingsHTML() {
+        return `<div class="field"><span>Zeichenfläche <span class="muted small">(Kästchen, gilt für alle Stockwerke)</span></span>
+            <span class="row g8 fp-size"><input type="number" min="6" max="80" step="1" value="${st.plan.width}" data-size="width" aria-label="Breite"> ×
+            <input type="number" min="4" max="60" step="1" value="${st.plan.height}" data-size="height" aria-label="Höhe"></span></div>
+            <label class="check mt12"><input type="checkbox" data-f="heatmap" ${st.plan.heatmap ? 'checked' : ''}>
+              <span>Heatmap immer einblenden <span class="muted small">(Schein um die platzierten Thermostate)</span></span></label>
+              <label class="check mt10"><input type="checkbox" data-f="show_names" ${st.plan.show_names ? 'checked' : ''}><span>Gerätenamen anzeigen</span></label>
+            <label class="field mt12"><span>Name des Zuhauses</span><input type="text" data-f="home_name" maxlength="40" placeholder="${HOME_DEFAULT}" value="${HO.esc(st.plan.home_name)}">
+              <span class="hint">Steht oben links im Grundriss, daneben die Durchschnittstemperatur.</span></label>
+              <label class="field mt12"><span>Adresse</span><input type="text" data-f="address" maxlength="120" placeholder="Straße, Ort" value="${HO.esc(st.plan.address)}">
+              <span class="hint">Wird auf der Startseite unter dem Grundriss angezeigt.</span></label>
+              <label class="check mt10"><input type="checkbox" data-f="weather" ${st.plan.weather !== false ? 'checked' : ''}>
+                <span>Außentemperatur und Wetter anzeigen <span class="muted small">(lädt aus dem Internet von Open-Meteo; übertragen wird nur PLZ/Ort, nie die Straße. Der gefundene Ort dient auch für Sonnenzeiten in Flows)</span></span></label>
+              <label class="check mt10"><input type="checkbox" data-f="warnings" ${st.plan.warnings !== false ? 'checked' : ''} ${st.plan.weather === false ? 'disabled' : ''}>
+                <span>Amtliche Wetterwarnungen anzeigen <span class="muted small">(lädt aus dem Internet vom Deutschen Wetterdienst; übertragen werden nur die auf ca. 1 km gerundeten Koordinaten des Orts. Warnt auf der Startseite und erinnert an offene Fenster – nur für Orte in Deutschland)</span></span></label>
+              ${fxSettingsHTML()}
+              <label class="check mt12"><input type="checkbox" data-f="shadow" ${st.plan.shadow ? 'checked' : ''}>
+                <span>Schatten nach Sonnenstand <span class="muted small">(wird im Gerät berechnet, ohne Internet)</span></span></label>
+              <label class="field mt10"><span>Norden im Grundriss · <b data-north-val>${st.plan.north}°</b></span>
+                <div class="row"><svg class="fp-compass" viewBox="-12 -12 24 24" style="transform:rotate(${st.plan.north}deg)" aria-hidden="true">
+                  <circle r="11"/><path d="M0 -9L4 4L0 1.5L-4 4Z"/></svg>
+                  <input type="range" class="grow" min="0" max="355" step="5" value="${st.plan.north}" data-f="north" aria-label="Richtung Norden"></div>
+                <span class="hint">Pfeil auf Norden drehen (Handy-Kompass oder Karte). Danach fällt der Schatten in die richtige Richtung.</span></label>`
+      }
+      let planSheet = null
+      // Open the dialog "Einstellungen" of the plan; its fields are handled like those of the panels.
+      function planSettingsSheet() {
+        planSheet = HO.sheet({ title: 'Grundriss – Einstellungen', body: planSettingsHTML(), actions: [{ label: 'Fertig', kind: 'primary' }] })
+        planSheet.el.addEventListener('change', onChange)
+        planSheet.el.addEventListener('input', onInput)
+        planSheet.el.addEventListener('click', e => { const t = e.target.closest('[data-act]'); if (t) onAct(t) })
+      }
+      // The dialog "Einstellungen" follows the plan (a switch may enable another one) – not while somebody types in it.
+      function syncPlanSheet() {
+        if (!planSheet) return
+        if (!document.body.contains(planSheet.el)) { planSheet = null; return }
+        const at = document.activeElement
+        if (at && planSheet.el.contains(at) && at.matches('input[type=text], input[type=number], input[type=range], select')) return
+        planSheet.body().innerHTML = planSettingsHTML()
+      }
+      // Panel of a selected hub (since 0.40): a marker only – it has a place and a floor, nothing else.
+      function hubPanelHTML(h) {
+        return `<div class="fp-panel"><div class="row between"><div><b>${HO.esc(h.name)}</b><div class="small muted">${HO.esc(h.room)}</div></div>
+          <button class="btn sm" data-act="unplace">Vom Plan nehmen</button></div>
+          ${levels().length > 1 ? `<label class="field mt12"><span>Stockwerk</span><select data-f="devfloor">${levels().slice().reverse().map(f =>
+            `<option value="${HO.esc(f.id)}" ${f === st.plan.floor ? 'selected' : ''}>${HO.esc(floorLabel(f))}</option>`).join('')}</select></label>` : ''}
+          <p class="small muted m0 mt10">${h.core ? 'Die Marke zeigt, wo ComfyOS steht.' : 'Die Marke zeigt, wo dieser Hub steht.'}
+            In der Ansicht „Spatial“ laufen die Datenwege der Geräte hierher.</p></div>`
+      }
+      // The hub a device hangs on in the view "Spatial" (since 0.40): by itself the one of its plugin, else ComfyOS –
+      // here another one can be chosen (`tethers` of the plan). Only offered when there is a choice.
+      function tetherHTML(d) {
+        const hubs = st.devices.filter(x => x.hub)
+        if (hubs.length < 2) return ''
+        const tied = (st.plan.tethers || {})[d.id], auto = hubs.find(h => h.id === HO.hubs.of(d, null, hubs))
+        return `<label class="field mt12"><span>Hängt an</span><select data-f="devtether">
+          <option value="">Automatisch (${HO.esc(auto ? auto.name : 'ComfyOS')})</option>${hubs.map(h =>
+            `<option value="${HO.esc(h.id)}" ${tied === h.id ? 'selected' : ''}>${HO.esc(h.name)}</option>`).join('')}</select>
+          <span class="hint">Der Hub, zu dem der Datenweg dieses Geräts in der Ansicht „Spatial“ läuft.</span></label>`
+      }
+      // Tie a device to a hub of its own choice; an empty choice lets it hang on the hub of its plugin again.
+      function setTether(id, hub) {
+        const map = Object.assign({}, st.plan.tethers)
+        if (hub && HO.hubs.is(hub)) map[id] = hub; else delete map[id]
+        st.plan.tethers = map
       }
       // Draw the toolbar and the panel of the editor: tools, the settings of the selection and the unplaced devices.
       // While a wall or a deck is drawn, "Fertig", "Punkt zurück" and "Abbrechen" lie over the usual buttons, which
@@ -2532,7 +2659,9 @@
       function renderTools() {
         el.querySelector('.fp-legend').classList.toggle('hidden', !heatOn())
         tools.classList.toggle('hidden', !st.editing)
+        el.classList.toggle('fp-editing', st.editing)
         side.classList.toggle('hidden', !st.editing)
+        hintBar.classList.toggle('hidden', !st.editing)
         trayBox.classList.toggle('hidden', !st.editing)
         wrap.classList.toggle('view', !st.editing)
         if (!st.editing) return
@@ -2541,19 +2670,18 @@
           <div class="fp-toolscroll"><div class="seg">${TOOLS.map(([id, ic, l]) => `<button data-tool="${id}" class="${st.tool === id ? 'active' : ''}">${HO.icon(ic, 'sm')} ${l}</button>`).join('')}</div></div>
           <div class="row wrap g8 fp-toolset ${drawing ? 'drawing' : ''}">${drawing ? `<div class="row g8 fp-drawbar"><button class="btn sm primary" data-act="finish">${HO.icon('check', 'sm')} Fertig</button>
             <button class="btn sm" data-act="undo">Punkt zurück</button><button class="btn sm ghost" data-act="cancel">Abbrechen</button></div>` : ''}
-          <span class="row g2"><button class="btn sm" data-act="histundo" ${undoStack.length ? '' : 'disabled'}>${HO.icon('undo', 'sm')}</button><button class="btn sm" data-act="histredo" ${redoStack.length ? '' : 'disabled'}>${HO.icon('redo', 'sm')}</button></span>
+          <span class="row g2"><button class="btn sm" data-act="histundo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" ${undoStack.length ? '' : 'disabled'}>${HO.icon('undo', 'sm')}</button><button class="btn sm" data-act="histredo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen" ${redoStack.length ? '' : 'disabled'}>${HO.icon('redo', 'sm')}</button></span>
           <button class="btn sm ${gridSnap ? 'on' : ''}" data-act="gridsnap" aria-pressed="${gridSnap}" title="Am Raster einrasten">${HO.icon('grid', 'sm')} Raster</button>
           ${st.plan.walls.length ? `<button class="btn sm" data-act="selall" title="Ganzen Grundriss samt Geräten auswählen (Strg+A)">${HO.icon('maximize', 'sm')} Alles</button>` : ''}
-          ${st.plan.walls.length || !HO.roomHub() ? '' : `<button class="btn sm" data-act="autorooms">${HO.icon('wand', 'sm')} Räume aus ${HO.esc(HO.roomHub())}</button>`}
-          <button class="btn sm" data-act="autoplace">${HO.icon('wand', 'sm')} Geräte verteilen</button>
-          <span class="row fp-size small muted">Fläche <input type="number" min="6" max="80" step="1" value="${st.plan.width}" data-size="width"> ×
-            <input type="number" min="4" max="60" step="1" value="${st.plan.height}" data-size="height"></span></div>
+          ${allRooms().length || !st.rooms.some(r => r.room_id) ? '' : `<button class="btn sm" data-act="autorooms" title="Für jeden vorhandenen Raum ein Rechteck anlegen und die Geräte hineinsetzen">${HO.icon('wand', 'sm')} ${HO.roomHub() ? 'Räume aus ' + HO.esc(HO.roomHub()) : 'Räume automatisch anlegen'}</button>`}
+          <button class="btn sm" data-act="autoplace" title="Geräte, die noch nicht platziert sind, in ihre Räume setzen">${HO.icon('wand', 'sm')} Geräte verteilen</button>
+          ${opts.onRooms ? `<button class="btn sm" data-act="rooms" title="Räume anlegen, umbenennen, löschen" aria-haspopup="dialog">${HO.icon('layers', 'sm')} Räume</button>` : ''}
+          <button class="btn sm" data-act="plansettings" title="Zeichenfläche, Name und Adresse, Wetter, Schatten, Heatmap" aria-haspopup="dialog">${HO.icon('settings', 'sm')} Einstellungen</button></div>
           ${floorBarHTML()}`
         const db = devById(), it = selItem()
         const unplaced = st.devices.filter(d => !isPlaced(d.id)).sort((a, b) => HO.byName(a.room + a.name, b.room + b.name))
         let panel = ''
-        if (st.newFloor) panel = newFloorHTML()
-        else if (st.msel.length) {
+        if (st.msel.length) {
           const cnt = t => st.msel.filter(x => x.type === t).length
           const parts = [['room', 'Raum', 'Räume'], ['wall', 'Wand', 'Wände'], ['open', 'Element', 'Elemente'], ['deck', 'Balkon', 'Balkone'], ['stair', 'Treppe', 'Treppen'], ['dev', 'Gerät', 'Geräte'], ['group', 'Gruppe', 'Gruppen'], ['load', 'Objekt', 'Objekte']]
             .map(([t, one, many]) => [cnt(t), one, many]).filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
@@ -2566,7 +2694,8 @@
         } else if (st.sel && st.sel.type === 'room' && it) {
           const ro = st.rooms.filter(x => x.room_id && !String(x.room_id).startsWith('plan:')).sort((a, b) => HO.byName(a.name, b.name))
           const hub = HO.roomHub()      // who manages the rooms (e.g. "Home Base"); without a hub there is nothing to link
-          panel = `<div class="fp-panel"><h4>Raum</h4>
+          panel = `<div class="fp-panel"><div class="row between"><h4>Raum</h4>
+              <button class="btn sm danger" data-act="delete" title="Die Wände entfernen, die nur diesen Raum umschließen">${HO.icon('trash', 'sm')} Löschen</button></div>
             <label class="field mt10" ${hub || ro.length ? '' : 'hidden'}><span>Verknüpfter Raum${hub ? ' (' + HO.esc(hub) + ')' : ''}</span>
               <select data-f="link"><option value="">${hub ? '— neu (wird dort angelegt) —' : '— keiner —'}</option>${ro.map(o => {
                 const taken = allRooms().some(x => x.id !== it.id && x.room_id === o.room_id)   // on any floor
@@ -2574,7 +2703,7 @@
               }).join('')}</select>
               <span class="hint">Vorhandenen Raum übernehmen: hier auswählen. Verknüpfte Räume zeigen ihre Durchschnittstemperatur; „Geräte verteilen“ setzt deren Geräte hinein.</span></label>
             <label class="field"><span>Name${it.room_id ? ' (gilt in ganz ComfyOS)' : ''}</span><input type="text" data-f="name" maxlength="40" value="${HO.esc(roomLabel(it))}"></label>
-            <p class="small muted m0 mt10">Die Form ergibt sich aus den Wänden – zum Ändern eine Wand antippen.</p></div>`
+            <p class="small muted m0 mt10">Die Form ergibt sich aus den Wänden – zum Ändern eine Wand antippen. Ein neuer Raum: Werkzeug „Raum“ und ein Rechteck aufziehen.</p></div>`
         } else if (st.sel && st.sel.type === 'wall' && it) {
           const bent = it.bend.some(Boolean)
           panel = `<div class="fp-panel"><div class="row between"><h4>Wand</h4><div class="row">
@@ -2630,47 +2759,35 @@
           panel = loadPanelHTML(it, db)
         } else if (st.sel && st.sel.type === 'dev') {
           const d = db[st.sel.id], entry = st.plan.devices[st.sel.id] || {}, box = d && !dockedTo(d.id) && symbolBox(entry, 1 / st.ppu)
-          if (d) panel = `<div class="fp-panel"><div class="row between"><div><b>${HO.esc(d.name)}</b><div class="small muted">${HO.esc(d.room)} · ${HO.esc(HO.kindLabel[d.kind] || '')}</div></div>
+          if (d && d.hub) panel = hubPanelHTML(d)
+          else if (d) panel = `<div class="fp-panel"><div class="row between"><div><b>${HO.esc(d.name)}</b><div class="small muted">${HO.esc(d.room)} · ${HO.esc(HO.kindLabel[d.kind] || '')}</div></div>
             <button class="btn sm" data-act="unplace">Vom Plan nehmen</button></div>
             ${dockedTo(d.id) ? '' : symbolPicker(HO.planSymbols[entry.furniture] ? entry.furniture : '', 'Standard', HO.icon(d.kind), false)}
             ${box ? symbolControlsHTML(box) : ''}
             ${levels().length > 1 ? `<label class="field mt12"><span>Stockwerk</span><select data-f="devfloor">${levels().slice().reverse().map(f =>
               `<option value="${HO.esc(f.id)}" ${f === st.plan.floor ? 'selected' : ''}>${HO.esc(floorLabel(f))}</option>`).join('')}</select>
               <span class="hint">Ein anderes Stockwerk wählen = das Gerät zieht dorthin um und steht dort frei an derselben Stelle.</span></label>` : ''}
+            ${tetherHTML(d)}
             ${d.room_pending ? `<p class="small m0 mt10 c-warn">${HO.esc(HO.roomHub() || 'Hub')}: noch in „${HO.esc(d.hb_room || 'kein Raum')}“ – Übertragen unter dem Grundriss.</p>` : ''}
             <p class="small muted m0 mt10">In einen anderen Raum ziehen = Gerät diesem Raum zuordnen.
               ${dockTypes(d).length ? (d.kind === 'thermostat' ? ' Auf einen Heizkörper ziehen = andocken, der Heizkörper strahlt dann in der Heatmap.' : ' Auf ein Fenster oder eine Tür ziehen = andocken – auch neben ein Gerät, das dort schon sitzt.') : ''}
               ${dockedTo(d.id) ? ' <b>Angedockt</b> – das Gerät sitzt als Punkt am Element. Entlang des Elements ziehen = verschieben, er rastet an den Enden und in der Mitte ein (Umschalttaste = frei); zum Lösen den Punkt wegziehen.' : ' Auf ein anderes Gerät ziehen = Gruppe bilden.'}</p></div>`
-        } else {
-          panel = `${st.tool === 'select' ? floorPanelHTML() : ''}<div class="notice">${HO.icon('info', 'sm')}<div>${HINTS[st.tool]}</div></div>
-            ${st.tool === 'select' && st.plan.rooms.length ? (() => {
-              const linked = new Set(allRooms().map(r => r.room_id).filter(Boolean))
-              const missing = st.rooms.filter(r => r.room_id && !String(r.room_id).startsWith('plan:') && !linked.has(r.room_id))
-              return missing.length ? `<div class="notice mt10">${HO.icon('map', 'sm')}<div>Noch nicht im Grundriss: <b>${missing.map(r => HO.esc(r.name)).join(', ')}</b>. Raum im Plan antippen und unter „Verknüpfter Raum“ auswählen.</div></div>` : ''
-            })() : ''}
-            ${st.tool === 'select' ? `<label class="check mt12"><input type="checkbox" data-f="heatmap" ${st.plan.heatmap ? 'checked' : ''}>
-              <span>Heatmap immer einblenden <span class="muted small">(Schein um die platzierten Thermostate)</span></span></label>
-              <label class="check mt10"><input type="checkbox" data-f="show_names" ${st.plan.show_names ? 'checked' : ''}><span>Gerätenamen anzeigen</span></label>` : ''}
-            ${st.tool === 'select' ? `<label class="field mt12"><span>Name des Zuhauses</span><input type="text" data-f="home_name" maxlength="40" placeholder="${HOME_DEFAULT}" value="${HO.esc(st.plan.home_name)}">
-              <span class="hint">Steht oben links im Grundriss, daneben die Durchschnittstemperatur.</span></label>
-              <label class="field mt12"><span>Adresse</span><input type="text" data-f="address" maxlength="120" placeholder="Straße, Ort" value="${HO.esc(st.plan.address)}">
-              <span class="hint">Wird auf der Startseite unter dem Grundriss angezeigt.</span></label>
-              <label class="check mt10"><input type="checkbox" data-f="weather" ${st.plan.weather !== false ? 'checked' : ''}>
-                <span>Außentemperatur und Wetter anzeigen <span class="muted small">(lädt aus dem Internet von Open-Meteo; übertragen wird nur PLZ/Ort, nie die Straße. Der gefundene Ort dient auch für Sonnenzeiten in Flows)</span></span></label>
-              <label class="check mt10"><input type="checkbox" data-f="warnings" ${st.plan.warnings !== false ? 'checked' : ''} ${st.plan.weather === false ? 'disabled' : ''}>
-                <span>Amtliche Wetterwarnungen anzeigen <span class="muted small">(lädt aus dem Internet vom Deutschen Wetterdienst; übertragen werden nur die auf ca. 1 km gerundeten Koordinaten des Orts. Warnt auf der Startseite und erinnert an offene Fenster – nur für Orte in Deutschland)</span></span></label>
-              ${fxSettingsHTML()}
-              <label class="check mt12"><input type="checkbox" data-f="shadow" ${st.plan.shadow ? 'checked' : ''}>
-                <span>Schatten nach Sonnenstand <span class="muted small">(wird im Gerät berechnet, ohne Internet)</span></span></label>
-              <label class="field mt10"><span>Norden im Grundriss · <b data-north-val>${st.plan.north}°</b></span>
-                <div class="row"><svg class="fp-compass" viewBox="-12 -12 24 24" style="transform:rotate(${st.plan.north}deg)" aria-hidden="true">
-                  <circle r="11"/><path d="M0 -9L4 4L0 1.5L-4 4Z"/></svg>
-                  <input type="range" class="grow" min="0" max="355" step="5" value="${st.plan.north}" data-f="north" aria-label="Richtung Norden"></div>
-                <span class="hint">Pfeil auf Norden drehen (Handy-Kompass oder Karte). Danach fällt der Schatten in die richtige Richtung.</span></label>` : ''}`
         }
         side.innerHTML = panel
+        side.classList.toggle('empty', !panel)
+        // the panel floats over the plan (wide screen): on the side away from the last press, decided once per
+        // selection so that it does not jump while something is dragged; never taller than the plan
+        const key = st.sel ? st.sel.type + ':' + st.sel.id : ''
+        if (key !== panelFor) { panelFor = key; side.classList.toggle('left', pressAt > 0.55) }
+        side.style.maxHeight = Math.max(200, wrap.clientHeight - 24) + 'px'
+        // the hint of the tool in use: one quiet line right below the plan, always in the same place
+        const linked = new Set(allRooms().map(r => r.room_id).filter(Boolean))
+        const missing = st.tool === 'select' && st.plan.rooms.length ? st.rooms.filter(r => r.room_id && !String(r.room_id).startsWith('plan:') && !linked.has(r.room_id)) : []
+        HO.setHTML(hintBar, `<div class="fp-hint">${HO.icon('info', 'sm')}<span>${HINTS[st.tool]}</span></div>
+          ${missing.length ? `<div class="fp-hint">${HO.icon('map', 'sm')}<span>Noch nicht im Grundriss: <b>${missing.map(r => HO.esc(r.name)).join(', ')}</b>. Raum im Plan antippen und unter „Verknüpfter Raum“ auswählen.</span></div>` : ''}`)
         // bar right below the plan (one line, swipe sideways – like the nodes in the flow editor)
         renderTray(unplaced)
+        syncPlanSheet()
       }
       // The bar right below the plan (one line each, swipe sideways – like the nodes in the flow editor): devices that are
       // not placed, and – since 0.35.1, only when there are some – boards of the pinboard that hang on no Objekt.
@@ -3010,12 +3127,39 @@
       }
 
       // Delete the selected element. Rooms cannot be deleted – they arise from walls.
+      // Does a wall run along one of these areas? Looked up a little to both sides of each of its straight pieces.
+      function borders(w, polys) {
+        const pts = flatten(w)
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1], len = dist(a, b)
+          if (len < EPS) continue
+          const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], nx = -(b[1] - a[1]) / len * 0.2, ny = (b[0] - a[0]) / len * 0.2
+          if (polys.some(poly => inside(poly, [m[0] + nx, m[1] + ny]) || inside(poly, [m[0] - nx, m[1] - ny]))) return true
+        }
+        return false
+      }
+      // Delete a room (since 0.40; before, one had to find and delete its walls): the walls that enclose only this room
+      // go, together with the doors and windows on them. A wall it shares with a neighbour stays – the neighbour keeps
+      // its shape. The devices stay where they are.
+      function deleteRoom(room) {
+        const lay = layout(), mine = room && lay.find(x => x.room && x.room.id === room.id)
+        if (!mine) return
+        const others = lay.filter(x => x !== mine).map(x => x.face.poly)
+        const gone = st.plan.walls.filter(w => borders(w, [mine.face.poly]) && !borders(w, others))
+        if (!gone.length) return HO.toast('Dieser Raum teilt alle Wände mit seinen Nachbarn – lösche die Wand, die ihn abtrennt.', 'warn', 5000)
+        const onGone = p => gone.some(w => { const pts = flatten(w); return pts.some((a, i) => i < pts.length - 1 && dist(a, p) + dist(p, pts[i + 1]) - dist(a, pts[i + 1]) < 0.05) })
+        st.plan.walls = st.plan.walls.filter(w => gone.indexOf(w) < 0)
+        st.plan.openings = st.plan.openings.filter(o => !onGone(midOf(o.a, o.b)))
+        st.sel = null
+        changed()
+      }
+      // Delete what is selected: several elements at once, a room with the walls that are its own, or one element.
       function deleteSelection() {
         if (st.msel.length) return deleteMulti()
         if (!st.sel) return
         if (st.sel.type === 'dev') delete st.plan.devices[st.sel.id]
         else if (st.sel.type === 'group') { dissolve(st.sel.id); save(); return render() }
-        else if (st.sel.type === 'room') return HO.toast('Räume entstehen aus Wänden – zum Entfernen eine Wand löschen.', 'warn')
+        else if (st.sel.type === 'room') return deleteRoom(selItem())
         else {
           const key = st.sel.type === 'wall' ? 'walls' : st.sel.type === 'deck' ? 'decks' : st.sel.type === 'stair' ? 'stairs'
             : st.sel.type === 'load' ? 'loads' : 'openings'
@@ -3049,6 +3193,10 @@
           return addDraftPoint(p, e)
         }
         svg.setPointerCapture(e.pointerId)
+        if (tool === 'room') {   // drag a rectangle: four walls at once, a room of its own (since 0.40)
+          const from = snapPt(p)
+          st.draft = { kind: 'rect', a: from, b: from }; st.drag = { mode: 'room-new' }; return
+        }
         if (tool === 'stair' && !['stair', 'send'].includes(kind)) {   // drag from the lowest to the highest step
           const foot = snapPt(p, { free: true })
           st.draft = { kind: 'stair', a: foot, b: foot }; st.drag = { mode: 'stair-new' }; return
@@ -3167,7 +3315,11 @@
         const kind = target && target.dataset.kind
         // stairs change the floor: a staircase leads up, the stairwell of the floor below leads down
         if (kind === 'stair' || kind === 'stairwell') { stepFloor(kind === 'stair' ? 1 : -1); return }
-        if (kind === 'dev') { const d = devById()[target.dataset.id]; if (d && opts.onDeviceClick) return opts.onDeviceClick(d) }
+        if (kind === 'dev') {
+          const d = devById()[target.dataset.id]
+          if (d && d.hub) return HO.hubs.sheet(d)
+          if (d && opts.onDeviceClick) return opts.onDeviceClick(d)
+        }
         else if (kind === 'load') {
           const l = loadById(target.dataset.id), board = boardOf(l)
           if (board) return HO.memos.sheet(board.id)   // the board it carries (since 0.35), e.g. the shopping list on the fridge
@@ -3227,6 +3379,7 @@
         if (d.mode === 'mscale') { mselScale(d, p, e.shiftKey); return renderSVG() }
         const W = st.plan.width, H = st.plan.height
         if (d.mode === 'stair-new') { st.draft.b = snapPt(p, { free: true }); return renderSVG() }
+        if (d.mode === 'room-new') { st.draft.b = snapPt(p); return renderSVG() }
         if (d.mode === 'send') {
           // an end of a staircase moves freely: length and direction; it never gets shorter than a step and a half
           const q = snapPt(p, { free: true })
@@ -3337,6 +3490,15 @@
           return render()
         }
         if (d.mode === 'mmove' || d.mode === 'mscale') { if (d.moved) changed(); else render(); return }
+        if (d.mode === 'room-new') {
+          const dr = st.draft
+          st.draft = null
+          const x0 = Math.min(dr.a[0], dr.b[0]), x1 = Math.max(dr.a[0], dr.b[0]), y0 = Math.min(dr.a[1], dr.b[1]), y1 = Math.max(dr.a[1], dr.b[1])
+          if (x1 - x0 < 1 || y1 - y0 < 1) return render()      // too small for a room: nothing happens
+          st.plan.walls.push({ id: uid('w'), pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], bend: [null, null, null, null] })
+          st.tool = 'select'
+          return changed()
+        }
         if (d.mode === 'stair-new') {
           const dr = st.draft
           st.draft = null
@@ -3408,7 +3570,7 @@
         } else if (g) { const o = st.plan.openings.find(x => x.id === g.dataset.id); d = o && dockedDevices(o, devById())[0]; pos = o && midOf(o.a, o.b) }
         if (!d || !pos) { tip.classList.add('hidden'); return }
         place(pos)
-        tip.innerHTML = `<b>${HO.esc(d.name)}</b><div class="muted">${HO.esc(d.room)} · ${HO.esc(HO.kindLabel[d.kind] || 'Gerät')}</div>
+        tip.innerHTML = `<b>${HO.esc(d.name)}</b><div class="muted">${HO.esc(d.room)}${d.hub ? '' : ' · ' + HO.esc(HO.kindLabel[d.kind] || 'Gerät')}</div>
           <div class="mt4">${HO.esc(HO.devState(d))}</div>
           ${d.battery != null ? `<div class="${HO.lowBattery(d) ? '' : 'muted'}" style="${HO.lowBattery(d) ? 'color:var(--warn)' : ''}">Batterie ${d.battery} %</div>` : ''}
           ${!d.online && d.status_detail ? `<div class="muted">${HO.esc(String(d.status_detail).slice(0, 70))}</div>` : ''}
@@ -3470,9 +3632,14 @@
       /* ---------- Klicks in Werkzeugleiste/Seitenleiste */
       el.addEventListener('click', e => {
         const t = e.target.closest('[data-tool],[data-act],[data-arm],[data-arm-board],[data-floor]')
-        if (!t || !st.editing || st.suppressClick) return
+        if (t) onAct(t)
+      })
+      // One action of the editor: a button of the toolbar, of a panel or of a dialog, or an entry of the context menu
+      // (`t` = the element, or anything with the same `dataset`).
+      function onAct(t) {
+        if (!st.editing || st.suppressClick) return
         if (t.dataset.floor) { setFloor(t.dataset.floor); return }
-        if (t.dataset.tool) { st.tool = t.dataset.tool; st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.newFloor = null; render(); return }
+        if (t.dataset.tool) { st.tool = t.dataset.tool; st.sel = null; st.msel = []; st.armed = null; st.draft = null; render(); return }
         if (t.dataset.arm || t.dataset.armBoard) { const arm = armOf(t); st.armed = sameArm(st.armed, arm) ? null : arm; st.tool = 'select'; st.draft = null; renderTools(); return }
         const act = t.dataset.act, it = selItem()
         if (act === 'finish') finishDraft()
@@ -3487,16 +3654,10 @@
         }
         else if (act === 'ghost') { ghostOn = !ghostOn; writePref('ho.fpGhost', ghostOn); render(); return }
         else if (act === 'floorsnap') { floorSnap = !floorSnap; writePref('ho.fpFloorSnap', floorSnap); renderTools(); return }
-        else if (act === 'flooradd') {
-          // the outline of the floor shown is offered as the starting point as soon as something is drawn on it
-          st.newFloor = { where: 'above', copy: st.plan.walls.length > 0 }
-          st.tool = 'select'; st.sel = null; st.msel = []; st.armed = null; st.draft = null; render(); return
-        }
-        else if (act === 'floorwhere' && st.newFloor) { st.newFloor.where = t.dataset.v === 'below' ? 'below' : 'above'; renderTools(); return }
-        else if (act === 'floorcopy' && st.newFloor) { st.newFloor.copy = t.dataset.v === '1'; renderTools(); return }
-        else if (act === 'floorcancel') { st.newFloor = null; renderTools(); return }
-        else if (act === 'floorcreate' && st.newFloor) { addFloor(st.newFloor.where, st.newFloor.copy); return }
-        else if (act === 'floordelete') { deleteFloor(); return }
+        else if (act === 'flooradd') { addFloorSheet(); return }
+        else if (act === 'flooredit') { floorSheet(); return }
+        else if (act === 'plansettings') { planSettingsSheet(); return }
+        else if (act === 'rooms') { opts.onRooms(); return }
         else if (act === 'selall') { selectAll(); return }
         else if (act === 'selnone') { st.msel = []; render(); return }
         else if (act === 'delete') deleteSelection()
@@ -3558,8 +3719,9 @@
           const n = autoPlace(); save(); render()
           HO.toast(n ? `${n} Geräte in ihre Räume gesetzt.` : 'Keine passenden Geräte: Räume erst mit Home-Base-Räumen verknüpfen.', n ? 'ok' : 'warn')
         }
-      })
-      el.addEventListener('change', e => {
+      }
+      // A field of the editor was changed (a panel or the dialog "Einstellungen"): take the value over and save.
+      function onChange(e) {
         const t = e.target
         if (t.dataset.size) {
           st.plan[t.dataset.size] = clamp(parseInt(t.value, 10) || 10, t.dataset.size === 'width' ? 6 : 4, t.dataset.size === 'width' ? 80 : 60)
@@ -3582,6 +3744,7 @@
         if (t.dataset.f === 'shadow') { st.plan.shadow = t.checked; save(); renderSVG(); return }
         if (t.dataset.f === 'north') { save(); return }
         if (t.dataset.f === 'devfloor' && st.sel && st.sel.type === 'dev') { moveToFloor(st.sel.id, t.value); return }
+        if (t.dataset.f === 'devtether' && st.sel && st.sel.type === 'dev') { setTether(st.sel.id, t.value); save(); return }
         const it = selItem()
         if (!it) return
         if (t.dataset.f === 'link' && st.sel.type === 'room') {
@@ -3622,14 +3785,16 @@
           if (grp) ungroup(grp.id, id)
           dock(id, it); save(); render()
         }
-      })
+      }
+      el.addEventListener('change', onChange)
       const renameLinked = HO.debounce(async (roomId, name) => {
         try {
           await HO.api(`rooms/${encodeURIComponent(roomId)}/name`, { method: 'PUT', body: { name } })
           if (opts.onRoomsRenamed) opts.onRoomsRenamed()
         } catch (err) { HO.toast(err.message, 'bad') }
       }, 700)
-      el.addEventListener('input', e => {
+      // Typing in a field of the editor (a panel or a dialog): names, address, north and the light of a load follow live.
+      function onInput(e) {
         const t = e.target
         if (t.dataset.f === 'address') { st.plan.address = t.value.slice(0, 120); save(); return }
         if (t.dataset.f === 'home_name') { st.plan.home_name = t.value.slice(0, 40); save(); return }
@@ -3669,7 +3834,8 @@
           renameLinked(r.room_id, t.value)
         }
         save(); renderSVG()
-      })
+      }
+      el.addEventListener('input', onInput)
       // Keys in the editor: undo/redo, Enter and Esc while drawing, Del deletes, Ctrl+A selects everything, arrows
       // move.
       const onKey = e => {
@@ -3777,7 +3943,7 @@
       return {
         // Take over fresh data (devices, rooms, plan, temperature range) and draw – except in the middle of a drag.
         update(data) {
-          if (data.devices) st.devices = data.devices
+          if (data.devices) st.devices = withHubs(data.devices)
           if (data.rooms) st.rooms = data.rooms
           if (data.heatRange !== undefined) st.heatRange = data.heatRange || null
           if (data.plan && !st.editing) openPlan(turnIn(data.plan))
@@ -3787,7 +3953,7 @@
         // Switch the editor on or off: selection and tool start fresh, the sizes are measured anew.
         setEditing(on) {
           if (on) applyTurn(0)     // the editor works on the plan as drawn
-          st.editing = on; st.sel = null; st.msel = []; st.armed = null; st.tool = 'select'; st.draft = null; st.newFloor = null
+          st.editing = on; st.sel = null; st.msel = []; st.armed = null; st.tool = 'select'; st.draft = null
           frame = null; place = null
           tip.classList.add('hidden'); render()
         },
