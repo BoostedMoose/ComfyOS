@@ -112,11 +112,13 @@
   /* The path of one data line from the pieces of its way: every piece {a, b, o} runs from a to b, moved sideways by
      `o` (its place in the band of lines that share the piece; to the side N = direction + 90°). Where the way turns,
      the line turns where the two moved pieces meet; where it runs straight on but its place in the band changes, it
-     steps over at 45° shortly before the joint – as a trace on a circuit board does. */
+     steps over at 45° shortly before the joint – as a trace on a circuit board does. From the way of a device to the
+     grid (its lead, marked `fan`; since 0.43.0) it runs straight on to its place instead: a step there, right at the
+     device, made an S of every line that starts in line with its band. */
   function lanePath(segs) {
     const rows = segs.map(s => {
       const l = dist(s.a, s.b) || 1, t = [(s.b[0] - s.a[0]) / l, (s.b[1] - s.a[1]) / l], n = [-t[1], t[0]]
-      return { t, n, l, a: [s.a[0] + n[0] * s.o, s.a[1] + n[1] * s.o], b: [s.b[0] + n[0] * s.o, s.b[1] + n[1] * s.o] }
+      return { t, n, l, lead: !!s.fan, a: [s.a[0] + n[0] * s.o, s.a[1] + n[1] * s.o], b: [s.b[0] + n[0] * s.o, s.b[1] + n[1] * s.o] }
     })
     if (!rows.length) return []
     const pts = [rows[0].a]
@@ -130,7 +132,8 @@
       const step = Math.abs((q.a[0] - p.b[0]) * p.n[0] + (q.a[1] - p.b[1]) * p.n[1])
       if (step < 1e-6) continue
       const back = Math.min(step + 0.1, p.l * 0.9), keep = Math.min(0.1, back / 2)
-      pts.push([p.b[0] - p.t[0] * back, p.b[1] - p.t[1] * back], [q.a[0] - q.t[0] * keep, q.a[1] - q.t[1] * keep])
+      if (!p.lead) pts.push([p.b[0] - p.t[0] * back, p.b[1] - p.t[1] * back])
+      pts.push([q.a[0] - q.t[0] * keep, q.a[1] - q.t[1] * keep])
     }
     pts.push(rows[rows.length - 1].b)
     return pts
@@ -189,8 +192,38 @@
   const LG_FORM = { 'ceiling-lamp': 'ceiling', 'spot-2': 'spots', 'spot-3': 'spots', 'light-bar': 'bar', 'floor-lamp': 'floor' }
   // the heads of a rail of spots: their places in units of the symbol from its middle, and their radius
   const LG_HEADS = { 'spot-2': { at: [-11, 11], r: 7 }, 'spot-3': { at: [-15.5, 0, 15.5], r: 6.5 } }
+  // from this height up a lamp hangs from the ceiling – on a cord, its data line over the ceiling and down a wall;
+  // below it, it stands on the floor or on furniture (a table lamp, a strip) and its line comes up from the floor
+  // (since 0.43.0). A pendant over a dining table (about 1.6 m) still hangs; a floor lamp has a symbol of its own and
+  // always stands.
+  const LG_HANG_M = 1.5
+  const LG_HALO_W = 0.9       // how far the halo of a line of light reaches beyond its body, in cells (weather_fx LAMP_HALO_W)
+  // pixels per cell of the baked light of a line of light (lgPool): its fade is soft, and its hard edges come from the
+  // outlines it is laid into, so few are enough
+  const LG_RES = 6
   // Metres above the floor in units of the scene.
   const lgUnits = metres => metres / LG_ROOM_M * H
+  // The outline of a slot – the line from a to b, r thick to each side, with round ends – as points of the plan.
+  function lgSlot(a, b, r) {
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]), out = []
+    for (let i = 0; i <= 8; i++) { const u = t - Math.PI / 2 + Math.PI * i / 8; out.push([b[0] + Math.cos(u) * r, b[1] + Math.sin(u) * r]) }
+    for (let i = 0; i <= 8; i++) { const u = t + Math.PI / 2 + Math.PI * i / 8; out.push([a[0] + Math.cos(u) * r, a[1] + Math.sin(u) * r]) }
+    return out
+  }
+  // The outline of a rounded rectangle around o, turned by t – `l` long and `w` thick to each side, its corners `c`
+  // round (a slot when c = w) – as points of the plan: the body of a light bar as floorplan_symbols lays it out.
+  function lgRound(o, t, l, w, c) {
+    const cs = Math.cos(t), sn = Math.sin(t), out = []
+    c = Math.min(c, l, w)
+    for (let q = 0; q < 4; q++) {
+      const cx = (q === 0 || q === 3 ? 1 : -1) * (l - c), cy = (q < 2 ? 1 : -1) * (w - c)
+      for (let i = 0; i <= 4; i++) {
+        const u = (q + i / 4) * Math.PI / 2, lx = cx + Math.cos(u) * c, ly = cy + Math.sin(u) * c
+        out.push([o[0] + lx * cs - ly * sn, o[1] + lx * sn + ly * cs])
+      }
+    }
+    return out
+  }
   /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height) at (x, y): `form`,
      its height `z` (scene units) and `metres` (`std` = the standard of its form, `custom` = a height of its own is
      stored), `src` = where its light comes from, `lights` = the places it is cast from ({p, j, t}: the point, its
@@ -209,10 +242,38 @@
     const metres = clamp(stored == null ? std : stored, LG_MIN_M, LG_ROOM_M), z = lgUnits(metres)
     const f = { form, std, metres, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * z / H }
     if (form === 'ceiling') f.r = 11 * m
-    else if (form === 'floor') { f.src = at(8, -8); f.base = at(-12, 12); f.r = 10 * m }
-    else if (form === 'bar') { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m }
-    else if (form === 'spots') { f.heads = LG_HEADS[key].at.map(u => at(u, 0)); f.r = LG_HEADS[key].r * m; f.pool = 0.2 + 0.28 * z / H }
-    if (form === 'bar') {
+    else if (form === 'floor') { f.src = at(8, -8); f.base = at(-12, 12); f.r = 10 * m; f.foot = 5.5 * m }
+    // (narrower than drawn, a bar grows thicker as the plan lays it out: its slot opens at the middle – floorplan_symbols)
+    else if (form === 'bar') { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m + 10.5 * (k - m) }
+    else if (form === 'spots') {
+      f.heads = LG_HEADS[key].at.map(u => at(u, 0)); f.r = LG_HEADS[key].r * m; f.pool = 0.2 + 0.28 * z / H
+      f.rail = lgSlot(f.heads[0], f.heads[f.heads.length - 1], 2 * m)     // the rail of the plan, 4 units thick
+    }
+    /* Since 0.43.0: whether it hangs from the ceiling (`hang`; a floor lamp never, any other from LG_HANG_M up), and
+       the source of its light as the floor plan casts it (weather_fx lampSource): a bar – and a ceiling light drawn
+       long – from a line of light `core` long to each side of its middle along `turn`, `seed` thick (half the shorter
+       side of the symbol), a ceiling light from its disc, a floor lamp from its shade; `seed` 0 = the standard of a
+       pendant. A line of light has its outline `body`, the outline of its halo `halo` and its inner glow `glow`. */
+    f.hang = form !== 'floor' && metres > LG_HANG_M - 0.005
+    f.seed = form === 'floor' ? f.r : 0; f.core = 0; f.turn = turn
+    if (form === 'bar' || form === 'ceiling') {
+      f.seed = Math.min(hw, hh); f.core = Math.max(hw, hh) - f.seed
+      if (hh > hw) f.turn += Math.PI / 2
+      if (f.core < 0.15) f.core = 0
+      // a ceiling light drawn long is a slot as in the plan: its ends where the round ends of the slot have their middle
+      if (form === 'ceiling' && f.core) { const ux = Math.cos(f.turn) * f.core, uy = Math.sin(f.turn) * f.core; f.a = [x - ux, y - uy]; f.b = [x + ux, y + uy] }
+    }
+    if (f.a) {
+      // the body as the plan draws it: a slot – a bar narrower than drawn a rounded rectangle whose corners keep their
+      // radius (floorplan_symbols rectPath; a slot there would reach far beyond its ends) –, the halo around it;
+      // `side` = the two points across its middle (how thick it looks on the canvas); `ang`/`half` = the way its
+      // colours run, from one end of the symbol to the other (also when its light runs across it: lgPool)
+      const t = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]), c = form === 'bar' ? 3.5 * m : f.r, l = dist(f.a, f.b) / 2 + c
+      const box = w => lgRound(f.src, t, l + w, f.r + w, c + w)
+      f.body = box(0); f.halo = box(LG_HALO_W); f.glow = box(LG_HALO_W / 2); f.ang = t; f.half = l
+      f.side = [[x - Math.sin(t) * f.r, y + Math.cos(t) * f.r], [x + Math.sin(t) * f.r, y - Math.cos(t) * f.r]]
+    }
+    if (f.a) {
       const n = clamp(Math.round(dist(f.a, f.b) * 2) + 1, 3, 7)
       for (let i = 0; i < n; i++) { const t = i / (n - 1); f.lights.push({ p: [mix(f.a[0], f.b[0], t), mix(f.a[1], f.b[1], t)], j: i, t }) }
     } else if (form === 'spots') f.heads.forEach((p, i) => f.lights.push({ p, j: i, t: f.heads.length > 1 ? i / (f.heads.length - 1) : 0.5 }))
@@ -226,6 +287,10 @@
     n.lg = lgFixture(q, n.x, n.y); n.lgAt = q || {}
     n.z = n.zb + n.lg.z
   }
+  // Where a node is in the plan for what points at it (the leader, a satellite line, a ring, a comet, a tap): a lamp
+  // at its light – a floor lamp at its shade, not at the middle of its symbol –, any other node at its place. Its
+  // height is always n.z, the one height the lamp has (since 0.43.0).
+  const lgSrc = n => n.lg ? n.lg.src : [n.x, n.y]
   // Where the light of a lamp lies on another floor while the floors are apart (drawStorey): [x, y, radius] – one
   // round glow, three along a bar, a small one under every spot.
   function lgSpots(n) {
@@ -583,7 +648,10 @@
   const STEP = 0.5
   const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1]
   const DIRS = [5, 6, 7, 4, -1, 0, 3, 2, 1]      // direction by the step in rows and columns: (row + 1) * 3 + column + 1
-  const BEND = [0, 0.35, 1, 5]                   // what a turn by 0°, 45°, 90° and 135° costs – a line turns rarely and never back
+  // what a turn by 0°, 45°, 90° and 135° costs – a line turns rarely and never back. 0.35, 1, 5 up to 0.42.0: a jog
+  // aside and back (two turns of 45°) cost less than a few cells near a wall, so lines dodged instead of running
+  // straight on (wish of the operator: simpler routes, fewer kinks)
+  const BEND = [0, 1, 2, 8]
   // what a point outside the outline costs (30–40 before 0.42.0): any way round inside is cheaper; a device in the
   // garden still finds its door
   const RT_OUTSIDE = 400
@@ -595,14 +663,15 @@
      much (a line stays in the home; a device in the garden still finds its door); `clear` = how far the nearest
      wall is; `cut` = this step crosses a wall;
      `hub` = the hub that stands here (a line of another hub goes around it). `use` and `lane` are filled by the
-     routes: which lines share a step, and where each of them lies in that band. A very large plan gets a wider grid. */
+     routes: which lines share a step, and where each of them lies in that band (`side`: how far the walls lie to
+     either side of a step, rtSide). A very large plan gets a wider grid. */
   function buildGrid(M) {
     let s = STEP
     const count = () => (Math.ceil((M.box[2] - M.box[0] + 4) / s) + 1) * (Math.ceil((M.box[3] - M.box[1] + 4) / s) + 1)
     while (count() > 30000) s *= 2
     const x0 = Math.floor((M.box[0] - 2) / s), y0 = Math.floor((M.box[1] - 2) / s)
     const nx = Math.ceil((M.box[2] + 2) / s) - x0 + 1, ny = Math.ceil((M.box[3] + 2) / s) - y0 + 1, n = nx * ny
-    const G = { s, nx, ny, n, pen: new Float32Array(n), cut: new Uint8Array(n * 8), hub: new Array(n), use: {}, lane: {},
+    const G = { s, nx, ny, n, pen: new Float32Array(n), cut: new Uint8Array(n * 8), hub: new Array(n), use: {}, lane: {}, side: {},
       cost: new Float64Array(n * 8), from: new Int32Array(n * 8) }
     G.at = i => [(x0 + i % nx) * s, (y0 + Math.floor(i / nx)) * s]
     G.near = p => clamp(Math.round(p[0] / s) - x0, 0, nx - 1) + clamp(Math.round(p[1] / s) - y0, 0, ny - 1) * nx
@@ -621,7 +690,9 @@
       // (outside is outside since 0.42.0: up to 0.41.0 a point up to 0.3 beyond the outline counted as inside, so a
       // line could run along the outer side of a wall between two doors)
       const inside = M.faces.some(f => inPoly(f.poly, p) || dist(wallPoint(f.poly, p), p) < 0.05)
-      G.pen[i] = (least < 0.12 ? WALL : least < 0.45 ? 3 : least < 0.95 ? 0.5 : 0) + (inside ? 0 : RT_OUTSIDE)
+      // (near a wall 0.15 since 0.43.0, 0.5 before: a door near the corner of a room sent its lines aside right
+      // behind it, away from the wall they then ran along)
+      G.pen[i] = (least < 0.12 ? WALL : least < 0.45 ? 3 : least < 0.95 ? 0.15 : 0) + (inside ? 0 : RT_OUTSIDE)
     }
     for (let i = 0; i < n; i++) {
       if (clear[i] > s * 1.5) continue
@@ -686,7 +757,7 @@
   /* The cheapest way over the grid from one of the `seeds` ({s: point * 8 + direction, c: cost so far}) to the tree of
      a line (`net`: `far` = way from a point of the tree to its hub, -1 = not in the tree; `par` = the next point
      towards the hub). A way pays its length, every turn (BEND), walls and the outside (`pen`, `cut`) – and less where
-     lines already run: half on a step a line of the same hub uses, a little less beside any other line. So lines
+     lines already run: about a third on a step a line of the same hub uses, a little less on any other line. So lines
      gather into bands instead of each going its own way. It ends where it first meets the tree – at the point from
      which the rest of the way, along the tree, is short. `own` = a hub the way may start at. Returns the points of
      the way and the seed it began with, or null. */
@@ -737,7 +808,8 @@
         // through a door only straight on: straight into it, straight out of it (since 0.42.0)
         if (t && (G.doorIn[s] || G.door[i * 8 + e])) continue
         const j = x + y * nx, u = G.use[e < 4 ? i * 4 + e : j * 4 + e - 4], h = G.hub[j]
-        const share = !u ? 1 : u.some(o => o.hubId === net.hubId) ? 0.5 : 0.8
+        // (0.35 and 0.7 since 0.43.0, 0.5 and 0.8 before: the lines of one hub keep to one trunk per direction)
+        const share = !u ? 1 : u.some(o => o.hubId === net.hubId) ? 0.35 : 0.7
         const next = c + (e & 1 ? 1.4142 : 1) * G.s * share + BEND[t] + G.pen[j] + (G.cut[i * 8 + e] ? WALL : 0) + (h && h !== net.hubId && h !== own ? 6 : 0)
         if (next < cost[j * 8 + e]) { cost[j * 8 + e] = next; from[j * 8 + e] = s; push(next, j * 8 + e) }
       }
@@ -799,6 +871,29 @@
       if (!best || score < best.score) best = { score, j, hit, p }
     }
     return best && { wall: best.hit, seeds: [{ s: best.j * 8 + (into + 4) % 8, c: dist(best.p, best.hit), pts: [best.hit, best.p] }] }
+  }
+  /* The way of a data line between its device and the floor (since 0.43.0 by the height of a lamp; before, part of
+     lay()): a device at the ceiling – a smoke detector, a lamp that hangs (lgFixture `hang`) – climbs from the device
+     to the ceiling, crosses it to its wall and comes down there (`climb`); a lamp that stands is reached from the floor
+     and its line ends at its height – a floor lamp along its pole. `n.way` = what lay() laid ({flat: on the floor from
+     its foot, tail: at the hub}); sets n.climb (drawn with the line), n.flat and n.path. A lamp set below LG_HANG_M in
+     "Lampen ausrichten" keeps the way laid for the ceiling until it is saved: down at the lamp, then along the floor
+     to where its line leaves the wall. */
+  function stemOf(n) {
+    const flat = n.way.flat, f = n.lg, wall = !!n.ceil && !!n.wall && flat.length > 2
+    let down = [[n.x, n.y, n.z], [n.x, n.y, ZF]]
+    n.climb = null; n.flat = flat
+    if (wall && (!f || f.hang)) {
+      const top = doglegs([n.x, n.y], n.wall)[0].map(q => [q[0], q[1], H])
+      n.climb = down = roundPath([[n.x, n.y, n.z]].concat(top, [[n.wall[0], n.wall[1], ZF], [flat[1][0], flat[1][1], ZF]]), 0.4)
+      n.flat = flat.slice(1)
+    } else if (wall) {
+      n.climb = lift(doglegs([n.x, n.y], n.wall)[0], ZF)
+      down = [[n.x, n.y, n.z]].concat(n.climb)
+    } else if (f && f.form === 'floor') {
+      down = roundPath([[f.src[0], f.src[1], n.z], [f.base[0], f.base[1], n.zb + f.z * 0.72], [f.base[0], f.base[1], ZF]], 0.5).concat([[flat[0][0], flat[0][1], ZF]])
+    }
+    n.path = measured(down.concat(lift(n.flat, ZF).slice(1), n.way.tail))
   }
   /* Where the lines of a riser step onto the grid on this floor (since 0.42.0): a grid point in front of its place in
      the wall – head-on where it can – on the side of the wall where most of the lines it serves start (`targets`:
@@ -864,12 +959,32 @@
     }
     return out
   }
+  /* A path on the floor without pieces of 0.05 or less (since 0.43.0): where such a piece lies between two others –
+     left where the places of a line in three bands nearly meet – its neighbours meet where their lines cross, so
+     both keep their direction. (tidy() dropped one of its points, and the next piece ran askew – through a door up
+     to about 1°.) */
+  function rtTidy(raw) {
+    const pts = raw.slice()
+    for (let i = 1; i < pts.length; i++) {
+      if (span(pts[i - 1], pts[i]) > 0.05) continue
+      const a = pts[i - 2], b = pts[i - 1], c = pts[i], d = pts[i + 1]
+      let x = null
+      if (a && d) {
+        const u = [b[0] - a[0], b[1] - a[1]], v = [d[0] - c[0], d[1] - c[1]], den = u[0] * v[1] - u[1] * v[0]
+        if (Math.abs(den) > 1e-9) { const t = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / den; x = [a[0] + u[0] * t, a[1] + u[1] * t] }
+      }
+      if (x && dist(x, b) < 0.1 && dist(x, c) < 0.1) pts.splice(i - 1, 2, x)
+      else pts.splice(i, 1)
+      i--
+    }
+    return pts
+  }
   /* Round the corners of a data line on the floor (since 0.42.0; roundPath before): no curve reaches into a door or
      passage the line passes – there it crosses straight and at a right angle – and a curve that would leave the home
      or cut a wall gets a smaller radius, down to a sharp corner. (Up to 0.41.0 a curve of a line around the corner of
      a notch in the outline could cut through the outside.) */
   function rtRound(M, raw, r) {
-    const pts = tidy(raw)
+    const pts = rtTidy(raw)
     if (pts.length < 3) return pts
     const gates = pts.map((b, i) => i ? (M.gaps || []).map(o => crossing(pts[i - 1], b, o.a, o.b)).filter(Boolean) : [])
     const out = [pts[0]]
@@ -897,6 +1012,76 @@
       out = p.slice(0, i).concat([[mix(a[0], b[0], t), mix(a[1], b[1], t)]])
     }
     return atStart ? out.reverse() : out
+  }
+  // A straight line of steps that lines use (`keys`, in order) cut into runs (since 0.43.0): one run from end to end,
+  // unless it passes more than one door or passage – a further one begins a new run at its first step.
+  function rtRuns(G, keys) {
+    const runs = [[]]
+    let gate = null
+    for (const k of keys) {
+      const g = G.gate[k]
+      if (g != null && gate != null && g !== gate) runs.push([])
+      if (g != null) gate = g
+      runs[runs.length - 1].push(k)
+    }
+    return runs
+  }
+  // How far the walls lie to either side of a step (`key` = grid point × 4 + direction 0…3): [to the side N, to the
+  // other side], the least of its two ends and its middle, looked for up to 2 cells; worked out once per step.
+  function rtSide(G, M, key) {
+    if (G.side[key]) return G.side[key]
+    const d = key % 4, a = G.at(Math.floor(key / 4)), l = Math.hypot(DX[d], DY[d]), N = [-DY[d] / l, DX[d] / l], out = [2, 2]
+    for (const t of [0, 0.5, 1]) {
+      const p = [a[0] + DX[d] * G.s * t, a[1] + DY[d] * G.s * t]
+      for (let k = 0; k < 2; k++) {
+        const q = [p[0] + N[0] * (k ? -2 : 2), p[1] + N[1] * (k ? -2 : 2)]
+        for (const g of M.solid) { const x = crossing(p, q, [g[0], g[1]], [g[2], g[3]]); if (x) out[k] = Math.min(out[k], dist(p, x)) }
+      }
+    }
+    return (G.side[key] = out)
+  }
+  /* The tracks of the lines in one run of steps (since 0.43.0; `band[key]` = the lines of a step in their order
+     across it) into G.lane: every line one track for the whole run, ordered by where it lies on average; the lines
+     that pass the door of the run lie around its middle (G.shift), the others beside them. Where the run is too
+     narrow anywhere – in the door (G.wide), between walls to its sides (`rtSide`) – the whole band draws together,
+     so that it keeps 0.1 from them on every step without stepping aside. */
+  function rtLanes(G, M, band, run) {
+    const sum = {}, count = {}, at = {}, thru = {}, low = [], high = []
+    let door = -1
+    for (const key of run) {
+      const all = band[key]
+      if (door < 0 && G.gate[key] != null) door = key
+      all.forEach((x, n) => { sum[x.i] = (sum[x.i] || 0) + (all.length > 1 ? n / (all.length - 1) : 0.5); count[x.i] = (count[x.i] || 0) + 1 })
+    }
+    const shift = door < 0 ? 0 : G.shift[door]
+    const ids = Object.keys(sum).map(Number).sort((x, y) => sum[x] / count[x] - sum[y] / count[y] || x - y)
+    // in a door only the lines that pass it lie around its middle; one that only comes up to it (it meets its tree
+    // there) takes a track beside them, on its side of the band
+    if (door >= 0) for (const key of run) if (G.door[Math.floor(key / 4) * 8 + key % 4]) band[key].forEach(x => { thru[x.i] = 1 })
+    const mid = door >= 0 ? ids.filter(id => thru[id]) : ids
+    if (door >= 0) { let seen = 0; for (const id of ids) { if (thru[id]) seen++; else (seen * 2 < mid.length ? low : high).push(id) } }
+    mid.forEach((id, n) => { at[id] = n - (mid.length - 1) / 2 })
+    low.reverse().forEach((id, q) => { at[id] = -((mid.length - 1) / 2 + 1 + q) })
+    high.forEach((id, q) => { at[id] = (mid.length - 1) / 2 + 1 + q })
+    // how far the band may spread: on every step each of its lines keeps 0.1 from what bounds it there – the jambs
+    // around the middle of a door, elsewhere the walls to either side of the grid line (the band lies `shift` beside
+    // it). Measured sideways, so a wall the run heads for (it turns there) does not draw it together; the cheap
+    // round clearance (G.clear) first, the side only where that one is too small.
+    let f = 1
+    for (const key of run) {
+      const a = Math.floor(key / 4), b = a + DX[key % 4] + DY[key % 4] * G.nx, gate = G.gate[key] != null
+      const near = (gate ? G.wide[key] : Math.min(G.clear[a], G.clear[b]) - Math.abs(shift)) - 0.1
+      let side = null
+      for (const x of band[key]) {
+        const o = at[x.i] * PITCH
+        if (!o || Math.abs(o) <= near) continue
+        if (gate) { f = Math.min(f, near / Math.abs(o)); continue }
+        side = side || rtSide(G, M, key)
+        f = Math.min(f, (o > 0 ? side[0] - 0.1 - shift : side[1] - 0.1 + shift) / Math.abs(o))
+      }
+    }
+    const pitch = PITCH * clamp(f, 0.15, 1)
+    for (const key of run) { const lane = G.lane[key] = {}; band[key].forEach(x => { lane[x.i] = at[x.i] * pitch + shift }) }
   }
   /* The data lines, laid like the traces of a circuit board – on the floor. Every hub has one line per kind of device
      (one for the lamps, one for the thermostats, …; since 0.40.1), every device branches off the line of its kind,
@@ -960,7 +1145,8 @@
         M.lineOf[d.id] = L
         L.hubId = hub.id                 // the node its line ends at (one for all hubs of a group)
         L.via = h                        // the hub itself
-        L.ceil = !!CEILING[d.kind] && !!L.face && !(n.lg && n.lg.form === 'floor')   // a floor lamp stands on the floor (0.42.0)
+        // a floor lamp stands on the floor (0.42.0), and so does every lamp below LG_HANG_M (0.43.0, lgFixture `hang`)
+        L.ceil = !!CEILING[d.kind] && !!L.face && !(n.lg && !n.lg.hang)
         M.lines.push(L)
         netOf(hub, d.kind || 'device').lines.push(L)
       }
@@ -1023,47 +1209,34 @@
       const fwd = G.use[key].filter(x => x.par[a] === b).sort((x, y) => sideOf(x, y, a, b))
       band[key] = fwd.concat(G.use[key].filter(x => x.par[a] !== b).sort((x, y) => sideOf(x, y, b, a)).reverse())
     }
-    // Is a wall close to this step (a door)? There the band draws together so that it fits.
-    const narrow = key => { const a = Math.floor(key / 4); return Math.min(G.clear[a], G.clear[a + DX[key % 4] + DY[key % 4] * G.nx]) < 0.6 }
     /* The place of every line in its band is fixed along a whole straight run (steps in one line, one after the
-       other; a door is a run of its own): every line that uses the run anywhere has one track in it – ordered by where
-       it lies in the bands of its steps on average – and keeps it from end to end. So a line that joins or leaves
-       moves nobody else aside (the first build of 0.41.0 packed every step anew: a band wobbled wherever it grew). */
-    // Since 0.42.0 the passage through a door (G.gate) is a run of its own: there the band lies around the middle of
-    // the opening (G.shift) and fits into it (G.wide).
-    const kindOf = key => G.gate[key] != null ? 'g' + G.gate[key] : narrow(key) ? 'n' : ''
+       other): every line that uses the run anywhere has one track in it – ordered by where it lies in the bands of its
+       steps on average – and keeps it from end to end. So a line that joins or leaves moves nobody else aside (the
+       first build of 0.41.0 packed every step anew: a band wobbled wherever it grew).
+       Since 0.43.0 (wish of the operator: simpler routes) a door or passage (G.gate) and a narrow place no longer
+       make a run of their own – each border of such a run set the band anew and every line stepped sideways there
+       and back (an S-bend after every door, a band that widened and narrowed). Now the band around the middle of a
+       door (G.shift) holds along the whole straight run it lies on, and where the band must draw together to fit
+       (into a door: G.wide, between walls: rtSide) it does so along the whole run. A run ends only where a second
+       door comes up on the same straight line (`rtRuns`). */
     const done = {}
     for (const first of Object.keys(band)) {
       if (done[first]) continue
-      const d = first % 4, step = (DX[d] + DY[d] * G.nx) * 4, tight = kindOf(first), run = [], sum = {}, count = {}, at = {}
-      let k = +first, room = 9
-      while (band[k - step] && kindOf(k - step) === tight) k -= step
-      for (; band[k] && kindOf(k) === tight; k += step) { run.push(k); done[k] = true }
-      for (const key of run) {
-        const a = Math.floor(key / 4), all = band[key]
-        room = Math.min(room, G.clear[a], G.clear[a + step / 4])
-        all.forEach((x, n) => { sum[x.i] = (sum[x.i] || 0) + (all.length > 1 ? n / (all.length - 1) : 0.5); count[x.i] = (count[x.i] || 0) + 1 })
-      }
-      const door = G.gate[run[0]] != null, shift = door ? G.shift[run[0]] : 0
-      if (door) room = G.wide[run[0]]
-      const ids = Object.keys(sum).map(Number).sort((x, y) => sum[x] / count[x] - sum[y] / count[y] || x - y)
-      // in a door only the lines that pass it lie around its middle; one that only comes up to it (it meets its tree
-      // there) takes a track beside them, on its side of the band
-      const thru = {}, low = [], high = []
-      if (door) for (const key of run) if (G.door[Math.floor(key / 4) * 8 + key % 4]) band[key].forEach(x => { thru[x.i] = 1 })
-      const mid = door ? ids.filter(id => thru[id]) : ids
-      if (door) { let seen = 0; for (const id of ids) { if (thru[id]) seen++; else (seen * 2 < mid.length ? low : high).push(id) } }
-      const half = ((mid.length - 1) / 2 + Math.max(low.length, high.length)) * PITCH, pitch = half > room - 0.1 ? PITCH * Math.max(0.15, (room - 0.1) / half) : PITCH
-      mid.forEach((id, n) => { at[id] = (n - (mid.length - 1) / 2) * pitch + shift })
-      low.reverse().forEach((id, q) => { at[id] = shift - ((mid.length - 1) / 2 + 1 + q) * pitch })
-      high.forEach((id, q) => { at[id] = shift + ((mid.length - 1) / 2 + 1 + q) * pitch })
-      for (const key of run) { const lane = G.lane[key] = {}; band[key].forEach(x => { lane[x.i] = at[x.i] }) }
+      const d = first % 4, step = (DX[d] + DY[d] * G.nx) * 4
+      let k = +first
+      while (band[k - step]) k -= step
+      const keys = []
+      for (; band[k]; k += step) { keys.push(k); done[k] = true }
+      for (const run of rtRuns(G, keys)) rtLanes(G, M, band, run)
     }
     // Lay the path of one device: from its foot onto the grid, along its tree in its place of every band, to the rim
     // of its hub. The path of a ceiling device comes down its wall and turns onto the floor in a curve.
     const lay = (net, n) => {
       const hub = net.hub, end = net.end, segs = []
-      for (let i = 1; i < n.lead.length; i++) if (dist(n.lead[i - 1], n.lead[i]) > 0.01) segs.push({ a: n.lead[i - 1], b: n.lead[i], o: 0, d: -1 })
+      // (a line may run askew into its band from a device on the floor – not from a wall it comes down or a riser,
+      // which it leaves head-on, nor from a device in a door or passage, which it leaves square)
+      const fan = !n.wall && !(M.gaps || []).some(o => dist(n.foot, segPoint(n.foot, [o.a[0], o.a[1], o.b[0], o.b[1]])) < 0.3)
+      for (let i = 1; i < n.lead.length; i++) if (dist(n.lead[i - 1], n.lead[i]) > 0.01) segs.push({ a: n.lead[i - 1], b: n.lead[i], o: 0, d: -1, fan })
       for (let a = n.start, guard = 0; a >= 0 && net.par[a] >= 0 && guard < G.n; a = net.par[a], guard++) {
         const b = net.par[a], d = dirOf(G, a, b), lam = G.lane[d < 4 ? a * 4 + d : b * 4 + d - 4][net.i], o = d < 4 ? lam : -lam
         const last = segs[segs.length - 1]
@@ -1078,17 +1251,13 @@
       let flat = null
       for (const f of [1, 0.5, 0]) { flat = rtRound(M, rawOf(f), TURN); if (rtNoWorse(rtOut(M, flat), base)) break }
       if (!hub.gate) flat = rtRim(flat, [hub.x, hub.y])
-      n.climb = null
-      if (n.ceil && n.wall && flat.length > 2) {
-        const top = doglegs([n.x, n.y], n.wall)[0].map(q => [q[0], q[1], H])
-        n.climb = roundPath([[n.x, n.y, n.z]].concat(top, [[n.wall[0], n.wall[1], ZF], [flat[1][0], flat[1][1], ZF]]), 0.4)
-        flat = flat.slice(1)
-      }
-      n.flat = flat
       // to a hub of another floor the dots go on up or down its riser and along its feed to the hub
       const r = net.run, tail = !hub.gate ? [[hub.x, hub.y, hub.z]] : !r ? [[end[0], end[1], hub.zb + ZF], [hub.x, hub.y, hub.z]]
         : rtClimb(r, here, r.home, here).slice(1).concat(lift(r.feed.slice().reverse(), hub.zb + ZF).slice(1), [[hub.x, hub.y, hub.z]])
-      n.path = measured((n.climb || [[n.x, n.y, n.z], [n.x, n.y, ZF]]).concat(lift(flat, ZF).slice(1), tail))
+      // the way between the device and the floor – over the ceiling and down its wall, or up from the floor to a lamp
+      // that stands (stemOf, since 0.43.0; a new height in "Lampen ausrichten" lays it again from `way`)
+      n.way = { flat, tail }
+      stemOf(n)
       if (n.run === undefined) n.run = net.run     // (the line of a hub to ComfyOS knows its own riser already)
     }
     for (const net of order) for (const n of net.lines) lay(net, n)
@@ -1139,7 +1308,7 @@
 
   /* ---------- Mount the scene into an element. opts: plan, devices, rooms, weather (fx of the weather), geo, marks (what stands at its time on the ring), pad
      (function: pixels the controls of the frame cover), floor (id of the floor shown first), facts (the satellites) and
-     callbacks (onFloor, onDevice, onGroup, onFact). Returns the controller: update(data), signal(liveMessage), fit(), destroy(). */
+     callbacks (onFloor, onDevice, onGroup, onRoom, onFact – the dialog openers return their sheet). Returns the controller: update(data), signal(liveMessage), fit(), destroy(). */
   function mount(el, opts) {
     const st = { plan: opts.plan || {}, devices: opts.devices || [], rooms: opts.rooms || [], weather: opts.weather || null, geo: opts.geo || null,
       facts: opts.facts || [], marks: opts.marks || [], flows: [], floorId: opts.floor || '', sel: null, planRef: null, planSig: '', key: '' }
@@ -1348,22 +1517,26 @@
     }
     // Wind as short streaks that drift across the scene in its direction – more of them the harder it blows. Since
     // 0.42.0 only a hint for when the weather of the scene is not drawn (not licensed or switched off): the weather has
-    // wind lines of its own.
+    // wind lines of its own. Since 0.43.0 they keep to the ground level and pass beside the home, never through it.
     function drawWind(now) {
       const w = st.weather, speed = w && +w.wind_kmh
       if (REDUCED || low || !speed || speed < 4 || (wx && wx.active())) return
       const deg = (+w.wind_dir || 0) + 180 + (+st.plan.north || 0), a = deg * Math.PI / 180, vx = Math.sin(a), vy = -Math.cos(a)
-      const n = clamp(Math.round(speed / 3), 2, 14), r = M.ring
+      const n = clamp(Math.round(speed / 3), 2, 14), r = M.ring, gz = -(M.floor.level || 0) * (STOREY + SPREAD * boom)
+      // half the width of the home across the wind, with a margin: the streaks run outside it
+      const bw = (Math.abs(vy) * (M.box[2] - M.box[0]) + Math.abs(vx) * (M.box[3] - M.box[1])) / 2 + 0.8, room = Math.max(0.5, r * 0.9 - bw)
       for (let i = 0; i < n; i++) {
-        const seed = i * 97.31, f = ((now / 1000 * (0.05 + speed / 900) + seed) % 1), across = ((seed * 7.7) % 2 - 1) * r * 0.9
-        const s = (f * 2 - 1) * r, z = 0.4 + (seed % 5), x = M.cx + vx * s - vy * across, y = M.cy + vy * s + vx * across, len = 1 + speed / 18
+        const seed = i * 97.31, f = ((now / 1000 * (0.05 + speed / 900) + seed) % 1), c = (seed * 7.7) % 2 - 1
+        const across = (c < 0 ? -1 : 1) * (bw + Math.abs(c) * room)
+        const s = (f * 2 - 1) * r, z = gz + 0.4 + (seed % 2.4), x = M.cx + vx * s - vy * across, y = M.cy + vy * s + vx * across, len = 1 + speed / 18
         line([[x, y, z], [x + vx * len, y + vy * len, z]], null, ink('text', 0.2 * Math.sin(f * Math.PI)), 1)
       }
     }
     /* ----- the weather of the scene (since 0.42.0, spatial_weather.js): precipitation, wind, clouds, fog, lightning, the
        ground, sun and moon and the light through the windows – in the world of the scene, projected with its camera.
        Three passes around the home (ground before the ring of the day, `back` before the home, `front` after it) and
-       `inside` on the floor shown. */
+       `inside` on the floor shown; since 0.43.0 `grid` lays the ground plane with its dot grid – after the floors below
+       the one shown (stage 0) or, a cellar shown, over its floors (stage 1) – also without weather. */
     const wxCamera = { cx: 0, cy: 0, s: 1, cyaw: 1, syaw: 0, cel: 1, sel: 0, ox: 0, oy: 0, lift: 0, boom: 0, dist: DIST, dpr: 1, W: 0, H: 0 }
     // The camera of this frame as the weather projects with it (as P, without the storeys pulled apart – the weather
     // counts them itself); one object, filled anew every frame.
@@ -1462,11 +1635,71 @@
        pendant at its node, as before. */
     const fixOf = n => n.lg || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, pool: 1 }))
     // The fade of a light around (x, y) in the colour c, seen from a plane `dz` below the lamp, for a pool of the size
-    // `s` (1 = a pendant at the standard height; lower hangs tighter, a spot is small).
-    function lgGrad(x, y, dz, c, s) {
-      const far = (LC.REACH + LC.SEED) * s, g = ctx.createRadialGradient(x, y, 0, x, y, far)
-      for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - LC.SEED * s) / s))) }
+    // `s` (1 = a pendant at the standard height; lower hangs tighter, a spot is small), from a source `seed` wide (the
+    // disc of a ceiling light, the shade of a floor lamp – as the floor plan casts them; since 0.43.0).
+    function lgGrad(x, y, dz, c, s, seed) {
+      const far = (LC.REACH + seed) * s, g = ctx.createRadialGradient(x, y, 0, x, y, far)
+      for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - seed * s) / s))) }
       return g
+    }
+    // The source width of a lamp's light (lgFixture `seed`; 0 = the small disc of a pendant, as in the floor plan).
+    const lgSeed = f => f.seed || LC.SEED
+    // One colour, or the colours of a lamp as a gradient from a to b on the canvas g, laid out by the gradient mode of
+    // the strip as in the floor plan (weather_fx paint): hard bands when pixelated or segmented, out and back when
+    // mirrored, else blended (since 0.43.0).
+    function lgPaint(g, cols, a, b, gmode) {
+      if (cols.length === 1) return rgba(cols[0], 1)
+      const list = gmode === 'interpolated_palette_mirrored' ? cols.concat(cols.slice(0, -1).reverse()) : cols, gr = g.createLinearGradient(a[0], a[1], b[0], b[1])
+      if (gmode === 'random_pixelated' || gmode === 'segmented_palette') list.forEach((c, i) => { gr.addColorStop(i / list.length, rgba(c, 1)); gr.addColorStop((i + 1) / list.length - 0.001, rgba(c, 1)) })
+      else list.forEach((c, i) => gr.addColorStop(i / (list.length - 1), rgba(c, 1)))
+      return gr
+    }
+    /* The light of a lamp with a line of light (`f.core`: a bar, a ceiling light drawn long) as the floor plan casts it
+       (weather_fx lampSource/falloffOf; since 0.43.0 – before, round pools from points along it, which left a long
+       bar about half the light along its length): the fade around the line, `seed` thick, seen from the layer `layer`
+       (0 = the floor), in the colours along the lamp. Baked in the frame of the line – white, then tinted – only when
+       its shape, height or colours change: {pat (laid by lgShed), w, h (plan units), cv}. */
+    function lgPool(m, layer) {
+      const f = fixOf(m.n), s = f.pool, dz = layer ? f.z * (1 - layer / 4) : 0, cols = m.all || m.draw
+      const pools = m.pools || (m.pools = {}), p = pools[layer] || (pools[layer] = { white: document.createElement('canvas'), cv: document.createElement('canvas'), shape: '', key: '' })
+      const shape = [f.core, f.seed, s, dz].map(v => Math.round(v * 20)).join()
+      if (p.shape !== shape) {
+        const ex = f.core + f.seed + LC.REACH * s, ey = f.seed + LC.REACH * s, seed = f.seed * s
+        const cw = Math.max(2, Math.ceil(2 * ex * LG_RES)), ch = Math.max(2, Math.ceil(2 * ey * LG_RES))
+        p.white.width = p.cv.width = cw; p.white.height = p.cv.height = ch
+        const g = p.white.getContext('2d'), img = g.createImageData(cw, ch)
+        for (let y = 0; y < ch; y++) {
+          const py = (y + 0.5) * 2 * ey / ch - ey
+          for (let x = 0; x < cw; x++) {
+            const px = Math.max(0, Math.abs((x + 0.5) * 2 * ex / cw - ex) - f.core), at = (y * cw + x) * 4
+            img.data[at] = img.data[at + 1] = img.data[at + 2] = 255
+            img.data[at + 3] = Math.round(255 * fall(Math.max(0, Math.hypot(px, py, dz) - seed) / s))
+          }
+        }
+        g.putImageData(img, 0, 0)
+        p.shape = shape; p.w = 2 * ex; p.h = 2 * ey; p.key = ''
+      }
+      const key = (m.gmode || '') + '|' + cols.map(c => c.map(v => Math.round(v / 4)).join()).join('|')
+      if (p.key !== key) {
+        // the colours run from one end of the symbol to the other, as in the floor plan (weather_fx axisOf) – along the
+        // line of light, or across it where a narrow bar casts its light across
+        const g = p.cv.getContext('2d'), cw = p.cv.width, ch = p.cv.height, d = f.ang - f.turn
+        const ux = Math.cos(d) * f.half / p.w * cw, uy = Math.sin(d) * f.half / p.h * ch
+        g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch); g.drawImage(p.white, 0, 0)
+        g.globalCompositeOperation = 'source-in'; g.fillStyle = lgPaint(g, cols, [cw / 2 - ux, ch / 2 - uy], [cw / 2 + ux, ch / 2 + uy], m.gmode); g.fillRect(0, 0, cw, ch)
+        g.globalCompositeOperation = 'source-over'
+        p.pat = ctx.createPattern(p.cv, 'no-repeat'); p.key = key
+      }
+      return p
+    }
+    // Fill an area at the height z with the light of a line of light (lgPool), laid along the lamp.
+    function lgShed(poly, z, f, p, alpha) {
+      if (!poly || poly.length < 3 || alpha < 0.004 || !p.pat) return
+      trace(poly, z, true)
+      plane(f.src[0], f.src[1], z)
+      ctx.translate(f.src[0], f.src[1]); ctx.rotate(f.turn); ctx.translate(-p.w / 2, -p.h / 2); ctx.scale(p.w / p.cv.width, p.h / p.cv.height)
+      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = p.pat; ctx.fill()
+      flatView(); ctx.globalAlpha = fresh
     }
     // The colour number a place of a lamp shines in: along a bar the colours run from one end to the other (as in
     // the floor plan), the spots take them in turn, a lamp with one point lays them side by side.
@@ -1488,7 +1721,7 @@
       const close = s => Math.max(s[0], s[2]) >= x - far && Math.min(s[0], s[2]) <= x + far && Math.max(s[1], s[3]) >= y - far && Math.min(s[1], s[3]) <= y + far
       const all = M.cast.all.filter(close), glass = M.cast.glass.filter(close), last = f.lights.length - 1
       // economical devices: one point, the ends and the middle of a bar, every spot
-      const lights = !low ? f.lights : f.lights.filter((l, i) => f.form === 'spots' || (f.form === 'bar' ? !i || i === last || i === last >> 1 : !i))
+      const lights = !low ? f.lights : f.lights.filter((l, i) => f.form === 'spots' || (f.a ? !i || i === last || i === last >> 1 : !i))
       const near = p => lights.reduce((b, l) => dist(l.p, p) < dist(b.p, p) ? l : b, lights[0])
       const walls = []
       for (const w of low ? [] : M.pieces) {
@@ -1505,10 +1738,10 @@
     // the place it belongs to). Several colours lie side by side across the lamp, as in the floor plan.
     function gradOf(m, i, layer, c, at, slot) {
       const f = fixOf(m.n), dz = layer ? f.z * (1 - layer / 4) : 0, id = layer + '/' + i + '/' + slot
-      const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(dz * 20) + '|' + at[0].toFixed(2) + ',' + at[1].toFixed(2)
+      const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(lgSeed(f) * 50) + '|' + Math.round(dz * 20) + '|' + at[0].toFixed(2) + ',' + at[1].toFixed(2)
       const was = m.grads[id]
       if (was && was.key === key) return was.g
-      return (m.grads[id] = { key, g: lgGrad(at[0], at[1], dz, c, f.pool) }).g
+      return (m.grads[id] = { key, g: lgGrad(at[0], at[1], dz, c, f.pool, lgSeed(f)) }).g
     }
     // How bright a lamp shines (as in the floor plan) and the light effect that runs on it.
     const levelOf = d => clamp(0.3 + 0.7 * (d.brightness == null ? 100 : clamp(+d.brightness || 0, 1, 100)) / 100, 0.3, 1)
@@ -1534,6 +1767,8 @@
         m.level += (Math.max.apply(null, rows.map(levelOf)) - m.level) * ease
         m.fx = rows.map(effectOf).filter(Boolean)[0] || null
         m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
+        // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
+        m.gmode = rows.length === 1 && rows[0].light && !m.strip ? rows[0].light.gmode || '' : ''
         if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
         m.n = n; live[n.id] = true
       }
@@ -1544,7 +1779,9 @@
         const beat = !fx || m.strip ? 1 : fx === 'candle' || fx === 'fire' ? 0.82 + 0.1 * Math.sin(t * 7.3 + p) * Math.sin(t * 2.9 + 2 * p) + 0.08 * Math.sin(t * 13.1 + 3 * p) * Math.sin(t * 0.7 + p)
           : fx === 'sparkle' || fx === 'glisten' ? 0.9 + 0.1 * Math.pow(Math.abs(Math.sin(t * 1.3 + p)), 12) : 0.92 + 0.08 * Math.sin(t * 0.8 + p)
         m.now = m.level * beat * (1 - LC.DAY * day)
-        m.draw = three(fx && m.strip && HO.effectColors ? HO.effectColors(fx, m.cols[0], 5, Math.floor(t * 8) / 8, p) : m.cols)
+        // (`all`: every colour, for a line of light that shows them along its length – since 0.43.0)
+        m.all = fx && m.strip && HO.effectColors ? HO.effectColors(fx, m.cols[0], 5, Math.floor(t * 8) / 8, p) : m.cols
+        m.draw = three(m.all)
         shining.push(m)
       }
     }
@@ -1560,6 +1797,13 @@
       // a small pool of its own; the share that fills the whole room comes from the middle of the lamp)
       for (const m of shining) {
         const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, a = LC.LIGHT * m.now, amb = n.face ? LC.AMBIENT : 0
+        // a line of light casts from its whole length, as in the floor plan (lgPool, since 0.43.0)
+        if (f.core) {
+          const p = lgPool(m, 0)
+          if (n.face) lgShed(n.face.poly, 0, f, p, a * amb)
+          for (const q of geo.polys) lgShed(q.poly, 0, f, p, a * (1 - amb) / geo.polys.length)
+          continue
+        }
         for (let i = 0; n.face && i < k; i++) { const at = lgCentre(f, null, i, k); shed(n.face.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i], at, 'a'), a * amb / k) }
         geo.polys.forEach((q, j) => {
           const i = lgColour(f, q.l, j, k), at = lgCentre(f, q.l, i, k)
@@ -1591,7 +1835,7 @@
       for (const m of shining) {
         const n = m.n, f = fixOf(n), geo = lightGeo(m, n), c = m.draw[0], a = LC.LIGHT * m.now, k = m.draw.length, row = f.form === 'bar' || f.form === 'spots'
         for (const q of geo.walls) {
-          const share = fall(Math.max(0, q.d - LC.SEED * f.pool) / f.pool)
+          const share = fall(Math.max(0, q.d - lgSeed(f) * f.pool) / f.pool)
           if (share <= 0.04) continue
           const w = q.w, foot = P(w.m[0], w.m[1], 0), top = P(w.m[0], w.m[1], H), g = ctx.createLinearGradient(foot[0], foot[1], top[0], top[1])
           g.addColorStop(0, rgba(c, 0.6 * a * share)); g.addColorStop(1, rgba(c, 0))
@@ -1600,11 +1844,25 @@
         }
         if (f.form === 'spots') geo.polys.forEach((q, j) => lgCone(q.l.p, f.z, clamp(f.z * 0.32, 0.25, 1.2), m.draw[j % k], a * 0.3))
         else {
-          const mid = geo.polys[f.form === 'bar' ? geo.polys.length >> 1 : 0].poly
+          const mid = geo.polys[f.a ? geo.polys.length >> 1 : 0].poly
           for (let layer = 1; layer <= 3; layer++) {
             const z = f.z * layer / 4
-            shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c, f.src, 'l'), a * 0.14)
+            // (a line of light fills the air along its length, since 0.43.0)
+            if (f.core) lgShed(z < 2.05 ? mid : geo.upper, z, f, lgPool(m, layer), a * 0.14)
+            else shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c, f.src, 'l'), a * 0.14)
           }
+        }
+        if (f.halo) {
+          // a line of light: one band along its outline, LG_HALO_W beyond it, in its colours along it, and a second
+          // half as wide so that it grows brighter towards the body – as the floor plan lays its halo (since 0.43.0;
+          // before, a small round halo of a fixed size in pixels at each of its points). Each band has half the
+          // strength of the plan's one band: next to the body the two together are as strong as it, beyond half.
+          const pa = P(f.a[0], f.a[1], f.z), pb = P(f.b[0], f.b[1], f.z)
+          ctx.fillStyle = lgPaint(ctx, m.all || m.draw, pa, pb, m.gmode)
+          ctx.globalAlpha = Math.min(0.15, LC.HALO * 0.55 * m.now / 2) * fresh
+          trace(f.halo, f.z, true); ctx.fill(); trace(f.glow, f.z, true); ctx.fill()
+          ctx.globalAlpha = fresh
+          continue
         }
         const r = row ? 14 : 22
         ;(row ? geo.polys.map(q => q.l) : [{ p: f.src, t: 0.5 }]).forEach((l, j) => {
@@ -1728,7 +1986,10 @@
     function lgStorey(n, d, z, a, c) {
       const f = n.lg, h = z + f.z, tone = c ? rgba(c, a) : !d.online ? ink('muted', 0.6 * a) : ink('text', 0.5 * a)
       const dot = (p, r) => { const q = P(p[0], p[1], h); ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, TAU); ctx.fillStyle = tone; ctx.fill() }
-      if (f.form === 'bar') line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
+      // a bar, a long ceiling light or a rail that stands (below LG_HANG_M, since 0.43.0) on a stem from its floor up
+      // to its height
+      if ((f.form === 'bar' || f.form === 'spots' || f.body) && !f.hang) line([[f.src[0], f.src[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.16 * a), 1)
+      if (f.form === 'bar' || f.body) line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
       else if (f.form === 'spots') { line(f.heads.map(p => [p[0], p[1], h]), null, ink('text', 0.3 * a), 1); f.heads.forEach(p => dot(p, 2.5)) }
       else if (f.form === 'floor') { line([[f.base[0], f.base[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.3 * a), 1); dot(f.src, 3) }
       else return false
@@ -1908,36 +2169,44 @@
     /* A lamp as what it is (since 0.42.0; before, a dot on a stem like every device): a pendant on its cord, a ceiling
        light as a flat disc, a floor lamp on its foot and pole, a light bar as a line of light along its length, a rail
        with its spots – in the colours it shines while on, plain while off, grey without contact. Whatever hangs below
-       the ceiling hangs on a cord. In the mode "Lampen ausrichten" every lamp is marked; the one chosen shows its way
-       from floor to ceiling. */
+       the ceiling hangs on a cord; since 0.43.0 a lamp below LG_HANG_M stands on a stem from the floor instead, and a
+       bar, a long ceiling light and a rail are as long and as thick as their symbols. In the mode "Lampen ausrichten"
+       every lamp is marked; the one chosen shows its way from floor to ceiling. */
     function lgDrawLamp(n, chosen, now) {
       const d = n.d, f = n.lg, lamp = lampOn(d), cols = lamp ? HO.lightColors(lamp) : [], z = n.z, zb = n.zb
       const fill = i => !d.online ? ink('bg', 0.85) : cols.length ? rgba(cols[Math.min(i, cols.length - 1)], 1) : ink('bg', 0.9)
       const rim = !d.online ? ink('muted', 0.8) : ink('text', lamp ? 0.4 : 0.6)
-      const cord = p => { if (zb + H - z > 0.12) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
+      // (since 0.43.0 only a lamp that hangs has a cord; one that stands has a stem from the floor up to its height)
+      const cord = p => { if (f.hang && zb + H - z > 0.12) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
       const flat = (p, r, i) => { disc(p[0], p[1], z, r); ctx.fillStyle = fill(i); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
+      // a line of light lying flat at its height, as long and as thick as its symbol in the plan (since 0.43.0; before
+      // a stroke of at most 10 px), in its colours along it
+      const slot = () => {
+        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), paint = cols.length > 1 && d.online ? lgPaint(ctx, cols, a, b, d.light && d.light.gmode) : fill(0)
+        trace(f.body, z, true); ctx.fillStyle = paint; ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
+        // (far away or seen edge-on it never gets thinner than a line of 2 px)
+        const s0 = P(f.side[0][0], f.side[0][1], z), s1 = P(f.side[1][0], f.side[1][1], z)
+        if (Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) < 2) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = paint; ctx.lineWidth = 2; ctx.stroke() }
+      }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+      if (!f.hang && f.form !== 'floor') line([[f.src[0], f.src[1], zb], [f.src[0], f.src[1], z]], null, ink('text', 0.18), 1)
       if (f.form === 'floor') {
-        disc(f.base[0], f.base[1], zb + ZF, 0.2); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
+        disc(f.base[0], f.base[1], zb + ZF, f.foot); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
         line(roundPath([[f.base[0], f.base[1], zb], [f.base[0], f.base[1], zb + f.z * 0.72], [f.src[0], f.src[1], z]], 0.5), null, rim, 1.5)
         flat(f.src, f.r, 0)
       } else if (f.form === 'bar') {
         cord(f.a); cord(f.b)
-        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), w = clamp(f.r * 2 * a[2], 2, 10)
-        let paint = fill(0)
-        if (cols.length > 1 && d.online) { paint = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); cols.forEach((c, i) => paint.addColorStop(i / (cols.length - 1), rgba(c, 1))) }
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1])
-        if (cols.length && !low) { ctx.strokeStyle = rgba(cols[0], 0.25); ctx.lineWidth = w + 8; ctx.stroke() }
-        ctx.strokeStyle = rim; ctx.lineWidth = w + 2; ctx.stroke()
-        ctx.strokeStyle = paint; ctx.lineWidth = w; ctx.stroke()
+        slot()
       } else if (f.form === 'spots') {
         const ends = [f.heads[0], f.heads[f.heads.length - 1]]
         cord(ends[0]); cord(ends[1])
-        line(ends.map(p => [p[0], p[1], z]), null, rim, 2)
-        f.heads.forEach((p, i) => flat(p, f.r * 0.8, i))
+        // the rail as thick as in the plan, the heads as large (before 0.43.0 a 2 px line and heads of 0.8)
+        trace(f.rail, z, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
+        f.heads.forEach((p, i) => flat(p, f.r, i))
       } else {
         cord(f.src)
-        if (f.form === 'ceiling') flat(f.src, f.r, 0)
+        if (f.form === 'ceiling' && f.body) slot()
+        else if (f.form === 'ceiling') flat(f.src, f.r, 0)
         else {
           // a pendant: a small shade and the bulb under it
           disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
@@ -2093,7 +2362,7 @@
       if (!n || document.hidden || comets.length > 12) return
       const date = new Date(), hour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
       if (REDUCED || low) land(hour, tone)
-      else comets.push({ x: n.x, y: n.y, z: n.z, hour, at: performance.now(), tone })
+      else { const s = lgSrc(n); comets.push({ x: s[0], y: s[1], z: n.z, hour, at: performance.now(), tone }) }
       dirty = true
     }
     // A comet has reached the ring: it leaves an ember at its time (40 at most).
@@ -2148,7 +2417,7 @@
     function drawLeader() {
       if (!st.sel || !anchor) return
       const n = selNode(), f = selFace(), t = selThing()
-      const p = n ? P(n.x, n.y, n.z) : f ? P(f.label[0], f.label[1], H) : t ? P(t.x, t.y, t.zb + t.top) : null
+      const s = n && lgSrc(n), p = n ? P(s[0], s[1], n.z) : f ? P(f.label[0], f.label[1], H) : t ? P(t.x, t.y, t.zb + t.top) : null
       if (!p) return
       const side = anchor.x > p[0] ? anchor.x : anchor.x + anchor.w, y = clamp(p[1], anchor.y + 16, anchor.y + anchor.h - 16)
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(mix(p[0], side, 0.5), y); ctx.lineTo(side, y)
@@ -2186,7 +2455,7 @@
       for (const id of f.ids) {
         const n = M.nodes[id] || M.memberOf[id], d = M.rowById[id]
         if (n && !n.zb) {
-          if (used.indexOf(n) < 0) { used.push(n); out.push({ id: n.id, x: n.x, y: n.y, z: n.z, zb: 0, far: null, name: n.group ? n.group.name || '' : n.d.name }) }
+          if (used.indexOf(n) < 0) { used.push(n); const s = lgSrc(n); out.push({ id: n.id, x: s[0], y: s[1], z: n.z, zb: 0, far: null, name: n.group ? n.group.name || '' : n.d.name }) }
           continue
         }
         const w = rgWhere(id)
@@ -2206,7 +2475,7 @@
       for (const f of M.floors) {
         if (f === M.floor) continue
         const zb = rgLevel(f), S = subs[f.id], n = S && (S.nodes[id] || S.memberOf[id])
-        if (n && !n.zb) return { f, x: n.x, y: n.y, zb, z: zb + n.z }
+        if (n && !n.zb) { const s = lgSrc(n); return { f, x: s[0], y: s[1], zb, z: zb + n.z } }
         const q = (f.devices || {})[id], g = !q && (f.groups || []).find(o => (o.members || []).indexOf(id) >= 0)
         if (!q && !g) continue
         const d = M.rowById[id] || {}
@@ -2215,9 +2484,10 @@
           const ids = o && o.a && o.b ? (o.device_id ? [o.device_id] : []).concat(o.extra_ids || []) : [], k = ids.indexOf(id)
           if (k >= 0) { const t = (k + 1) / (ids.length + 1); x = mix(o.a[0], o.b[0], t); y = mix(o.a[1], o.b[1], t); dock = true }
         }
-        // a lamp of its own at the height of its form, as buildNodes sets it – the line does not jump once the model is built
-        const h = g ? 1.3 : d.hub ? (d.core ? 0.9 : 0.6) : d.kind === 'light' && !dock ? lgFixture(q, x, y).z : HEIGHT[d.kind] || 1.1
-        return { f, x, y, zb, z: zb + h }
+        // a lamp of its own at its light and its height, as buildNodes sets it – the line does not jump once the model is built
+        const fx = !g && !d.hub && d.kind === 'light' && !dock ? lgFixture(q, x, y) : null
+        const h = g ? 1.3 : d.hub ? (d.core ? 0.9 : 0.6) : fx ? fx.z : HEIGHT[d.kind] || 1.1
+        return { f, x: fx ? fx.src[0] : x, y: fx ? fx.src[1] : y, zb, z: zb + h }
       }
       return null
     }
@@ -2417,10 +2687,12 @@
       if (wx) wx.ground(now)     // the weather on the ground (since 0.42.0), then the ring of the day on it
       drawGround(now)
       drawGhosts(-1)
+      if (wx) wx.grid(0)         // the ground plane with its dots over the floors below it (since 0.43.0)
       if (wx) wx.back()          // what of the weather lies behind the home
       // on a floor just opened the light, the lines and the devices fade in while the walls grow (`fresh`)
       drawFloors(); ctx.globalAlpha = fresh; drawLights(now); ctx.globalAlpha = 1
       if (wx) wx.inside(fresh)   // sun, moon and sky through the windows
+      if (wx) wx.grid(1)         // a cellar shown: the ground plane over its floors, under its walls (since 0.43.0)
       drawWalls(); ctx.globalAlpha = fresh; drawThings(M.floor.id, 0, 1, 1); drawGlow(); drawOpenings(now); drawColumns(); drawWind(now)
       drawTraces(now); drawNodes(now); drawTraffic(now)
       ctx.globalAlpha = 1
@@ -2545,21 +2817,57 @@
       }).join('')}</div>` : ''}
         ${log.length ? `<span class="sp-cap">Verlauf</span><div class="sp-log">${log.map(e => `<div class="sp-line"><time>${clock(e.at)}</time><span>${HO.esc(logText(e))}</span></div>`).join('')}</div>` : ''}`)
     }
-    // One line of the readout: a device with its state and, if it can be switched, its switch.
-    function rowHTML(d) {
-      const can = HO.caps.has(d, 'on', true) && d.online
+    // One line of the readout: a device with its state, its flags and its quick controls; the line itself opens the
+    // device dialog. `note` (a text) makes it the line of the chosen device: its state in front, where it hangs below
+    // (the name stands in the head). A lamp that is on carries its colour on its symbol, as on the classic tiles.
+    function rowHTML(d, note) {
+      const self = typeof note === 'string', c = HO.lightColors(d)
+      const tint = c.length ? ` style="color:rgb(${c[0].join(',')})"` : ''
+      const state = d.online ? HO.devState(d) : 'Kein Kontakt'
       return `<div class="sp-row ${d.online ? '' : 'off'}"><button type="button" class="sp-row-main" data-sp-open="${HO.esc(d.id)}" title="Details">
-          ${HO.icon(d.kind, 'sm')}<span>${HO.esc(d.name)}</span><small>${HO.esc(d.online ? HO.devState(d) : 'Kein Kontakt')}</small></button>
-        ${can ? `<button type="button" class="btn-icon sm ${d.on ? 'on' : ''}" data-lt-toggle="${HO.esc(d.id)}" aria-pressed="${!!d.on}"
-          aria-label="${HO.esc(d.name)} ${d.on ? 'ausschalten' : 'einschalten'}">${HO.icon('power', 'sm')}</button>` : ''}</div>`
+          <i class="sp-ic"${tint}>${HO.icon(d.kind, 'sm')}</i><span>${HO.esc(self ? state : d.name)}</span><small>${HO.esc(self ? note : state)}</small></button>${actHTML(d)}</div>`
+    }
+    /* The quick controls of a device in the readout (since 0.43.0, wish of the operator: the same ways to control a
+       device as in the floor plan). They carry the data attributes of the tiles of the home page – `data-lt-toggle`,
+       `data-cmd` (cover, temperature), `data-media-act` –, so the handlers of the home page switch them, and the device
+       lock (`HO.lockedBtn`, `control.check_lock` on the server) and the gates apply by themselves. Everything else –
+       colour, effect, further functions, details – is one tap away in the device dialog ("Details"). Its flags
+       (battery, fault, alarm, a watcher) stand before them; no contact is already its state. */
+    function actHTML(d) {
+      const id = HO.esc(d.id), name = HO.esc(d.name)
+      const flags = HO.devIssues(d).filter(i => i.k !== 'offline').map(i => `<span class="t-flag ${i.k}" role="img" aria-label="${HO.esc(i.t)}" title="${HO.esc(i.t)}">${HO.icon(i.k === 'battery' ? 'battery' : 'warn', 'sm')}</span>`).join('')
+      const on = HO.caps.has(d, 'on', true), btn = (attrs, label, icon, cls) => `<button type="button" class="btn-icon sm ${cls || ''}" ${attrs} aria-label="${label}" title="${label}">${HO.icon(icon, 'sm')}</button>`
+      let act = '', cover = false
+      if (!d.online || d.hub) act = ''
+      else if (d.locked && (d.control_item || on)) act = HO.lockedBtn(d)
+      else if (d.control_item && d.kind === 'cover') {
+        cover = true
+        act = btn(`data-cmd="cover" data-v="up" data-id="${id}"`, 'Öffnen', 'chevron', 'up') + btn(`data-cmd="cover" data-v="stop" data-id="${id}"`, 'Anhalten', 'pause') +
+          btn(`data-cmd="cover" data-v="down" data-id="${id}"`, 'Schließen', 'chevron', 'down')
+      } else if (d.control_item && d.kind === 'thermostat') {
+        act = btn(`data-cmd="delta" data-v="-0.5" data-id="${id}"`, 'Kälter', 'minus') + btn(`data-cmd="delta" data-v="0.5" data-id="${id}"`, 'Wärmer', 'plus')
+      } else if (d.control_item && d.kind !== 'light' && d.kind !== 'switch' && HO.caps.has(d, 'playing', true)) {
+        act = `<button type="button" class="btn-icon sm ${d.playing ? 'on' : ''}" data-media-act="playing" data-on="${d.playing ? 0 : 1}" data-id="${id}" aria-pressed="${!!d.playing}"
+          aria-label="${d.playing ? 'Pause' : 'Wiedergabe'}">${HO.icon(d.playing ? 'pause' : 'play', 'sm')}</button>`
+      } else if (d.control_item && (on || d.kind === 'light' || d.kind === 'switch')) {
+        // (only what ComfyOS can switch, as on the tiles of the plan – a writable cap alone is no way to switch it)
+        act = `<button type="button" class="btn-icon sm ${d.on ? 'on' : ''} ${d._busy ? 'busy' : ''}" data-lt-toggle="${id}" aria-pressed="${!!d.on}"
+          aria-label="${name} ${d.on ? 'ausschalten' : 'einschalten'}">${HO.icon('power', 'sm')}</button>`
+      }
+      return flags || act ? `<div class="sp-act ${cover ? 't-act cover' : ''}">${flags}${act}</div>` : ''
     }
     // The readout of the selection: text on a veil, so that it reads well above the scene. A room lists its figures
-    // and its devices, a device its state and its hub, a hub what hangs on it.
+    // and its devices, a device its state and its hub, a hub what hangs on it. Since 0.43.0 the head of a device, a
+    // room, a group and a thing with a device carries "Details": the very dialog the floor plan opens (spOpen).
     function readHTML() {
       const f = selFace(), n = selNode(), close = `<button type="button" class="btn-icon sm plain" data-sp-close aria-label="Auswahl aufheben">${HO.icon('x', 'sm')}</button>`
-      const head = (cap, name) => `<div class="sp-read-head"><div><span class="sp-cap">${cap}</span><h3>${HO.esc(name)}</h3></div>${close}</div>`
+      const more = `<div class="sp-read-acts"><button type="button" class="btn sm" data-sp-detail>${HO.icon('more', 'sm')} Details</button>${close}</div>`
+      const head = (cap, name, detail) => `<div class="sp-read-head"><div><span class="sp-cap">${cap}</span><h3>${HO.esc(name)}</h3></div>${detail ? more : close}</div>`
       const fact = selFact(), thing = selThing()
-      if (thing) return HO.spatialThings.readHTML(thing, { head, row: rowHTML, rows: M.rowById })
+      if (thing) {
+        const own = !!(thing.device && M.rowById[thing.device])
+        return HO.spatialThings.readHTML(thing, { head: (cap, name) => head(cap, name, own), row: rowHTML, rows: M.rowById })
+      }
       if (fact) {
         const rows = fact.ids.map(id => M.rowById[id]).filter(Boolean).sort((a, b) => HO.byName(a.name, b.name))
         // the devices of this floor first, then those of the other floors by floor (since 0.42.0), each floor with its way there
@@ -2572,7 +2880,7 @@
       if (f) {
         const row = roomRow(f.key) || {}, list = st.devices.filter(d => d.room_id === f.key).sort((a, b) => HO.byName(a.name, b.name))
         const open = list.filter(d => d.open && d.online).length, lamps = list.some(d => d.kind === 'light')
-        return `${head('Raum', f.name)}<div class="sp-facts">
+        return `${head('Raum', f.name, true)}<div class="sp-facts">
           ${row.temperature != null ? `<div><b>${HO.temp(row.temperature, true)}</b><span>Ist</span></div>` : ''}
           ${row.target != null ? `<div><b>${HO.temp(row.target, true)}</b><span>Soll</span></div>` : ''}
           ${row.humidity != null ? `<div><b>${Math.round(row.humidity)} %</b><span>Feuchte</span></div>` : ''}
@@ -2594,13 +2902,13 @@
           <p class="small muted m0 ${n.stack ? 'mt8' : ''}">${core ? 'Hier läuft ComfyOS. Alle Hubs führen hierher.' : n.stack ? 'Die Geräte dieser Hubs melden sich hier – von hier geht es weiter zu ComfyOS.' : 'Die Geräte dieses Hubs melden sich hier – von hier geht es weiter zu ComfyOS.'}</p>`
       }
       if (n && n.group) {
-        return `${head('Gruppe', n.group.name || 'Gruppe')}<div class="sp-rows">${n.rows.map(rowHTML).join('')}</div>
-          <button type="button" class="btn sm mt10" data-sp-group="${HO.esc(n.group.id)}">${HO.icon('layers', 'sm')} Gruppe öffnen</button>`
+        // "Details" opens the group dialog of the plan (scenes, all on/off, every member)
+        return `${head('Gruppe', n.group.name || 'Gruppe', true)}<div class="sp-rows">${n.rows.map(rowHTML).join('')}</div>`
       }
       if (n) {
-        const hub = n.via && M.rowById[n.via]
-        return `${head(HO.kindLabel[n.d.kind] || 'Gerät', n.d.name)}<div class="sp-rows">${rowHTML(n.d)}</div>
-          <p class="small muted m0 mt8">${HO.esc(n.d.room || '')}${hub ? ` · hängt an ${HO.esc(hub.name)}` : ''}</p>`
+        // one line: its state and quick controls in front, room and hub below – small enough for a phone (since 0.43.0)
+        const hub = n.via && M.rowById[n.via], where = [n.d.room || '', hub ? 'hängt an ' + hub.name : ''].filter(Boolean).join(' · ')
+        return `${head(HO.kindLabel[n.d.kind] || 'Gerät', n.d.name, true)}<div class="sp-rows">${rowHTML(n.d, where)}</div>`
       }
       return ''
     }
@@ -2611,13 +2919,75 @@
       const html = M && st.sel && !brief ? readHTML() : ''
       if (!html && st.sel && !brief) st.sel = null
       read.classList.toggle('hidden', !html)
-      if (html) HO.setHTML(read, html)
+      const inRead = !!was && was !== read && read.contains(was)
+      if (html && HO.setHTML(read, html) && inRead) spRefocus(was)
       el.classList.toggle('sp-focus', !!html)
       ovShown = !!html
       ovBrief(st.sel ? fact : null, was)
       const box = html && read.getBoundingClientRect(), frame = html && el.getBoundingClientRect()
       anchor = html ? { x: box.left - frame.left, y: box.top - frame.top, w: box.width, h: box.height } : null
     }
+    // A control of the readout had the keyboard focus and was written anew (its device changed): the focus goes on to
+    // the control with the same data attributes, so that a switch tapped by keyboard can be tapped again (`data-on`
+    // left out: it is what the tap changes – play/pause flips it).
+    function spRefocus(was) {
+      if (!was.attributes) return
+      const key = Array.prototype.filter.call(was.attributes, a => a.name.indexOf('data-') === 0 && a.name !== 'data-on')
+        .map(a => '[' + a.name + '="' + String(a.value).replace(/["\\]/g, '\\$&') + '"]').join('')
+      const again = key && read.querySelector(key)
+      if (again) again.focus()
+    }
+    /* ----- the dialogs of the floor plan (since 0.43.0, wish of the operator: "the same ways to control the devices as
+       in the floor plan"). Spatial builds no dialog of its own: a device opens the device dialog of the home page
+       (`opts.onDevice` → deviceSheet: on/off, brightness, colour, effects, scenes, further functions, history, battery,
+       room, lock …), a room the room dialog (`opts.onRoom` → roomSheet), a group the group dialog (`opts.onGroup`), a
+       hub what it stands for (`HO.hubs.sheet`), a board the board. The way there: "Details" in the readout, a second
+       tap on what is chosen, or Enter. The scene goes on drawing under the dialog – signals travel, a lamp takes its new
+       colour –, and closing it hands the focus back to the readout with the choice kept. */
+    // Open the dialog of a device row (a hub only tells what it stands for). Returns the sheet if there is one.
+    const openRow = d => !d ? null : d.hub ? HO.hubs.sheet(d) : opts.onDevice ? opts.onDevice(d) : null
+    // Open the dialog of what is chosen right now: true if there was one to open (none in "Lampen ausrichten" – its
+    // readout is hidden there, and Enter or a tap belongs to the lamps).
+    function spOpen() {
+      const s = st.sel
+      if (!s || !M || lgMode || s.type === 'fact') return false
+      let sheet = null
+      if (s.type === 'room') {
+        const f = selFace()
+        if (!f || !opts.onRoom) return false
+        sheet = opts.onRoom(f.key, f.name)
+      } else if (s.type === 'thing') {
+        // an Objekt: the device it hangs on first, else its board
+        const t = selThing(), d = t && t.device && M.rowById[t.device], board = t && (t.note ? t.note.id : t.board)
+        if (d) sheet = openRow(d)
+        else if (board && HO.memos && HO.memos.sheet) HO.memos.sheet(board)
+        else return false
+      } else {
+        const n = selNode()
+        if (!n || (n.hub && n.stack)) return false      // a stack of hubs: its readout lists them, each opens itself
+        sheet = n.group ? (opts.onGroup ? opts.onGroup(n.group) : null) : openRow(n.d)
+      }
+      spBack(sheet)
+      return true
+    }
+    // When the dialog closes, the focus comes back to the view: to the control that opened it if it still stands,
+    // else to "Details" of the readout (it may have been written anew meanwhile). The choice stays as it was.
+    function spBack(sheet) {
+      if (!sheet || typeof sheet.close !== 'function') return
+      const close = sheet.close
+      sheet.close = () => {
+        close()
+        if (!alive || document.querySelector('.sheet-bg')) return       // another dialog took its place
+        const a = document.activeElement
+        if (a && a !== document.body && document.body.contains(a)) return
+        if (st.sel) drawRead()
+        const to = read.querySelector('[data-sp-detail]') || read.querySelector('[data-sp-close]')
+        if (to && !read.classList.contains('hidden')) { try { to.focus({ preventScroll: true }) } catch (e) { to.focus() } }
+      }
+    }
+    let spTapAt = -1e9      // when the canvas was last tapped (a room opens on a double tap)
+    // A tap on what is chosen already opens its dialog (a satellite lets go instead, as before).
+    const spAgain = hit => !!hit && !!st.sel && hit.type === st.sel.type && hit.id === st.sel.id && spOpen()
     /* ----- the caption of a chosen satellite (since 0.42.0, wish of the operator: "When I click a satellite I want to
        see the effects without the overlay too" – on a phone the readout covered nearly all of the scene). Choosing a
        satellite shows its lines and the glowing data lines with the scene free: a slim group at the lower edge
@@ -2729,7 +3099,9 @@
     // A height as the panel shows it: "1,85 m".
     const lgText = metres => metres.toFixed(2).replace('.', ',') + '\u00a0m'
     // The note under the slider: a height of its own or the standard of its form, and where the ceiling is.
-    const lgNote = n => (n.lg.custom ? 'Eigene Höhe' : 'Standardhöhe') + ' · Decke bei ' + lgText(LG_ROOM_M)
+    // (since 0.43.0 also whether it hangs from the ceiling or stands – and from which height it hangs)
+    const lgNote = n => (n.lg.custom ? 'Eigene Höhe' : 'Standardhöhe') + ' · ' + (n.lg.form === 'floor' ? 'Decke bei ' + lgText(LG_ROOM_M)
+      : n.lg.hang ? 'hängt an der Decke' : 'steht · hängt ab ' + lgText(LG_HANG_M))
     // The button and – in the mode – the panel above it.
     function lgHTML(lamps, n) {
       const btn = `<button type="button" class="btn-icon sp-lg-btn ${lgMode ? 'on' : ''}" data-sp-lg="toggle" aria-pressed="${lgMode}"
@@ -2787,7 +3159,7 @@
       const q = Object.assign({}, n.lgAt)
       if (metres == null) delete q.height; else q.height = metres
       lgFit(n, q)
-      if (n.path && n.path.pts[0]) n.path.pts[0][2] = n.z     // its line starts at the lamp
+      if (n.way) stemOf(n)     // its line ends at the lamp – up from the floor below LG_HANG_M, over the ceiling above it
       dirty = true
     }
     // Set the height of the lamp chosen: rounded to a centimetre, between floor and ceiling; the standard of its form
@@ -2854,14 +3226,17 @@
     // The lamp of the floor shown under a point of the canvas (its light, a spot, a bar end within reach), or null.
     function lgHit(x, y) {
       let best = null, least = 28
-      for (const n of lgLamps()) {
-        const f = n.lg
-        for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) {
-          const p = P(q[0], q[1], n.z), d = Math.hypot(p[0] - x, p[1] - y)
-          if (d < least) { least = d; best = n }
-        }
-      }
+      for (const n of lgLamps()) { const d = lgNear(n, x, y); if (d < least) { least = d; best = n } }
       return best
+    }
+    // How far a point of the canvas is from a lamp: from its light, a spot or an end of a bar, at its height (also what
+    // a tap outside the mode chooses – since 0.43.0 a floor lamp at its shade and a bar along it, not at the middle of
+    // its symbol).
+    function lgNear(n, x, y) {
+      const f = n.lg
+      let least = 1e9
+      for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) { const p = P(q[0], q[1], n.z); least = Math.min(least, Math.hypot(p[0] - x, p[1] - y)) }
+      return least
     }
     // A press on the scene in the mode: with the mouse or a pen on a lamp it chooses the lamp and drags it up and
     // down; a finger turns the scene as always (its tap chooses – lgTap).
@@ -2939,7 +3314,8 @@
     // A ring where something happened.
     function pulse(n, tone) {
       if (!n || pulses.length > 40) return     // a hidden page draws nothing and so takes none away: never more than these
-      pulses.push({ x: n.x, y: n.y, z: n.z, at: performance.now(), tone: tone || 'accent-text' })
+      const s = lgSrc(n)
+      pulses.push({ x: s[0], y: s[1], z: n.z, at: performance.now(), tone: tone || 'accent-text' })
       dirty = true
     }
     // Add an entry to the trace (the newest first, six at most).
@@ -2994,7 +3370,7 @@
       const thing = things && M.things ? things.pick(M.things, M.floor.id, x, y, M.rowById) : null
       if (thing && thing.mark) return { type: 'thing', id: thing.t.id }
       for (const n of M.list) {
-        const p = P(n.x, n.y, n.z), d = Math.hypot(p[0] - x, p[1] - y)
+        const p = n.lg ? null : P(n.x, n.y, n.z), d = n.lg ? lgNear(n, x, y) : Math.hypot(p[0] - x, p[1] - y)
         if (d < bd) { bd = d; best = n }
       }
       if (best) return { type: best.hub ? 'hub' : best.group ? 'group' : 'dev', id: best.id }
@@ -3056,7 +3432,12 @@
       if (boomGoal) return rgOpenAt(x, y)
       if (lgMode) return lgTap(x, y)          // in the mode "Lampen ausrichten" a tap chooses a lamp
       if (rgTap(x, y)) return
-      select(pick(x, y))
+      // tapped again, what is chosen opens its dialog (since 0.43.0) – a room, being large, only on a double tap: a
+      // finger that just misses a device in the chosen room must not open the room
+      const hit = pick(x, y), now = performance.now(), quick = now - spTapAt < 450
+      spTapAt = now
+      if ((!hit || hit.type !== 'room' || quick) && spAgain(hit)) return
+      select(hit)
     }
     // The wheel zooms; turned on beyond the widest view it pulls the floors apart, and there it steps from floor to floor.
     function onWheel(e) {
@@ -3069,7 +3450,7 @@
     }
     // Taps on the HTML of the scene: a room name, the floor switch, the buttons of the readout.
     function onClick(e) {
-      const t = e.target.closest('[data-sp-room],[data-sp-close],[data-sp-floor],[data-sp-open],[data-sp-group],[data-sp-apart],[data-sp-fact],[data-sp-more],[data-sp-goto],[data-sp-board]')
+      const t = e.target.closest('[data-sp-room],[data-sp-close],[data-sp-floor],[data-sp-open],[data-sp-detail],[data-sp-apart],[data-sp-fact],[data-sp-more],[data-sp-goto],[data-sp-board]')
       if (!t && M && boomGoal && performance.now() - rgUp > 450 && !e.target.closest('button, a, input, select, .sp-read, .sp-floors')) {
         // a click on the stage that the pointer events of the canvas did not see (it landed on something lying above
         // it): while the floors are apart it confirms like a click on the canvas (since 0.42.0)
@@ -3096,7 +3477,9 @@
         return
       }
       if (t.hasAttribute('data-sp-apart')) return boomGoal ? openFloor() : explode(true)
-      if (t.dataset.spRoom) return select(st.sel && st.sel.id === t.dataset.spRoom ? null : { type: 'room', id: t.dataset.spRoom })
+      // a room name: the first tap chooses the room, the next one opens its dialog (since 0.43.0; ✕, Escape or a tap
+      // beside the home let go)
+      if (t.dataset.spRoom) { const hit = { type: 'room', id: t.dataset.spRoom }; if (!spAgain(hit)) select(hit); return }
       if (t.hasAttribute('data-sp-close')) return select(null)
       if (t.dataset.spFloor) {
         // a floor of the switch: the floors part, the eye travels there, and they close around it
@@ -3106,11 +3489,12 @@
         setTimeout(() => { if (alive && boomGoal && floorPick === i) openFloor() }, REDUCED ? 0 : 700)
         return
       }
-      if (t.dataset.spOpen) { const d = M.rowById[t.dataset.spOpen]; if (d && d.hub) HO.hubs.sheet(d); else if (d && opts.onDevice) opts.onDevice(d); return }
-      const n = M.nodes['group:' + t.dataset.spGroup]
-      if (n && opts.onGroup) opts.onGroup(n.group)
+      // a line of the readout opens its device, "Details" what is chosen – both the dialogs of the floor plan
+      if (t.dataset.spOpen) return spBack(openRow(M.rowById[t.dataset.spOpen]))
+      if (t.hasAttribute('data-sp-detail')) spOpen()
     }
     // While the floors are apart the arrow keys step from floor to floor, Enter opens one, Escape closes them again.
+    // Otherwise Escape lets go of the choice and Enter opens its dialog – unless the focus is on a control of its own.
     function onKey(e) {
       if (document.querySelector('.sheet-bg')) return
       if (lgKey(e)) return
@@ -3121,6 +3505,11 @@
         return
       }
       if (e.key === 'Escape' && st.sel) select(null)
+      else if (e.key === 'Enter' && st.sel && !e.defaultPrevented) {
+        const a = document.activeElement
+        const free = !a || a === document.body || (el.contains(a) && !a.closest('button, a, input, select, textarea, [role=button], [tabindex]'))
+        if (free && spOpen()) e.preventDefault()
+      }
     }
 
     /* ----- data */

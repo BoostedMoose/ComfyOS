@@ -1972,6 +1972,11 @@ html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -web
 .sp-row-main span { grid-area: name; font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sp-row-main small { grid-area: state; font-size: 12px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (hover: hover) { .sp-row-main:hover { background: var(--card-2); } .sp-lb:hover span { color: var(--text); } }
+/* since 0.43.0: a lamp that is on tints its symbol in its colour (data); flags and quick controls of a line side by
+   side, 8 px apart; "Details" beside ✕ in the head of a device, a room, a group or an Objekt with a device */
+.sp-row-main .sp-ic { grid-area: ic; display: flex; align-items: center; font-style: normal; color: var(--text-2); }
+.sp-row-main .sp-ic .ic { color: inherit; }
+.sp-act, .sp-read-acts { display: grid; grid-auto-flow: column; align-items: center; gap: 8px; }
 .sp-floors { position: absolute; z-index: 3; right: var(--cp-inset); bottom: var(--cp-inset); text-align: right; }
 .sp-floors .seg { grid-auto-flow: row; }
 /* "Lampen ausrichten" (since 0.42.0): a single round floating button in glass at the lower left edge; in the mode the

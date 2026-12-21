@@ -8,8 +8,10 @@
        a ring. The home has no roof in this view, but it is a home: over its outline the weather fades out above the
        highest floor and never falls into the rooms – as in the floor plan, where the weather happens only outside.
      · Wind (direction against the north of the plan, gusts after fx.gust) drives everything: lines with a fading tail
-       that rise over the home where it stands in their way, leaves in a fresh wind (not in snow), drifting snow while it
-       snows, clouds and fog banks.
+       that keep their height and go round the home sideways – split in front of it, pass it left and right along its
+       outline and close behind it (since 0.43.0 by the same flow field as the floor plan, HO.weatherFx.flow; before,
+       they rose over the roof) –, leaves in a fresh wind (not in snow), drifting snow while it snows, clouds and fog
+       banks. Rain and snow beside the home lean with the same flow; gusts change pace and density, never the height.
      · Clouds float as soft volumes above the highest roof and throw their shadows onto the ground by day; at night they
        are faint veils. Fog is haze by depth – what lies further back fades more – with banks lying on the ground.
      · A thunderstorm flashes over the whole scene; now and then a bolt strikes the ground beside the home.
@@ -32,10 +34,15 @@
    #home?fx=thunder&time=night or "Wetter-Vorschau" in the settings of the floor plan. HO.spatialWeather.stats counts
    what the last frame drew.
 
-   A floor below the ground shows no weather (as in the floor plan). When a model is built anew for the same home
-   (another floor, a device added), puddles, hoarfrost, wind lines and particles stay where they are.
+   A floor below the ground shows the weather above it at a quarter of its strength (WX_CELLAR, since 0.43.0; before,
+   none), faded over --t-value when the floor changes. When a model is built anew for the same home (another floor, a
+   device added), puddles, hoarfrost, wind lines and particles stay where they are.
+   The ground level carries a quiet dot grid inside the ring of the day (`grid`, since 0.43.0, with or without
+   weather): it shows which floor is the ground floor and that a cellar lies below the earth – the footprint of the
+   home is left out, and where a floor below the ground shows (a cellar shown, the floors pulled apart) the ground plane
+   lies over it as a faint veil with the edge of the footprint as a fine line.
 
-   HO.spatialWeather.mount(host) -> {active(), stale(), ground(now), back(), inside(fresh), front(), destroy()}
+   HO.spatialWeather.mount(host) -> {active(), stale(), ground(now), grid(stage), back(), inside(fresh), front(), destroy()}
      host = {ctx, H, STOREY, SPREAD, rgbOf(token) -> [r, g, b], model() -> the model M of spatial.js, plan(), weather()
              (fx), geo(), camera() -> {cx, cy, s, cyaw, syaw, cel, sel, ox, oy, lift, boom, dist, dpr, W, H}} */
 (function (HO) {
@@ -60,6 +67,17 @@
   const WX_CELL = 0.5             // grid of the roofs: plan units per cell
   const WX_SHADOW_MAX = 12        // longest shadow of the home (cells), at a low sun
   const WX_SILL = 0.9, WX_HEAD = 2.2   // the glass of a window above the floor (as the view draws it)
+  const WX_CELLAR = 0.25          // strength of the weather while a floor below the ground is shown (faded over --t-value)
+  // the flow field of the wind round the home (HO.weatherFx.flow): its smallest cell and the width of the stroke round
+  // the outline – the wall with a free margin on both sides, so the lines pass about half a unit beside the walls
+  const WX_FLOW_LEAST = 0.3, WX_FLOW_EDGE = 1.1
+  // the least share of the free wind that carries something on sideways where the flow stops before the home (flowStep),
+  // and the frames a leaf may stand still at the home before it starts anew upwind
+  const WX_FLOW_CALM = 0.35, WX_LEAF_STALL = 60
+  // the dot grid of the ground: spacing in plan units (the economical tier a coarser one), the fade from WX_DOT_IN to
+  // WX_DOT_OUT of the ring's radius, the opacity in the middle, steps of opacity (one fill each) and the veil over
+  // what lies below the ground
+  const WX_DOT_STEP = LOW ? 2 : 1, WX_DOT_IN = 0.4, WX_DOT_OUT = 0.92, WX_DOT_ALPHA = 0.16, WX_DOT_BANDS = 4, WX_DOT_VEIL = 0.3
   const WX_LINES = 100, WX_ARCS = 40   // segments and circles per stroke or fill (weather_fx.js LINE_BATCH, ARC_BATCH)
   // opacity of the six kinds of rain streak: far and near, each faint, half and full (faded at the rim, the top, the roof)
   const WX_DROP_ALPHA = [0.12, 0.22, 0.32, 0.2, 0.36, 0.55]
@@ -103,13 +121,14 @@
     const ctx = host.ctx, MX = WX_MAX, TR = MX.trail, H = host.H
     const S = HO.weatherFx && HO.weatherFx.sprites, SK = HO.weatherFx && HO.weatherFx.sky
     // the pools: numbers per particle, one after the other; `…On` = the particle is under way
-    const drops = new Float32Array(MX.drops * 6), dropOn = new Uint8Array(MX.drops)          // x, y, z, pace, length, near
+    const drops = new Float32Array(MX.drops * 8), dropOn = new Uint8Array(MX.drops)          // x, y, z, pace, length, near, drift x, y
     const flakes = new Float32Array(MX.flakes * 6), flakeOn = new Uint8Array(MX.flakes)      // x, y, z, pace, phase, size
     const hail = new Float32Array(MX.hail * 5), hailOn = new Uint8Array(MX.hail)             // x, y, z, upward pace, bounced
     const splash = new Float32Array(MX.splash * 4).fill(-1)                                  // x, y, born (s; -1 free), in a puddle
-    const wisps = new Float32Array(MX.wisps * 7)                                             // x, y, z, own height, age, life, pace
+    const wisps = new Float32Array(MX.wisps * 7)                                             // x, y, height now, own height (both over the ground), age, life, pace
     const trail = new Float32Array(MX.wisps * TR * 3), trailHead = new Uint8Array(MX.wisps), trailN = new Uint8Array(MX.wisps)
-    const leaves = new Float32Array(MX.leaves * 8)                                           // x, y, z, own height, turn, spin, phase, size
+    const leaves = new Float32Array(MX.leaves * 8)                                           // x, y, height now, own height (over the ground), turn, spin, phase, size
+    const leafStall = new Uint8Array(MX.leaves)                                              // frames a leaf stood still at the home
     // where they stand on the canvas after the projection of the frame, and their kind of stroke (-1 = not drawn)
     const dropScr = new Float32Array(MX.drops * 4), dropBk = new Int8Array(MX.drops)
     const flakeScr = new Float32Array(MX.flakes * 3), flakeBk = new Int8Array(MX.flakes)
@@ -128,10 +147,21 @@
     const shadowAt = [NaN, NaN, NaN], winAt = [NaN, NaN, NaN, NaN, NaN, NaN], sunnyAt = [NaN, NaN, NaN]   // the sun they were made for
     let hazeGrad = null, hazeH = 0, hazeCol = '', sunTint = '', sunRGB = [255, 255, 255], tintW = -1, tintCol = ''
     const hailA = [0, 0], flakeA = [0, 0, 0]   // opacities of the kinds of hail and snow in this frame (kept, not made anew)
+    // the wind round the home (since 0.43.0): the field of HO.weatherFx.flow for the footprint and direction it was made
+    // for, the canvas it rasterises in, the flow at the last point asked (windAt)
+    const FL = HO.weatherFx && HO.weatherFx.flow, fv = new Float32Array(2)
+    let fld = null, fldSig = '', fldDir = NaN, fldCv = null
+    // a floor below the ground: the weather at a quarter, faded (dim → its goal over --t-value, read with the colours)
+    let dim = 1, fadeMs = 400
+    // the dot grid of the ground for the model it was laid for: points (x, y) by steps of opacity, where each step
+    // ends, the footprint left out (its rooms, their level, its outer edges x0, y0, x1, y1 one after the other),
+    // whether the home has a floor below the ground; the colour of the dots as last read
+    let dotM = null, dotXY = null, dotEnd = new Int32Array(WX_DOT_BANDS), dotBase = [], dotBaseLv = 0, dotEdge = null, dotBelow = false
+    let dotRGB = null, dotCol = ''
     // the values of the frame (wxValues)
     const F = { on: false, out: false, gz: 0, top: 0, sky0: 0, cz: 0, unit: 0, dHome: 0, day: 0, dark: 0, up: 0, lowSun: 0,
       sunlit: false, veil: 0, clear: 1, cloud: 0, rain: 0, snow: 0, hail: false, thunder: false, fog: 0, frost: 0, heat: 0,
-      wind: 0, ws: 0, wx: 1, wy: 0, wa: 0, gust: 0, moonlit: 0, k: 1, thin: 1, sx: 0, sy: 1, sel: 30, mx: 0, my: 1, mel: -90,
+      wind: 0, ws: 0, wx: 1, wy: 0, wa: 0, gust: 0, moonlit: 0, k: 1, lvl: 1, thin: 1, sx: 0, sy: 1, sel: 30, mx: 0, my: 1, mel: -90,
       phase: 0, leafy: false }
 
     /* ----- what the model gives the weather: the roofs, the ground, the outer walls, the windows, places on the ground */
@@ -150,18 +180,78 @@
       }
       return null
     }
+    // The flow field of the wind round the home (HO.weatherFx.flow, the same computation as the floor plan's): made
+    // anew only when the footprint or the direction changed (steps of about 2/3 of a degree, as the floor plan's), never
+    // per frame.
+    function wxFlow() {
+      const dir = Math.round(F.wa * 90)
+      if (!FL || (fld && fldSig === geo.flowSig && fldDir === dir)) return
+      if (!fldCv) fldCv = document.createElement('canvas')
+      const g = fldCv.getContext('2d', { willReadFrequently: true })
+      if (!g) return
+      const box = { x: geo.x0, y: geo.y0, w: 2 * geo.RV, h: 2 * geo.RV }
+      fld = FL.field({ box, polys: geo.flowPolys, walls: [] }, [F.wx, F.wy], { cells: FL.CELLS, least: WX_FLOW_LEAST, edge: WX_FLOW_EDGE, ctx: g })
+      fldSig = geo.flowSig; fldDir = dir
+    }
+    // The wind at (x, y) as a share of the free wind -> fv (length 1 in the open, faster at the flanks, calm before and
+    // behind the home); true = in the home or its margin (fv then holds the free wind).
+    function windAt(x, y) {
+      if (fld) return FL.at(fld, x, y, fv)
+      fv[0] = F.wx; fv[1] = F.wy
+      return false
+    }
+    /* Carry something drifting in the wind at (pool[o], pool[o + 1]) one step of h seconds with the flow round the home
+       at `pace` (cells per second), swaying across it by `sway`. A step that would end in the home or its margin goes
+       sideways instead, away from the middle of the home (round it), else towards it, or not at all – nothing climbs over the home or
+       passes through it. Before the home the flow stops at its wall (the stagnation point of the field): there a push
+       sideways of up to WX_FLOW_CALM, away from its middle, carries it on round the home instead of letting it stand
+       at the wall. Returns whether it moved. */
+    function flowStep(pool, o, pace, sway, h) {
+      const x = pool[o], y = pool[o + 1]
+      windAt(x, y)
+      let ux = fv[0], uy = fv[1]
+      const side = (x - geo.cx) * -F.wy + (y - geo.cy) * F.wx >= 0 ? 1 : -1
+      if (fld && (x - geo.cx) * F.wx + (y - geo.cy) * F.wy < 0) {
+        const calm = WX_FLOW_CALM - Math.sqrt(ux * ux + uy * uy)
+        if (calm > 0) { ux -= F.wy * side * calm; uy += F.wx * side * calm }
+      }
+      let nx = x + (ux * pace - uy * sway) * h, ny = y + (uy * pace + ux * sway) * h
+      if (fld && windAt(nx, ny)) {
+        nx = x - F.wy * side * pace * h; ny = y + F.wx * side * pace * h
+        // (in a notch of the outline the way out may lie towards the middle: then the other side)
+        if (windAt(nx, ny)) { nx = x + F.wy * side * pace * h; ny = y - F.wx * side * pace * h }
+        if (windAt(nx, ny)) return false
+      }
+      pool[o] = nx; pool[o + 1] = ny
+      return true
+    }
+    // The floors of a model with their absolute levels and room outlines: all of them, those at or above the ground
+    // (lowest first) and the base – the lowest of those, whose outline stands on the ground.
+    function footOf(M) {
+      const fl = M.floor.level || 0, floors = [{ level: fl, polys: M.faces.map(f => f.poly) }]
+      for (const o of M.ghosts) floors.push({ level: fl + Math.round(o.z / host.STOREY), polys: o.faces || [] })
+      const above = floors.filter(f => f.level >= 0).sort((a, b) => a.level - b.level)
+      return { floors, above, base: above[0] || floors[0] }
+    }
     // Build what the weather needs of a new model: the grid of the roofs of all floors, the outline on the ground, the
     // parts of the home that throw a shadow, the outer walls, the windows of the floor shown and fixed places for
     // puddles, hoarfrost and glints (laid once per model, so nothing jumps).
     function wxGeometry(M) {
       const fl = M.floor.level || 0, RV = M.ring + 3, n = Math.ceil(2 * RV / WX_CELL)
       const g = { fl, RV, cx: M.cx, cy: M.cy, n, x0: M.cx - RV, y0: M.cy - RV, roof: new Int8Array(n * n).fill(-128), top: -1 }
+      // another floor shown: heights count from it, so what falls keeps its height over the ground (since 0.43.0 –
+      // before, the precipitation stood a storey too high or too low after a change of floors and came back late)
+      if (geo && geo.fl !== fl) {
+        const dz = (geo.fl - fl) * (host.STOREY + host.SPREAD * C.boom)
+        for (let i = 0; i < MX.drops; i++) drops[i * 8 + 2] += dz
+        for (let i = 0; i < MX.flakes; i++) flakes[i * 6 + 2] += dz
+        for (let i = 0; i < MX.hail; i++) hail[i * 5 + 2] += dz
+      }
       // the same ground as before (another floor of the same home, a device added): what lies on it stays where it is
       const old = geo && geo.cx === g.cx && geo.cy === g.cy && geo.RV === RV ? geo : null
       g.same = !!old
       geo = g
-      const floors = [{ level: fl, polys: M.faces.map(f => f.poly) }]
-      for (const o of M.ghosts) floors.push({ level: fl + Math.round(o.z / host.STOREY), polys: o.faces || [] })
+      const ft = footOf(M), floors = ft.floors
       for (const f of floors) {
         if (f.level < 0) continue
         g.top = Math.max(g.top, f.level)
@@ -175,10 +265,14 @@
           }
         }
       }
-      const above = floors.filter(f => f.level >= 0).sort((a, b) => a.level - b.level)
-      const base = above[0] || floors[0]
+      const above = ft.above, base = ft.base
       g.base = base.polys; g.baseLevel = base.level
       g.foot = above.map(f => ({ level: f.level, polys: f.polys.filter(p => p.length > 2).map(wxOrient) }))
+      // what the wind goes round: every floor at or above the ground, as one footprint (rounded to a hundredth for the
+      // key, so the same home keeps its field)
+      g.flowPolys = []
+      for (const f of above) for (const p of f.polys) if (p.length > 2) g.flowPolys.push(p)
+      g.flowSig = g.flowPolys.map(p => p.map(q => Math.round(q[0] * 100) + ',' + Math.round(q[1] * 100)).join(' ')).join('|') + '|' + RV + '|' + g.cx + ',' + g.cy
       g.topFloor = !M.ghosts.some(o => o.z > 0)
       // the outer walls of the floor shown, with the side that faces out (heat rises from them in the sun)
       const inside = (x, y) => M.faces.some(f => wxIn(f.poly, x, y))
@@ -284,6 +378,9 @@
         key += raw[name] + '|'
       }
       if (key !== colKey) { colKey = key; tintCol = '' }
+      // the time a change of strength takes (a floor below the ground): --t-value, 400 ms when unreadable
+      const tv = cs.getPropertyValue('--t-value').trim(), ms = parseFloat(tv) * (/ms$/.test(tv) ? 1 : /s$/.test(tv) ? 1000 : 0)
+      fadeMs = ms > 0 ? ms : 400
     }
     // The tint of the sunlight: almost white at noon, a little warm with a low sun – in twentieths, as the floor plan
     // mixes it (weather_fx.js), so the images of the rays and the panes are the same.
@@ -327,7 +424,9 @@
       F.gust = 0.5 + 0.5 * swell
       F.wind = F.out ? clamp((w.wind || 0) * (1 + SK.gustFor(w) * swell), 0, 1.3) : 0
       F.ws = WX_BLOW * F.wind
-      F.k = plan.fx_level === 'subtle' ? 0.55 : 1
+      // the strength of the setting ("Dezent") sets the amounts; below the ground everything shows at a quarter
+      F.lvl = plan.fx_level === 'subtle' ? 0.55 : 1
+      F.k = F.lvl * dim
       F.thin = 1 - 0.7 * C.boom
       F.leafy = F.out && !REDUCED && !(F.snow > 0) && (!!w.storm || (w.wind || 0) >= SK.LEAF_MIN)
       wxTint()
@@ -338,11 +437,12 @@
     // that new drops arrive one by one. Upwind by half of what the wind carries it while it falls: the rain stands
     // centred over the home.
     function dropStart(i, mode) {
-      const o = i * 6, r = geo.RV * Math.sqrt(Math.random()), a = rnd(0, TAU), fall = (F.sky0 - F.gz) / WX_FALL
+      const o = i * 8, r = geo.RV * Math.sqrt(Math.random()), a = rnd(0, TAU), fall = (F.sky0 - F.gz) / WX_FALL
       drops[o] = geo.cx + Math.cos(a) * r - F.wx * F.ws * fall * 0.5
       drops[o + 1] = geo.cy + Math.sin(a) * r - F.wy * F.ws * fall * 0.5
       drops[o + 2] = mode === 0 ? rnd(F.gz, F.sky0) : mode === 1 ? F.sky0 + rnd(0, 1.5) : F.sky0 + rnd(0, F.sky0 - F.gz)
       drops[o + 3] = rnd(0.8, 1.2); drops[o + 4] = rnd(0.7, 1.3); drops[o + 5] = i % 3 === 0 ? 1 : 0
+      drops[o + 6] = F.wx * F.ws; drops[o + 7] = F.wy * F.ws
       dropOn[i] = 1
     }
     // Start a snowflake (modes as for a drop; it falls slower, so it starts less far upwind).
@@ -363,29 +463,33 @@
       hail[o + 3] = -WX_HAIL * rnd(0.85, 1.2); hail[o + 4] = 0
       hailOn[i] = 1
     }
-    // Start a wind line upwind at the edge of the weather (anywhere on the first picture), at a height of its own –
-    // low over the ground while it snows (drifting snow).
+    // Start a wind line upwind at the edge of the weather (anywhere outside the home on the first picture), at a height
+    // of its own that it keeps – within the height of the home, so it goes round it; low over the ground while it
+    // snows (drifting snow).
     function wispStart(i, anywhere) {
-      const o = i * 7, RV = geo.RV, across = rnd(-0.9, 0.9) * RV
-      const along = anywhere ? rnd(-RV, RV) * 0.9 : -Math.sqrt(Math.max(0, RV * RV - across * across)) - rnd(0, 2)
-      wisps[o] = geo.cx + F.wx * along - F.wy * across; wisps[o + 1] = geo.cy + F.wy * along + F.wx * across
-      wisps[o + 3] = F.snow > 0 ? rnd(0.1, 0.9) : rnd(0.3, H + 3)
-      wisps[o + 2] = F.gz + wisps[o + 3]
+      const o = i * 7, RV = geo.RV
+      for (let k = 0; k < 6; k++) {
+        const across = rnd(-0.9, 0.9) * RV
+        const along = anywhere ? rnd(-RV, RV) * 0.9 : -Math.sqrt(Math.max(0, RV * RV - across * across)) - rnd(0, 2)
+        wisps[o] = geo.cx + F.wx * along - F.wy * across; wisps[o + 1] = geo.cy + F.wy * along + F.wx * across
+        if (!windAt(wisps[o], wisps[o + 1])) break
+      }
+      wisps[o + 3] = F.snow > 0 ? rnd(0.1, 0.9) : rnd(0.3, Math.max(1, (geo.top >= 0 ? geo.top * host.STOREY + H : H) - 0.4))
+      wisps[o + 2] = wisps[o + 3]
       wisps[o + 5] = rnd(2.5, 5); wisps[o + 4] = anywhere ? rnd(0, wisps[o + 5]) : 0; wisps[o + 6] = rnd(0.85, 1.2)
       trailN[i] = 0; trailHead[i] = 0
     }
-    // Start a leaf upwind (anywhere on the first picture), low over the ground.
+    // Start a leaf upwind (anywhere outside the home on the first picture), low over the ground.
     function leafStart(i, anywhere) {
-      const o = i * 8, RV = geo.RV, across = rnd(-0.85, 0.85) * RV
-      const along = anywhere ? rnd(-RV, RV) * 0.85 : -Math.sqrt(Math.max(0, RV * RV - across * across))
-      leaves[o] = geo.cx + F.wx * along - F.wy * across; leaves[o + 1] = geo.cy + F.wy * along + F.wx * across
-      leaves[o + 3] = rnd(0.2, 1.6); leaves[o + 2] = F.gz + leaves[o + 3]
+      const o = i * 8, RV = geo.RV
+      for (let k = 0; k < 6; k++) {
+        const across = rnd(-0.85, 0.85) * RV
+        const along = anywhere ? rnd(-RV, RV) * 0.85 : -Math.sqrt(Math.max(0, RV * RV - across * across))
+        leaves[o] = geo.cx + F.wx * along - F.wy * across; leaves[o + 1] = geo.cy + F.wy * along + F.wx * across
+        if (!windAt(leaves[o], leaves[o + 1])) break
+      }
+      leaves[o + 3] = rnd(0.2, 1.6); leaves[o + 2] = leaves[o + 3]
       leaves[o + 4] = rnd(0, TAU); leaves[o + 5] = rnd(-4, 4); leaves[o + 6] = rnd(0, TAU); leaves[o + 7] = rnd(0.16, 0.26)
-    }
-    // How high something drifting in the wind wants to be at (x, y): its own height, or over a roof in its way.
-    function over(x, y, own) {
-      const lv = roofAt(x + F.wx * 1.2, y + F.wy * 1.2), here = roofAt(x, y), top = Math.max(lv, here)
-      return top < 0 ? F.gz + own : Math.max(F.gz + own, roofZ(top) + 0.6)
     }
     // Bring a list of items to n entries: the ones there stay, new ones are made, the last ones fade out (`on`).
     function fit(list, n, make) {
@@ -423,7 +527,9 @@
       seedFx = w; seedLevel = plan.fx_level; seedNorth = plan.north; seedM = geoM
       const wv = SK.windFor(w, +plan.north || 0)
       F.wx = wv[0]; F.wy = wv[1]; F.wa = Math.atan2(wv[1], wv[0])
-      const k = F.k, still = REDUCED ? 0 : 1
+      wxFlow()
+      // (the amounts follow the setting only: a cellar dims what is there, it does not thin it out)
+      const k = F.lvl, still = REDUCED ? 0 : 1
       nDrops = Math.round(MX.drops * Math.pow(F.rain, 0.8) * k * still)
       nFlakes = Math.round(MX.flakes * Math.pow(F.snow, 0.7) * k * still)
       nHail = F.hail ? Math.round(MX.hail * k * still) : 0
@@ -456,17 +562,23 @@
       }
       first = false
     }
-    // Move the wind lines by dt seconds; `settle` = lay them out for the still picture (no new lines, no ageing).
+    /* Move the wind lines by dt seconds; `settle` = lay them out for the still picture (no new lines, no ageing). They
+       flow round the home in the plane of their own height (flowStep, in steps of at most about 0.4 of a cell of the
+       field, so none cuts a corner into the home); a gust changes their pace and a little their height, never their
+       plane. */
     function moveWisps(dt, settle) {
-      const RV2 = geo.RV * geo.RV * 1.1
+      const RV2 = geo.RV * geo.RV * 1.1, reach = fld ? fld.cell * 0.4 : 1
       trailClock += dt
       const push = trailClock >= WX_TRAIL_STEP
       if (push) trailClock %= WX_TRAIL_STEP
       for (let i = 0; i < nWisps; i++) {
         const o = i * 7, pace = Math.max(1.5, F.ws * 1.15 + (settle ? WX_BLOW * 0.3 : 0)) * wisps[o + 6], wave = Math.sin(t * 0.9 + i * 1.7) * 0.3
-        wisps[o] += (F.wx * pace - F.wy * wave) * dt; wisps[o + 1] += (F.wy * pace + F.wx * wave) * dt
-        wisps[o + 2] += (over(wisps[o], wisps[o + 1], wisps[o + 3]) - wisps[o + 2]) * Math.min(1, dt * 3)
-        if (!settle) wisps[o + 4] += dt
+        const steps = Math.min(4, Math.max(1, Math.ceil(pace * dt / reach)))
+        let went = false
+        for (let s = 0; s < steps; s++) if (flowStep(wisps, o, pace, wave, dt / steps)) went = true
+        wisps[o + 2] = wisps[o + 3] + (REDUCED ? 0 : 0.08 * F.gust * Math.sin(t * 1.9 + i * 2.3))
+        // (a line wedged in a corner of the home ages three times as fast: it fades out and starts anew upwind)
+        if (!settle) wisps[o + 4] += went ? dt : 3 * dt
         const dx = wisps[o] - geo.cx, dy = wisps[o + 1] - geo.cy
         if (!settle && (wisps[o + 4] > wisps[o + 5] || dx * dx + dy * dy > RV2)) { wispStart(i, false); continue }
         if (push) {
@@ -505,7 +617,7 @@
       return true
     }
     /* Move everything by dt seconds (nothing with reduced motion): precipitation falls and drifts, ends on the ground
-       (with a splash) or fades over the roof; wind lines and leaves drift and rise over the home; clouds and fog banks
+       (with a splash) or fades over the roof; wind lines and leaves drift round the home; clouds and fog banks
        travel with the wind and come back in on the other side; rays and lines of heat live and are born anew; the
        ground gets wet or covered with snow at its own pace; the thunderstorm flashes. */
     function wxMove(dt, now) {
@@ -514,11 +626,15 @@
       lying = dt ? lying + (snowGoal - lying) * Math.min(1, dt * 0.05) : snowGoal
       for (const list of lists) for (const it of list) it.a = dt ? clamp(it.a + (it.on ? dt : -dt) * 0.5, 0, 1) : it.on ? 1 : 0
       if (!dt) return
-      const vx = F.wx * F.ws, vy = F.wy * F.ws
+      // (below the top of the home rain and snow lean with the flow round it, above it with the free wind)
+      const vx = F.wx * F.ws, vy = F.wy * F.ws, low = F.top + 0.5
       for (let i = 0, hi = Math.max(nDrops, MX.drops); i < hi; i++) {
         if (!dropOn[i]) { if (i < nDrops) dropStart(i, 2); continue }
-        const o = i * 6
-        drops[o] += vx * dt; drops[o + 1] += vy * dt; drops[o + 2] -= WX_FALL * drops[o + 3] * dt
+        const o = i * 8
+        let ux = vx, uy = vy
+        if (fld && drops[o + 2] < low && !windAt(drops[o], drops[o + 1])) { ux = fv[0] * F.ws; uy = fv[1] * F.ws }
+        drops[o + 6] = ux; drops[o + 7] = uy
+        drops[o] += ux * dt; drops[o + 1] += uy * dt; drops[o + 2] -= WX_FALL * drops[o + 3] * dt
         const lv = roofAt(drops[o], drops[o + 1])
         if (drops[o + 2] <= (lv < 0 ? F.gz : Math.max(F.gz, roofZ(lv)))) {
           if (lv < 0) addSplash(drops[o], drops[o + 1])
@@ -529,7 +645,9 @@
       for (let i = 0; i < MX.flakes; i++) {
         if (!flakeOn[i]) { if (i < nFlakes) flakeStart(i, 2); continue }
         const o = i * 6, sway = Math.sin(t * 1.3 + flakes[o + 4]) * 0.5
-        flakes[o] += (vx * 0.8 - F.wy * sway) * dt; flakes[o + 1] += (vy * 0.8 + F.wx * sway) * dt; flakes[o + 2] -= fall * flakes[o + 3] * dt
+        let ux = vx, uy = vy
+        if (fld && flakes[o + 2] < low && !windAt(flakes[o], flakes[o + 1])) { ux = fv[0] * F.ws; uy = fv[1] * F.ws }
+        flakes[o] += (ux * 0.8 - F.wy * sway) * dt; flakes[o + 1] += (uy * 0.8 + F.wx * sway) * dt; flakes[o + 2] -= fall * flakes[o + 3] * dt
         const lv = roofAt(flakes[o], flakes[o + 1])
         if (flakes[o + 2] <= (lv < 0 ? F.gz : Math.max(F.gz, roofZ(lv)))) { if (i >= nFlakes) flakeOn[i] = 0; else flakeStart(i, 1) }
       }
@@ -550,11 +668,16 @@
       const RV = geo.RV
       for (let i = 0; i < nLeaves; i++) {
         const o = i * 8, pace = F.ws * 0.85 * (0.75 + 0.25 * Math.sin(t + leaves[o + 6])), sway = Math.sin(t * 1.7 + leaves[o + 6]) * 1.1
-        leaves[o] += (F.wx * pace - F.wy * sway) * dt; leaves[o + 1] += (F.wy * pace + F.wx * sway) * dt
-        leaves[o + 2] += (over(leaves[o], leaves[o + 1], leaves[o + 3]) + 0.25 * Math.sin(t * 2.3 + leaves[o + 6]) - leaves[o + 2]) * Math.min(1, dt * 3)
+        // round the home with the wind lines, at their own height with a little flutter
+        const steps = Math.min(4, Math.max(1, Math.ceil(pace * dt / (fld ? fld.cell * 0.4 : 1))))
+        let went = false
+        for (let s = 0; s < steps; s++) if (flowStep(leaves, o, pace, sway, dt / steps)) went = true
+        leaves[o + 2] = leaves[o + 3] + 0.25 * Math.sin(t * 2.3 + leaves[o + 6])
         leaves[o + 4] += leaves[o + 5] * dt * (0.5 + F.wind)
         const dx = leaves[o] - geo.cx, dy = leaves[o + 1] - geo.cy
-        if (dx * dx + dy * dy > RV * RV * 1.05) leafStart(i, false)
+        // (a leaf wedged in a corner of the home for about a second starts anew upwind – it would stand there for good)
+        leafStall[i] = went ? 0 : Math.min(255, leafStall[i] + 1)
+        if (dx * dx + dy * dy > RV * RV * 1.05 || leafStall[i] > WX_LEAF_STALL) { leafStall[i] = 0; leafStart(i, false) }
       }
       // clouds and fog banks: with the wind, back in on the other side once they are out of the weather entirely
       drift(clouds, F.ws * SK.CLOUD_PACE * 0.5 + 0.15, dt)
@@ -606,12 +729,12 @@
     // a roof always in front), how faded (rim of the weather, top of the sky, the roof), near or far.
     function wxProject() {
       const W = C.W + 30, Hh = C.H + 30
-      const lenT = WX_STREAK * (0.7 + 0.6 * F.rain), vx = F.wx * F.ws, vy = F.wy * F.ws
+      const lenT = WX_STREAK * (0.7 + 0.6 * F.rain)
       let n = 0
       for (let i = 0; i < MX.drops; i++) {
         dropBk[i] = -1
         if (!dropOn[i] || thinned(i)) continue
-        const o = i * 6, x = drops[o], y = drops[o + 1], z = drops[o + 2], l = lenT * drops[o + 4]
+        const o = i * 8, x = drops[o], y = drops[o + 1], z = drops[o + 2], l = lenT * drops[o + 4], vx = drops[o + 6], vy = drops[o + 7]
         const f0 = fadeOf(x, y, z), f = Math.abs(f0)
         if (f < 0.08) continue
         wxProj(x, y, z)
@@ -650,7 +773,8 @@
         n++
       }
       stats.hail = n; n = 0
-      // wind lines: every piece of the tail by its brightness (newest brightest), in front or behind by its head
+      // wind lines: every piece of the tail by its brightness (newest brightest), in front of or behind the home piece
+      // by piece – a line passes it beside, never over it (the tail keeps heights over the ground)
       for (let i = 0; i < MX.wisps; i++) {
         for (let j = 0; j < TR; j++) wispBk[i * TR + j] = -1
         const count = i < nWisps ? trailN[i] : 0
@@ -658,13 +782,11 @@
         const o = i * 7, env = REDUCED ? 0.8 : Math.sin(Math.PI * clamp(wisps[o + 4] / wisps[o + 5], 0, 1))
         const act = REDUCED ? 1 : clamp(nWisps * (0.6 + 0.4 * F.gust) - i, 0, 1), a = env * act * rim(wisps[o], wisps[o + 1])
         if (a < 0.05) continue
-        let front = false
         for (let j = 0; j < count; j++) {
           const q = (i * TR + (trailHead[i] - j + TR) % TR) * 3
-          wxProj(trail[q], trail[q + 1], trail[q + 2])
-          if (!j) front = PD > F.dHome || roofAt(trail[q], trail[q + 1]) >= 0
+          wxProj(trail[q], trail[q + 1], F.gz + trail[q + 2])
           wispScr[(i * TR + j) * 2] = PX; wispScr[(i * TR + j) * 2 + 1] = PY
-          if (j < count - 1) { const s = Math.ceil(a * (1 - j / (count - 1)) * 3); if (s > 0) wispBk[i * TR + j] = (front ? 4 : 0) + s }
+          if (j < count - 1) { const s = Math.ceil(a * (1 - j / (count - 1)) * 3); if (s > 0) wispBk[i * TR + j] = (PD > F.dHome ? 4 : 0) + s }
         }
         n++
       }
@@ -674,10 +796,10 @@
         if (i >= nLeaves) continue
         const o = i * 8, f = rim(leaves[o], leaves[o + 1])
         if (f < 0.3) continue
-        wxProj(leaves[o], leaves[o + 1], leaves[o + 2])
+        wxProj(leaves[o], leaves[o + 1], F.gz + leaves[o + 2])
         const q = i * 4
         leafScr[q] = PX; leafScr[q + 1] = PY; leafScr[q + 2] = clamp(leaves[o + 7] * PK * 0.5, 1.2, 6); leafScr[q + 3] = leaves[o + 4]
-        leafBk[i] = PD > F.dHome || roofAt(leaves[o], leaves[o + 1]) >= 0 ? 1 : 0
+        leafBk[i] = PD > F.dHome ? 1 : 0
         n++
       }
       stats.leaves = n
@@ -822,7 +944,7 @@
         shadowGeo()
         // (a veil of pure black as in the floor plan, .fp-shadow – the colour of the background would vanish on the
         // bare ground of this view; 0.45 gives the core about the floor plan's SHADOW_DAY)
-        const a = 0.45 * Math.min(1, F.sel / 12) * (1 - 0.6 * F.cloud) * (1 - 0.7 * F.veil) * (1 - C.boom)
+        const a = 0.45 * Math.min(1, F.sel / 12) * (1 - 0.6 * F.cloud) * (1 - 0.7 * F.veil) * (1 - C.boom) * dim
         if (a > 0.01 && shadowParts.length) {
           ctx.fillStyle = SHADE
           ctx.globalAlpha = a * 0.6; shadowPath(1); ctx.fill()
@@ -898,6 +1020,127 @@
           }
         }
       }
+    }
+
+    /* ----- the dot grid of the ground (since 0.43.0; wish of the operator: one sees which floor is the ground floor and
+       that the cellar lies below the earth). Dots on a lattice of the plan at the ground level, projected like
+       everything else, fading out before the ring of the day; the footprint of the home is left out. Where a floor
+       below the ground shows (a cellar shown, or the floors pulled apart with a cellar), the ground plane lies over it:
+       a faint veil in the colour of the background with the footprint cut out, the dots, and the outline of the
+       footprint as a fine line – the cellar is seen down through the opening and dimmed beside it. Laid once per
+       model; per frame only drawn (no animation, so nothing for reduced motion); the economical tier a coarser lattice. */
+    // Lay the dots for a model: the lattice is fixed to the plan (it does not shift between floors), sorted by steps
+    // of opacity; dots on or within 0.35 of the footprint are left out.
+    function dotGeo(M) {
+      if (M === dotM) return
+      dotM = M
+      const ft = footOf(M), R = M.ring, s = WX_DOT_STEP, bands = []
+      for (let b = 0; b < WX_DOT_BANDS; b++) bands.push([])
+      dotBase = ft.base.polys.filter(p => p.length > 2); dotBaseLv = ft.base.level
+      dotBelow = ft.floors.some(f => f.level < 0)
+      // how far (x, y) lies from the outline of a room of the footprint (0 inside)
+      const near = (x, y) => {
+        let best = 1e9
+        for (const p of dotBase) {
+          if (wxIn(p, x, y)) return 0
+          for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+            const ax = p[j][0], ay = p[j][1], ex = p[i][0] - ax, ey = p[i][1] - ay, L2 = ex * ex + ey * ey
+            const u = L2 ? clamp(((x - ax) * ex + (y - ay) * ey) / L2, 0, 1) : 0
+            best = Math.min(best, Math.hypot(x - ax - ex * u, y - ay - ey * u))
+          }
+        }
+        return best
+      }
+      const x0 = Math.ceil((M.cx - R) / s) * s, y0 = Math.ceil((M.cy - R) / s) * s
+      for (let j = 0; y0 + j * s <= M.cy + R; j++) for (let i = 0; x0 + i * s <= M.cx + R; i++) {
+        const x = x0 + i * s, y = y0 + j * s, d = Math.hypot(x - M.cx, y - M.cy) / R
+        if (d >= WX_DOT_OUT) continue
+        const u = clamp((d - WX_DOT_IN) / (WX_DOT_OUT - WX_DOT_IN), 0, 1), f = 1 - u * u * (3 - 2 * u)
+        if (f < 0.1 || near(x, y) < 0.35) continue
+        bands[Math.min(WX_DOT_BANDS - 1, Math.floor(f * WX_DOT_BANDS))].push(x, y)
+      }
+      dotXY = new Float32Array(bands.reduce((n, b) => n + b.length, 0))
+      let at = 0
+      bands.forEach((b, i) => { dotXY.set(b, at); at += b.length; dotEnd[i] = at })
+      // the outer edges of the footprint: inside on one side only (rooms share their inner edges)
+      const inside = (x, y) => dotBase.some(p => wxIn(p, x, y)), edge = []
+      for (const p of dotBase) for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        const a = p[j], b = p[i], ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey)
+        if (L < 0.05) continue
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, nx = -ey / L * 0.2, ny = ex / L * 0.2
+        if (inside(mx + nx, my + ny) !== inside(mx - nx, my - ny)) edge.push(a[0], a[1], b[0], b[1])
+      }
+      dotEdge = new Float32Array(edge)
+    }
+    // Is the ground of the weather drawn later in this frame, by `grid` over what lies below the ground?
+    const groundLate = () => geo.fl < 0 || (dotBelow && C.boom > 0.01)
+    // The colour of the dots (the token --text), kept while the token's numbers are the same array.
+    function dotColour() {
+      const c = host.rgbOf('text')
+      if (c !== dotRGB) { dotRGB = c; dotCol = 'rgb(' + c.map(Math.round).join(',') + ')' }
+      return dotCol
+    }
+    /* Draw the ground plane of stage 0 (the ground at or below the floor shown: after the floors below it, before the
+       home) or of stage 1 (a floor below the ground shown: over its floors, before its walls, so walls, devices and
+       lines stay clear): the veil over what lies below the ground, the ground of the weather where it waits for this
+       (groundLate), the dots and the edge of the footprint. (Not `drawDots`: that name draws snow and hail.) */
+    function drawPlane(stage) {
+      const M = host.model()
+      if (!M || !M.ring) return
+      dotGeo(M)
+      const fl = M.floor.level || 0
+      if ((fl < 0 ? 1 : 0) !== stage) return
+      C = host.camera()
+      const unit = host.STOREY + host.SPREAD * C.boom, gz = -fl * unit, bz = (dotBaseLv - fl) * unit
+      // how much lies below the ground plane in this picture: all of the floor shown in a cellar, apart the cellars
+      const under = fl < 0 ? 1 : dotBelow ? C.boom : 0
+      ctx.save()
+      if (under > 0.01) {
+        ctx.save()
+        ctx.beginPath(); ctx.rect(-10, -10, C.W + 20, C.H + 20)
+        for (const poly of dotBase) path(poly, bz, 0, 0)
+        ctx.clip('evenodd')
+        const R = M.ring
+        plane(M.cx, M.cy, gz, 0)
+        ctx.globalAlpha = WX_DOT_VEIL * under; ctx.fillStyle = grad('veil', host.rgbOf('bg'), R)
+        ctx.fillRect(-R, -R, 2 * R, 2 * R)
+        flat()
+        ctx.restore()
+      }
+      if (F.on && F.out && geo && groundLate()) { ctx.save(); drawGround(); ctx.restore() }
+      // the dots, a little stronger on snow and wet ground (they lie on it)
+      const boost = F.on ? 1 + 0.6 * lying + 0.25 * wet : 1, col = dotColour()
+      ctx.fillStyle = col
+      let from = 0
+      for (let b = 0; b < WX_DOT_BANDS; b++) {
+        const to = dotEnd[b]
+        if (to > from) {
+          ctx.globalAlpha = Math.min(1, WX_DOT_ALPHA * (b + 1) / WX_DOT_BANDS * boost)
+          // (in batches, as the other particles: a path of very many pieces is drawn in software in some browsers)
+          let n = 0
+          ctx.beginPath()
+          for (let i = from; i < to; i += 2) {
+            wxProj(dotXY[i], dotXY[i + 1], gz)
+            if (PX < -4 || PY < -4 || PX > C.W + 4 || PY > C.H + 4) continue
+            const r = clamp(0.05 * PK, 0.5, 1.3)
+            ctx.rect(PX - r, PY - r, 2 * r, 2 * r)
+            if (++n === WX_LINES) { ctx.fill(); ctx.beginPath(); n = 0 }
+          }
+          if (n) ctx.fill()
+        }
+        from = to
+      }
+      if (under > 0.01 && dotEdge.length) {
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.globalAlpha = 0.3 * under
+        ctx.beginPath()
+        for (let i = 0, n = 0; i < dotEdge.length; i += 4) {
+          wxProj(dotEdge[i], dotEdge[i + 1], bz); ctx.moveTo(PX, PY)
+          wxProj(dotEdge[i + 2], dotEdge[i + 3], bz); ctx.lineTo(PX, PY)
+          if (++n === WX_LINES) { ctx.stroke(); ctx.beginPath(); n = 0 }
+        }
+        ctx.stroke()
+      }
+      ctx.restore()
     }
 
     /* ----- the passes */
@@ -1263,7 +1506,8 @@
         return true
       },
       // The first part of a frame, before the ring of the day: take over weather, sky and model, move, project, and
-      // draw the ground. A floor below the ground shows no weather (as in the floor plan).
+      // draw the ground. A floor below the ground shows the weather above it at a quarter (WX_CELLAR, faded over
+      // --t-value; at once with reduced motion); its ground is drawn by `grid` over that floor.
       ground(now) {
         const M = host.model()
         if (!M || !S || !SK) { F.on = false; return }
@@ -1273,10 +1517,11 @@
         fx = wxWeather()
         if (!fx) { F.on = false; return }   // (without weather the model is not even read – that costs nothing)
         if (M !== geoM) { geoM = M; wxGeometry(M) }
-        if (geo.fl < 0) { F.on = false; return }
         const dt = REDUCED || !lastT ? 0 : clamp((now - lastT) / 1000, 0, 0.1)
         lastT = now; t = now / 1000
         wxColours(now)
+        const goal = geo.fl < 0 ? WX_CELLAR : 1, stepDim = dt * 1000 / fadeMs * (1 - WX_CELLAR)
+        dim = !dt ? goal : dim < goal ? Math.min(goal, dim + stepDim) : Math.max(goal, dim - stepDim)
         wxValues()
         wxSeed()
         if (moved(sunnyAt, Math.round(F.sel * 2), Math.round(F.sx * 100), F.heat)) {
@@ -1285,10 +1530,18 @@
         }
         wxMove(dt, now)
         wxProject()
+        dotGeo(M)
         ctx.save()
-        if (F.out) drawGround()
+        if (F.out && !groundLate()) drawGround()
         ctx.restore()
         spent = performance.now() - began
+      },
+      // The ground plane with its dot grid (since 0.43.0, with or without weather): stage 0 after the floors below the
+      // one shown, stage 1 over the floors of a floor below the ground (see drawPlane).
+      grid(stage) {
+        const began = performance.now()
+        drawPlane(stage)
+        spent += performance.now() - began
       },
       // The pass behind the home: sun or moon behind it, rays, fog, precipitation, wind and leaves behind it, the haze.
       back() {
@@ -1326,6 +1579,8 @@
       // Forget the model and the images of this view (the shared ones stay for the floor plan).
       destroy() {
         geo = geoM = null
+        fld = null; dotM = dotXY = dotEdge = null
+        if (fldCv) { fldCv.width = 0; fldCv.height = 0; fldCv = null }
         for (const k of Object.keys(memo)) delete memo[k]
         for (const k of Object.keys(blobSet)) delete blobSet[k]
       }

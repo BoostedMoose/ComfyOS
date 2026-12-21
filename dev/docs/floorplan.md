@@ -6,33 +6,16 @@ when something was added.
 
 ## Since 0.42.0 – the height of a lamp, the plan in "Spatial", one sky for both views
 
-- **`devices[id].height`** (new optional field of the plan, additive, no version field): the height of a lamp above
-  its floor in metres, set in the view "Spatial" ("Lampen ausrichten", `dev/docs/interface.md`, "Since 0.42.0").
-  `floorplan_store._content` keeps it only as a finite number (no text, no true/false, NaN or infinity – through `_num`
-  those would have ended up at the ceiling), rounded to 2 decimals and clamped to `LAMP_HEIGHT` (0.1–4.0); the
-  standard of a form is never stored, so a plan without heights reads and writes unchanged (`core/test_stores` 10). An
-  older ComfyOS drops the field on its next save. The view shows at most the ceiling (2.40 m = the wall height). In
-  the editor the height goes along with "move to another floor" (`moveToFloor`) and stays through dragging, docking,
-  symbol changes and turning the plan; placing the device anew from the list or putting it in a group drops it, as
-  with the symbol. Lamps in a group or at a window have no height of their own.
-- **What "Spatial" reads from the plan:** the plan symbol of a lamp decides its form there (`ceiling-lamp`,
-  `floor-lamp`, `light-bar`, `spot-2`, `spot-3`; anything else a pendant), and loads and plan symbols of other devices
-  stand as bodies (`js/spatial_things.js`). **Rule for new plan symbols:** besides `floorplan_symbols.js` each one needs
-  a body in `HO.spatialThings.SHAPES`, or it stays invisible in "Spatial" (all 32 are covered).
-- **One sky for both views:** `weather_fx.js` exports `HO.weatherFx.sky` (`fogFor`, `veilFor`, `frostFor`, `gustFor`,
-  `windFor` – moved to module level – and the figures that tune them) and `HO.weatherFx.sprites` (the shared images);
-  `floorplan.js` exports `HO.skyNow(geo)` (pulled out of `sunNow`): sun and moon now or the time of day a preview
-  forces. The weather of "Spatial" (`js/spatial_weather.js`) reads the same plan fields (`weather`, `fx`, `fx_level`,
-  `shadow`, `north`) by the same rules, and the preview (`fx=`, `time=`, "Wetter-Vorschau") drives both views. The
-  classic plan behaves as before.
-- **Hubs and window contacts at the outer wall:** something placed up to 0.8 cells outside the outline counts as
-  standing on it for the lines of "Spatial" (`rtSnap`) – a window contact just behind the outer wall no longer sends
-  its line round the outside. A device further out (in the garden) still leaves the home.
-- **Demo plan** (`demo_world.PLAN`): passive furniture (sofa `l3`, a table `l4` under the pendant "esstisch", a bed
-  `l5`), the desk `l6` with the board "Familie" (`bdemofamilie`), the washing machine `l7` in the cellar with the board
-  "Haushalt" (`bdemohaushalt`, one entry due today); the kitchen light is a `spot-3`, the bath mirror light a
-  `light-bar`, the pendant over the table hangs at 1.6 m. The classic demo plan, the README and the wiki pictures
-  change with it.
+- **`devices[id].height`** (optional, additive, no version field): height of a lamp above its floor in metres, set in
+  "Spatial" ("Lampen ausrichten", `interface.md`). `floorplan_store._content` keeps only a finite number, rounded and
+  clamped to `LAMP_HEIGHT`; the standard is never stored (`core/test_stores` 10). An older ComfyOS drops the field on
+  save. The editor carries it through moving, docking and turning; placing a device anew or grouping it drops it.
+- **What "Spatial" reads from the plan:** the plan symbol of a lamp decides its form, loads and other plan symbols
+  stand as bodies. **A new plan symbol needs a body in `HO.spatialThings.SHAPES`.**
+- **One sky and one wind for both views:** `HO.weatherFx.sky`, `.sprites`, `.flow` (since 0.43.0 the flow field round
+  the building) and `HO.skyNow(geo)`; the preview drives both views. The classic plan behaves as before.
+- **Demo plan** (`demo_world.PLAN`): furniture, a desk and a washing machine with boards, spots, a light bar and a
+  lowered pendant.
 
 ## Since 0.40 – hubs, tethers, the editor as a tab with a context menu
 

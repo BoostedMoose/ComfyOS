@@ -1522,6 +1522,7 @@
       sendTarget()
     })
     const sendTarget = HO.debounce(() => command(d.id, { target }, `${d.name}: Soll ${HO.temp(target, true)}`), 700)
+    return s     // the view "Spatial" hands the focus back when it closes (since 0.43.0)
   }
 
   // Name a newly drawn room or assign it to an existing room.
@@ -1647,6 +1648,7 @@
       const bri = e.target.closest('[data-room-bri]')
       if (bri) roomBrightness(key, +bri.value)
     })
+    return s     // for the view "Spatial" (since 0.43.0)
   }
 
   /* ---------- Dialogs that list devices (room dialog, lists of the view "Grundriss")
@@ -1762,6 +1764,7 @@
       if (t.dataset.gdev) { const d = devs().find(x => x.id === t.dataset.gdev); s.close(); if (d && d.hub) HO.hubs.sheet(d); else deviceSheet(d) }
     })
     s.el.addEventListener('keydown', keyTap)     // the member rows by keyboard
+    return s     // for the view "Spatial" (since 0.43.0)
   }
 
   /* ---------- View "Grundriss" of the home page (since 0.31, wish of the operator): the floor plan as a control panel.
@@ -2043,6 +2046,8 @@
     if (!hasPlan) return
     space = HO.spatial.mount(page.querySelector('#spStage'), Object.assign(spatialData(ov), {
       pad: PANEL_PAD, floor: planFloor, onFloor: floorChanged, onDevice: d => deviceSheet(d), onGroup: g => groupSheet(g),
+      // a room opens the room dialog of the floor plan with all its controls (since 0.43.0)
+      onRoom: (key, name) => roomSheet({ key, name }, (HO.state.overview.rooms || []).find(x => x.room_id === key)),
       onFact: id => id === 'hub' ? hubSheet(page) : id === 'update' ? HO.go('settings?show=update') : factSheet(id) }))
     loadSpatialFlows()
     loadSpatialHeat()

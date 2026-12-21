@@ -4,154 +4,50 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
-## Since 0.42.0 – "Spatial": things, lamps by their form, weather, satellites across floors, a riser per hub
+## Since 0.42.0 / 0.43.0 – "Spatial": things, lamps, weather, satellites, routing, the plan's dialogs
 
-- **Things** (`js/spatial_things.js`, `HO.spatialThings = { collect, refresh, note, painter, readHTML, SHAPES }`; wish
-  of the operator: furniture, Objekte and pinned boards stand in the scene as bodies). `buildThings(M)` (after
-  `buildNodes`) fills `M.things` for **all** floors: every load with x/y (its plan symbol, or as a bubble a small body
-  of its kind, `BUBBLE`; an unknown kind counts as a lamp, as in `floorplan.js` and `floorplan_store._load`) and every
-  device shown as a plan symbol – except lamps (drawn by their form, below), hubs, devices without a row and devices
-  docked at a window, door or radiator. An entry is `{id ('thing:<load id>' | 'thing:dev:<device id>'), source, floor,
-  level, zb, x, y, top, key, kind, name, device, board, note, prims}`; load ids are unique across floors, so the ids
-  do not collide. `SHAPES` holds a schematic body for each of the 32 plan symbols, in the 48-unit box of the drawing
-  with heights in cells (wall = 3) – **every new plan symbol needs an entry there, or it stays invisible in Spatial**
-  (no test enforces it yet). Laid out like `symbolBox` (`size`, the smart stretch `axisMap` of
-  `floorplan_symbols.stretchedParts`, `rot`; a stretched disc becomes an ellipse). The prims are sorted bottom first
-  once in `make()`. `painter({ctx, P, ink, low})` → `draw(things, o)` / `pick(…)`: far things first, only the sides
-  facing the eye filled, tokens only, the economical tier without side fills, nothing moves. `draw()` calls
-  `drawThings` right after `drawWalls()`; `drawStorey` draws the things of the other floors low (`h / H`) and faint,
-  without marks. **Marks** (state of a load on a device: filled `--ok` dot with "NN W" from 1 W, a ring when off, a
-  dashed muted ring without contact; the note of a board) stand 0.45 above the top, capped at `MARK_MAX` 3.1 –
-  below half of `STOREY`, because `P()` takes the storey from `round(z / STOREY)` and a mark over a ceiling lamp would
-  otherwise count as the floor above. **The note** of a board (`note(t)` → `{id, name, icon, open, news, items}` from
-  `HO.memos.openOf`/`labelOf`; "9+" above nine; filled `--accent-fill`/`--on-accent` while something is new) is
-  tested first in `pick` (22 px radius, a 44 px target); bodies come after the nodes and only for things with a note
-  or a device row – plain furniture and device symbols cannot be tapped, a tap passes through to the room or the
-  device. The selection is `{type: 'thing'}` (`selThing`), its readout `readHTML` (device line with its switch, open
-  entries – a private one only by `labelOf` –, "Board öffnen"); entries and the button carry `data-memo-open`, which
-  `memos.js` opens at document level. No route: the link is `loads[].board`, and a pinboard change reaches the scene
-  through `HO.memos.onChange` → `schedulePartial` → `update` → `rebuild` → `refresh`.
-- **Lamps by their form** (`lgFixture`, `LG_FORM`, `fixOf`; wish of the operator: a lamp looks as it is defined in the
-  plan). The plan symbol picks the form: `ceiling-lamp` a flat disc, `floor-lamp` foot, curved pole and shade,
-  `light-bar` a line of light with the symbol's length, direction and stretch (its colours as a gradient along it, a
-  soft glow line above the economical tier), `spot-2`/`spot-3` the rail with a disc per head (heads keep their place
-  when stretched, as in `floorplan_symbols.js`); no symbol or another one is a pendant (`bulb`). Bars and pendants
-  always hang on a cord, ceiling lights and spots once lowered. Heights in metres: `LG_ROOM_M` 2.4 = the wall height
-  `H`, standards `LG_STD` (pendant 2.00 – the former `HEIGHT.light` –, ceiling and spots 2.34, bar 2.00, floor lamp
-  1.55), shown from `LG_MIN_M` 0.1 up to the ceiling (a stored value above 2.4 m sits at the ceiling); `lgFit(n, q)`
-  sets `n.lg`, `n.lgAt`, `n.z`. **Light by form:** a bar casts from 3–7 points along it (an elongated pool), each spot
-  its own small pool with a cone to the floor (`lgCone`, outline `lgHull`) and halo, the other forms the middle plus a
-  ring of four; the pool grows with the height (`0.5 + 0.6·z/H`, so a pendant at its standard looks as before). Lit
-  walls fade with the distance from the lamp's nearest point, the air layers sit at its height. Other floors:
-  `lgStorey`/`lgSpots` (bars as lines, spots as dots on their rail, floor lamps on their pole). `gradOf(m, i, layer, c,
-  at, slot)` keys its cache by colour, pool, height and centre; the `lightGeo` cache no longer depends on the height
-  (a new height only rebuilds the fades) and is reset with a new model; `feedLights` clears `geoKey` when a glow gets a
-  new node (a rebuilt model starts `M.cast.rev` at 1 again). The floor lamp is no ceiling device for routing
-  (`L.ceil` false): its line drops straight from the lamp to the floor. Lamps in a group or at a window keep their
-  dot/diamond and cast like a pendant.
-- **"Lampen ausrichten"** (`lgBox`, `lgSync`, `lgHTML`, `lgNote`, `lgTap`, `lgKey`, `lgDone`; `.sp-lg*`; wish of the
-  operator: set the height of a lamp in the scene). A round glass button bottom left (`data-sp-lg="toggle"`,
-  `aria-pressed`), only while the floor shown has lamps of its own. In the mode (`.sp-lg-on`): dashed rings on the
-  lamps, the chosen one solid with a floor-to-ceiling guide; a tap or the `select` chooses; − / + and the slider in
-  5 cm steps; mouse and pen drag the chosen lamp (snaps to its standard within 3 cm), a finger only chooses (dragging
-  still turns the scene). `lgSync` changes value, slider, note and "Zurücksetzen" (`.hidden` at the standard) **in
-  place** and draws the panel anew only when the mode, the lamps (ids, names) or the chosen lamp change – a redraw
-  would take the native slider from under the finger. "Fertig" (`lgDone`) reads the plan fresh (`GET
-  /api/floorplan`), writes the heights on their floor, `PUT /api/floorplan`, takes the result over
-  (`HO.state.overview.floorplan` too); while it runs (`lgBusy`) nothing changes and "Abbrechen"/Escape do nothing; a
-  failure keeps mode and values ("Höhen nicht gespeichert: …"). "Abbrechen"/Escape put the heights back. Pulling the
-  floors apart saves once and ends the mode; a model rebuilt during the mode gets the pending heights back; leaving
-  the page drops them. In the mode the camera does not drift and room names, satellites and readout step back (on a
-  phone the floor switch too). Stored as `devices[id].height` (`floorplan.md`). Not done: the button on the ring of
-  the day (the operator asked for it there as well); the ± and slider grid cannot hit a standard off the 5 cm grid
-  (2.34 m) – "Zurücksetzen" or the mouse snap can.
-- **Weather in space** (`js/spatial_weather.js`, `HO.spatialWeather.mount(host)` → `active, stale, ground, back,
-  inside, front, destroy`; `HO.spatialWeather.stats` counts the last frame; wish of the operator: the weather of the
-  plan in the scene). `wxProj` projects like `P` (storeys at `level × (STOREY + SPREAD·boom)`). Four passes in
-  `draw()`: `wx.ground(now)` before the ring, `wx.back()` after `drawGhosts(-1)`, `wx.inside(fresh)` after
-  `drawLights`, `wx.front()` after `drawGhosts(1)`; front and back split at the middle of the home, a particle over a
-  roof always counts as in front. Precipitation from typed-array pools per tier (`WX_MAX`, the economical tier about a
-  third), stopped and faded within `WX_ROOF` above a grid of roofs (`roofAt`) – no weather inside, none below ground.
-  Clouds about 9 units above the highest roof with shadows by day, fog as depth haze twice (strong behind, faint in
-  front) plus banks (not economical), thunder (a double flash every 8–25 s, a bolt in about 45 %), ground (daylight,
-  dusk, moonlight, a wet veil in `--fx-rain`, puddles with stars on a clear night, lying snow, hoarfrost thinning with
-  `frost_level`), the home's shadow by the sun (needs "Schatten"), sun and moon at their bearing on a dome beyond the
-  ring, patches through the windows of the outer walls at the view's glass heights 0.9–2.2 (a shutter shortens them),
-  heat lines. **Shadows are a pure-black veil** (`SHADE`, like `.fp-shadow`, about `SHADOW_DAY`): `--fx-cloud` is
-  `--bg`, the ground of the view itself, and would not show. One rule set for both views: `HO.weatherFx.sky` (`fogFor`,
-  `veilFor`, `frostFor`, `gustFor`, `windFor` and the tuning figures) and `HO.weatherFx.sprites` (the shared images);
-  sun and moon from `HO.skyNow`, previews included (`fx=`, `time=`, `HO.state.fxPreview`/`fxTime`). Floors apart: the
-  ground stays, particles thin one by one to 30 % (`thinned`), haze, banks and window light step back, the shadow
-  goes. A new model of the same home (`geo.same`: centre and ring) keeps puddles, frost, wind lines and particles in
-  place. Reduced motion: a still picture without falling particles, leaves, heat lines or lightning. Weather off or not
-  licensed: the model is not even read, `drawWind` stays the hint. Geometry that depends on the sun is rebuilt only
-  when it moves; images and gradients are cached – nothing is allocated per frame. Browser timings are still to be
-  measured (`dev/measure.py`); a Node run with a mock canvas gave 1–3 ms of script per frame in heavy precipitation.
-- **A chosen satellite leaves the scene free** (`ovBrief`, `ovToggle`, `ovOpen`, `ovHead`, `ovRaise`, `.sp-brief`;
-  wish of the operator: choosing a satellite shows its effects, the list only on demand). A satellite with something
-  behind it in the scene shows its lines and glowing data lines and a slim caption at the lower edge (symbol by tone,
-  label, figure, "Liste", ✕ "Auswahl aufheben"; wide: bottom centre, phone: one line at the right edge, the floor
-  switch and the hint step back). "Liste" opens the readout (rows, "Alle anzeigen", floors, boards) above it; it folds
-  through "Liste", the chevron in its head (`.sp-fold`, in place of ✕) or, on a phone, its grip (`HO.pullToClose` on
-  `.sp-read`). `ovList {id, open}` starts folded on every new tap and survives refreshes and the trip of `rgGoto`;
-  `ovFor` rewrites the caption only when the satellite or its symbol changes (a counting figure never replaces a
-  button under a finger). The wide-screen camera shift applies only while the readout is open (`ovShown`);
-  `ovRaise` keeps every satellite 28 px above the caption's top edge, gliding with the camera's easing. Keyboard:
-  choosing moves focus to "Liste", folding back to it, letting go returns it to the satellite. Rooms, devices,
-  groups, hubs and things keep their full readout – there the readout is the point of the tap.
-- **Satellite lines fade** (`rgTurn`, `rgLines`, `RG_IN`/`RG_OUT` from `--t-value`/`--t-move` through `rgMs`, a
-  non-positive token falls back to 400/200 ms; wish of the operator: no dots running along them). The nearest target
-  first, each about 45 ms later (at most 270 ms); let go, they fade out. Reduced motion: at once.
-- **Satellites across floors** (`rgTargets`, `rgWhere`, `rgGoto`, `rgFarHTML`, `rgWarm`): a target on another floor
-  takes its place from that floor's model if built, else straight from the plan (placement, docking, group, height by
-  kind – lamps through `lgFixture`), so nothing is built mid-frame and the line does not jump. It gets that floor's
-  outline stronger, a disc with a stem and a label "Name · OG". A tap on it (`rgTap`) or `data-sp-goto` in the list
-  calls `rgGoto`: the floors part, point at it and open after 700 ms; `rgKeep` keeps the satellite chosen across
-  `openFloor`. The list orders devices by floor; devices nowhere in the plan come last. `rgWarm` builds the other
-  floors' models ahead, one per quiet moment (a plain 1.5 s timer – Safari has no idle callback and `test_compat`
-  bans its name; not during a gesture or within 1.5 s of one); `destroy()` cancels it.
-- **The pinboard on the ring and as a satellite** (`overview.rgMemoMarks`, `rgMemoBoards`, `rgThings`, `rgReach`,
-  `rgBoardsHTML`): marks `{kind: 'memo', from, label, board}` – every open entry written today at its hour (the
-  pinboard has no time of day, only a due date; the twelve written last), what is due today together at 23:30 –
-  drawn as pins, only the next (or the newest past) one named; a private note only as "Private Notiz". The pinboard
-  is a satellite also while a board pinned to an Objekt has something open (`boards` on the fact); its lines run to
-  the things (`M.things`, any floor), the list shows each board with "N offen · N neu · Objekt (Stockwerk)",
-  `data-sp-board` opens it. `rgReach` decides whether a satellite is a selection (`ids`, or boards whose things exist)
-  or opens its dialog at once. No route, no polling: all from `HO.memos.data`.
-- **Floors apart: a click confirms** (`rgOpenAt`; report of the operator: a click often did not open the chosen floor
-  – the cause was never reproduced, the three likely ones are fixed): `floorUnder` tries the floor pointed at first
-  (where floors overlap the upper one won before); a click while apart counts as a tap up to 10 px of movement (6 px
-  elsewhere) with no time limit, the press time from the events' own `timeStamp` (`gesture.t`); a click the canvas
-  never saw (on `.sp-hint`) opens the floor through `onClick` unless a pointer-up came within 450 ms (`rgUp`). Rule: a
-  click on a floor opens it, anywhere else the floor pointed at. `drawHint` has a text for mouse and one for touch.
-- **A riser per hub** (`buildSpine`, `rtFloor`, `rtValid`, `rtCands`, `rtPlace`, `rtClimb`, `rtFoot`, `drawSpine`;
-  wish of the operator: every hub brings its own lines through a wall – **replaces the one shared spine of 0.41.0**):
-  a hub whose devices or way to ComfyOS lie on other floors gets one riser at the wall nearest one of its sides
-  (`RT_AT` 0.3, at least `RT_DOOR` 0.45 from an opening); a short feed runs from the hub straight at the wall
-  (`run.feed`). Floor by floor the riser keeps its place where that floor has a wall there, else it jogs to the
-  nearest wall of that floor under the ceiling of the lower floor (`'low'`) or along the floor of the upper one
-  (`'up'`); a place that suits every floor wins when it is at most about two cells further. With no room outline at
-  all it stands at the hub. Data: `M.spine = {runs}` (a run `{key, i, home, lv, at, jog, feed, steps, x, y, lo, hi}`),
-  `M.rtRiser[hubKey]`; a hub on another floor carries `n.gate`; hub ↔ ComfyOS goes by the same riser (`M.back[id].run`,
-  `how` 'flat' | 'in' | 'out' | 'by'). Signals, highlighting and lit risers go through `n.run`, `back.run` and
-  `lit[run.i]`; a chosen hub always lights its own riser (`M.rtRiser[s.id]` in `drawSpine`), also one that only
-  carries its devices of other floors. Lines meet a riser head-on (`rtFoot`).
-- **Doors, outside, pitch** (wish of the operator: never outside, through doors centred and square, tighter bands):
-  touching collinear openings are one (`rtJoin`, in `buildSolid` and `rtFloor` – plans draw doors in pieces, and
-  `castSegments` left a post where they meet); exactly one grid line passes a door (`pick`), counted from 0.04 inside
-  the jambs, a grid point on the opening costs at most 3; the steps in front lead only into it (`doorIn`); only lines
-  that pass it are centred on its middle (`thru`, `G.shift`, `G.wide`); through a slanted wall a line turns square up
-  to 0.4 before and after the opening (`rtSquare`, applied in `lay()` before rounding). Outside the outline costs
-  `RT_OUTSIDE` 400, and anything within 0.8 outside counts as standing on it (`rtSnap` – a window contact just behind
-  the outer wall made a loop round the home in 0.41.0). Loops are cut in `seek`, `lay()` has a safety limit. The final
-  guard measures a path after lane offset and rounding by its length outside plus its wall cuts (`rtOut`,
-  `rtNoWorse`): if worse, offsets shrink to half, then none, and curves fall back to corners (`rtRound`). `PITCH` is
-  0.07 (0.13 before): a 0.9 door holds about 11 tracks. Building all four demo floors takes about 270 ms (227 ms in
-  0.41.0). Left open: a hub inside a doorway can push that door's band aside; openings narrower than about 0.6 whose
-  middle lies between grid lines keep the old rule; a device more than 0.8 outside the outline (garden) still leaves
-  the home; where no route over a ceiling or floor exists between two floors, the riser falls back to a ceiling jog
-  that may cross outside; a hub and ComfyOS on the same *other* floor are linked by a dot path straight across that
-  floor, not by a drawn line.
+Wishes of the operator throughout. Constants and timings are in the code, not repeated here.
+
+- **Things** (`js/spatial_things.js`, `buildThings` → `M.things`, all floors): loads and devices shown as plan symbols
+  stand as schematic bodies. `SHAPES` holds one body per plan symbol – **a new plan symbol needs an entry there, or it
+  stays invisible in Spatial** (no test enforces it). Marks above a body show a load's state and the note of a pinned
+  board (`loads[].board`, data from `HO.memos`, no route). Only things with a note or a device row can be tapped.
+- **Lamps by their form** (`lgFixture`, `LG_FORM`): the plan symbol picks the fixture (ceiling disc, floor lamp, light
+  bar, spots, pendant) and the shape of its light. Since 0.43.0 strips match the plan in length, width, direction,
+  colours and pool (`lgRound`, `lgPool`/`lgShed`). One effective height per lamp: `lgSrc(n)` is the one place to
+  point at a lamp; `stemOf(n)` owns the upright piece of its data line. A lamp below `LG_HANG_M` stands on a stem and
+  its line ends at its height; above it hangs and is routed over the ceiling. Lamps in a group or at a window keep
+  the old fixed heights.
+- **"Lampen ausrichten"** (`lg*`, `.sp-lg*`): sets `devices[id].height` (`floorplan.md`). The panel is updated in
+  place (`lgSync`) so the native slider is never replaced under a finger. "Fertig" reads the plan fresh and saves
+  through `PUT /api/floorplan`; a route laid for the ceiling or the floor stays until then.
+- **Weather in space** (`js/spatial_weather.js`, passes `ground`, `grid`, `back`, `inside`, `front` in `draw()`): the
+  weather of the plan as particles, clouds, fog, ground effects, sun and moon. Rules and images are shared with the
+  plan (`HO.weatherFx.sky`, `.sprites`, `.flow`; `HO.skyNow`). Since 0.43.0 wind passes the home sideways along the
+  shared flow field (`flowStep`, `windAt` – use them for anything new that drifts; heights stay constant), and below
+  ground the weather is dimmed to `WX_CELLAR` instead of switched off. Shadows are a pure-black veil. Nothing is
+  allocated per frame; pools shrink on the economical tier; reduced motion gets a still picture.
+- **Ground plane** (0.43.0, `wx.grid(stage)` → `drawPlane`): a dot grid at ground level inside the ring, fading
+  outwards, the footprint left out. With a floor below ground visible it is drawn after that floor's ground with a
+  veil and the footprint's edge, and the weather's ground effects move into it (`groundLate`).
+- **Satellites** (`rg*`, `ov*`): a chosen satellite shows its lines (fading in and out, no dots) under a slim caption
+  `.sp-brief`; "Liste" opens the readout on demand. Targets on other floors get a mark on their floor and
+  `rgGoto` leads there; `rgWarm` builds the other floors ahead on a plain timer (`test_compat` bans the idle
+  callback). The pinboard is a satellite and marks today's entries on the ring (`rgMemoMarks`); a private note shows
+  no text.
+- **Floors apart:** a click on a floor opens it, anywhere else the floor pointed at (`rgOpenAt`). The operator's
+  report of lost clicks was never reproduced; three likely causes are fixed.
+- **Routing** (`buildSpine`, `rt*`, `buildRoutes`): every hub has its own riser through the wall nearest to it
+  (replaces the shared spine of 0.41.0); where the next floor has no wall there it jogs to the nearest one. Lines
+  never leave the outline (`rtOut` guards the final path) and pass doors centred and square. Since 0.43.0 a band
+  keeps its place and width along a whole straight run (`rtRuns`, `rtLanes`; no separate door runs), turns cost more
+  (`BEND`), and a floor device's lead runs straight into its track. Open: lines of one hub may cross just below it; a
+  hub inside a doorway pushes that door's band aside; a device far outside the outline still leaves the home.
+- **The plan's dialogs** (0.43.0): Spatial has no dialog of its own. "Details" (`data-sp-detail`), a second tap or
+  Enter open `deviceSheet`, `roomSheet`, `groupSheet` or the hub sheet through `opts.onDevice`/`onGroup`/`onRoom`
+  (`spOpen`); `spBack` hands focus back on close. A room on the canvas opens only on a double tap. Quick controls in
+  the readout (`actHTML`) use the data attributes of the home page tiles and the same `control_item` rule – lock and
+  gates apply by themselves.
 
 ## Since the audit of 20.12.2026 – core helpers
 
@@ -174,19 +70,7 @@ when something was added.
   kept until the scene is built anew; the floor left behind becomes one of them): `drawStorey` shows rooms with names,
   low walls, the light of lamps, devices and the data lines laid by the same router. A floor that is neither shown nor
   pointed at is drawn in dashes. Floors below are drawn before the floor shown, floors above after it.
-- **The spine – replaced in 0.42.0 by a riser per hub** (see "Since 0.42.0"; the text below is the state of 0.41.0)
-  (`buildSpine`, `drawSpine`; wish of the operator: no jump through the ceiling at the hub, not over the
-  stairs, but one bundle through a wall that reads as a spine): every line that changes the floor – device to a hub of
-  another floor, hub to ComfyOS on another floor – runs on its floor to ONE place at a wall, the same in every model
-  (the wall point of the floor of ComfyOS nearest to ComfyOS that lies inside all floors the bundle passes), and
-  upright from there. The spine is the lines themselves, no element of its own (second wish): `M.spine.runs` holds one
-  upright piece per hub – whatever the floor and kind of its devices – plus one for all hubs on their way to ComfyOS
-  (`~`), side by side along the wall at the pitch of a band (the first build had one per floor, hub and kind: a tangle
-  around ComfyOS); the place keeps three cells away from ComfyOS. `drawSpine`
-  strokes them like the lines on the floor (quiet at rest, bright while a signal travels or the device is chosen; at
-  rest one storey up and down from the floor shown). A hub of another floor carries `gate`; a net to it ends at the foot of
-  its piece (`net.run`, `net.end`) and the path of a device goes on up or down it. On the floor of the hub the line
-  runs on from the foot of the piece to the hub as one line of its own (`feeds`, net `^`).
+- **The spine** of 0.41.0 (one shared bundle through a wall) was replaced in 0.42.0 by a riser per hub, see above.
 - **Satellites** (`st.facts` from `overview.spatialFacts`, `drawSats`, `placeSats`, `drawFactLines`): the view has no
   capsule any more; home/away and the figures flagged `bar` in `panelFacts` stand as buttons `.sp-sat` on the ring of
   the day (projected like the ring, so they turn with the scene) and circle it slowly (one turn in four minutes; still under pointer or focus, while one is chosen, with

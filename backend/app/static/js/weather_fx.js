@@ -865,6 +865,114 @@
     return [Math.sin(a), -Math.cos(a)]
   }
 
+  /* ---------- The flow of the wind around a building (see "Flow around the house" in mount; since 0.43.0 shared with
+     the view "Spatial", spatial_weather.js – one field for both views). Potential flow through the stream function ψ
+     on a coarse grid, computed once per outline and wind direction, never per frame. mask = {box {x, y, w, h}, polys,
+     walls} in any unit (pixels in the floor plan, plan units in "Spatial"), wv = the wind as a unit vector, o = {cells
+     (at most), least (the smallest cell), edge (the width of the stroke round every outline and wall: the wall with its
+     free margin on both sides), ctx (a 2d context the building is rasterised in)}. Returns {wx, wy, gw, gh, cell, x0, y0,
+     u, v, solid, lee, k1, k2, n, solidCount}; u, v, solid and lee stay null without a building (the free wind). */
+  function flowField(mask, wv, o) {
+    const box = mask.box, wx = wv[0], wy = wv[1], size = Math.max(box.w, box.h)
+    // the grid reaches beyond the visible section: the wind can go around the house on the outside too
+    const pad = 0.3 * size, dw = box.w + 2 * pad, dh = box.h + 2 * pad
+    const cell = Math.max(o.least, Math.sqrt(dw * dh / o.cells))
+    const gw = Math.max(4, Math.ceil(dw / cell)), gh = Math.max(4, Math.ceil(dh / cell)), n = gw * gh
+    const x0 = box.x - pad, y0 = box.y - pad
+    const polys = (mask.polys || []).filter(p => p.length >= 3)
+    const out = { wx, wy, gw, gh, cell, x0, y0, u: null, v: null, solid: null, lee: null, k1: TAU / (0.55 * size), k2: TAU / (0.38 * size), n, solidCount: 0 }
+    if (!polys.length) return out             // no building: the free wind everywhere
+    // 1) draw the building with its free margin into the grid and read it as solid cells (the same shape as the punch mask)
+    const g = o.ctx
+    g.canvas.width = gw; g.canvas.height = gh
+    g.setTransform(1 / cell, 0, 0, 1 / cell, -x0 / cell, -y0 / cell)
+    g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineJoin = 'round'; g.lineCap = 'round'
+    g.lineWidth = o.edge
+    g.beginPath()
+    for (const p of polys) { g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]); g.closePath() }
+    g.fill()
+    for (const p of mask.walls || []) { if (p.length < 2) continue; g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]) }
+    g.stroke()
+    const pixels = g.getImageData(0, 0, gw, gh).data, solid = new Uint8Array(n)
+    let solidCount = 0
+    for (let i = 0; i < n; i++) if (pixels[i * 4 + 3] > 96) { solid[i] = 1; solidCount++ }
+    // 2) ψ of the free wind (u = ∂ψ/∂y, v = −∂ψ/∂x); the border of the grid keeps it
+    const psi = new Float32Array(n), fixed = new Uint8Array(n)
+    for (let j = 0, i = 0; j < gh; j++) {
+      for (let k = 0; k < gw; k++, i++) {
+        psi[i] = wx * j - wy * k
+        if (j === 0 || k === 0 || j === gh - 1 || k === gw - 1) fixed[i] = 1
+      }
+    }
+    // 3) Every connected part of the building gets a fixed ψ: the mean of the free wind over its
+    //    area – that way the flow splits left and right of it (flows around, without swirl)
+    const seen = new Uint8Array(n), stack = []
+    for (let start = 0; start < n; start++) {
+      if (!solid[start] || seen[start]) continue
+      const part = []
+      let sum = 0
+      stack.push(start); seen[start] = 1
+      while (stack.length) {
+        const i = stack.pop(), k = i % gw
+        part.push(i); sum += psi[i]
+        if (k > 0 && solid[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1) }
+        if (k < gw - 1 && solid[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1) }
+        if (i >= gw && solid[i - gw] && !seen[i - gw]) { seen[i - gw] = 1; stack.push(i - gw) }
+        if (i < n - gw && solid[i + gw] && !seen[i + gw]) { seen[i + gw] = 1; stack.push(i + gw) }
+      }
+      const mean = sum / part.length
+      for (const i of part) { psi[i] = mean; fixed[i] = 1 }
+    }
+    // 4) solve the Laplace equation (over-relaxation; the free wind already is a good starting solution)
+    const rounds = Math.min(160, 2 * Math.max(gw, gh))
+    for (let round = 0; round < rounds; round++) {
+      for (let j = 1; j < gh - 1; j++) {
+        for (let i = j * gw + 1, end = i + gw - 2; i < end; i++) {
+          if (!fixed[i]) psi[i] += 1.75 * (0.25 * (psi[i - 1] + psi[i + 1] + psi[i - gw] + psi[i + gw]) - psi[i])
+        }
+      }
+    }
+    // 5) velocity from ψ; 0 in the building, capped at sharp corners
+    const u = new Float32Array(n), v = new Float32Array(n)
+    for (let j = 0, i = 0; j < gh; j++) {
+      for (let k = 0; k < gw; k++, i++) {
+        if (solid[i]) continue
+        if (j === 0 || k === 0 || j === gh - 1 || k === gw - 1) { u[i] = wx; v[i] = wy; continue }
+        let a = (psi[i + gw] - psi[i - gw]) / 2, b = -(psi[i + 1] - psi[i - 1]) / 2
+        const speed = Math.sqrt(a * a + b * b)
+        if (speed > 2.2) { a *= 2.2 / speed; b *= 2.2 / speed }
+        u[i] = a; v[i] = b
+      }
+    }
+    // 6) lee: how far the building reaches in wind direction (s) and how wide it is across (c0…c1)
+    let s1 = -Infinity, c0 = Infinity, c1 = -Infinity
+    for (const p of polys) {
+      for (const q of p) {
+        const s = q[0] * wx + q[1] * wy, c = -q[0] * wy + q[1] * wx
+        if (s > s1) s1 = s
+        if (c < c0) c0 = c
+        if (c > c1) c1 = c
+      }
+    }
+    out.u = u; out.v = v; out.solid = solid; out.lee = { s: s1, c0, c1 }; out.solidCount = solidCount
+    return out
+  }
+  // The flow of a field of flowField at a point -> to[0], to[1] (the free wind has the length 1), bilinear between the
+  // cells. Returns true in the building or its margin; `to` then holds the free wind.
+  function flowSample(f, x, y, to) {
+    to[0] = f.wx; to[1] = f.wy
+    if (!f.u) return false
+    let gx = (x - f.x0) / f.cell - 0.5, gy = (y - f.y0) / f.cell - 0.5
+    gx = gx < 0 ? 0 : gx > f.gw - 1.001 ? f.gw - 1.001 : gx
+    gy = gy < 0 ? 0 : gy > f.gh - 1.001 ? f.gh - 1.001 : gy
+    const k = gx | 0, j = gy | 0, i = j * f.gw + k, ax = gx - k, ay = gy - j
+    if (f.solid[i + (ax < 0.5 ? 0 : 1) + (ay < 0.5 ? 0 : f.gw)]) return true
+    const a = (1 - ax) * (1 - ay), b = ax * (1 - ay), c = (1 - ax) * ay, d = ax * ay
+    to[0] = f.u[i] * a + f.u[i + 1] * b + f.u[i + f.gw] * c + f.u[i + f.gw + 1] * d
+    to[1] = f.v[i] * a + f.v[i + 1] * b + f.v[i + f.gw] * c + f.v[i + f.gw + 1] * d
+    return false
+  }
+
   // Mount the weather canvas into the frame of the floor plan. opts: getMask (outline of the building), getSun (position
   // of the sun), getShift (offset of the plan during a gesture), after (element the canvas stands behind). Returns the
   // controller: update, redraw, gesture, follow, destroy.
@@ -1237,90 +1345,9 @@
     // Compute the flow field of the wind around the building: a grid in which the wind avoids the house and forms
     // vortices in the lee.
     function buildFlow(mask, wv) {
-      const box = mask.box, wx = wv[0], wy = wv[1], size = Math.max(box.w, box.h)
-      // the grid reaches beyond the visible section: the wind can go around the house on the outside too
-      const pad = 0.3 * size, dw = box.w + 2 * pad, dh = box.h + 2 * pad
-      const cell = Math.max(10, Math.sqrt(dw * dh / FLOW_CELLS))
-      const gw = Math.max(4, Math.ceil(dw / cell)), gh = Math.max(4, Math.ceil(dh / cell)), n = gw * gh
-      const x0 = box.x - pad, y0 = box.y - pad
-      const polys = (mask.polys || []).filter(p => p.length >= 3)
-      Object.assign(flow, { wx, wy, gw, gh, cell, x0, y0, u: null, v: null, solid: null, lee: null, k1: TAU / (0.55 * size), k2: TAU / (0.38 * size) })
-      stats.builds++; stats.cells = n; stats.solid = 0
-      if (!polys.length) return             // no building: the free wind everywhere
-      // 1) draw the building with its free margin into the grid and read it as solid cells (the same shape as the punch mask)
-      gridCanvas.width = gw; gridCanvas.height = gh
-      const g = gridCtx
-      g.setTransform(1 / cell, 0, 0, 1 / cell, -x0 / cell, -y0 / cell)
-      g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineJoin = 'round'; g.lineCap = 'round'
-      g.lineWidth = (mask.wall || 6) + 2 * MARGIN + FEATHER
-      g.beginPath()
-      for (const p of polys) { g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]); g.closePath() }
-      g.fill()
-      for (const p of mask.walls || []) { if (p.length < 2) continue; g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]) }
-      g.stroke()
-      const pixels = g.getImageData(0, 0, gw, gh).data, solid = new Uint8Array(n)
-      let solidCount = 0
-      for (let i = 0; i < n; i++) if (pixels[i * 4 + 3] > 96) { solid[i] = 1; solidCount++ }
-      stats.solid = solidCount
-      // 2) ψ of the free wind (u = ∂ψ/∂y, v = −∂ψ/∂x); the border of the grid keeps it
-      const psi = new Float32Array(n), fixed = new Uint8Array(n)
-      for (let j = 0, i = 0; j < gh; j++) {
-        for (let k = 0; k < gw; k++, i++) {
-          psi[i] = wx * j - wy * k
-          if (j === 0 || k === 0 || j === gh - 1 || k === gw - 1) fixed[i] = 1
-        }
-      }
-      // 3) Every connected part of the building gets a fixed ψ: the mean of the free wind over its
-      //    area – that way the flow splits left and right of it (flows around, without swirl)
-      const seen = new Uint8Array(n), stack = []
-      for (let start = 0; start < n; start++) {
-        if (!solid[start] || seen[start]) continue
-        const part = []
-        let sum = 0
-        stack.push(start); seen[start] = 1
-        while (stack.length) {
-          const i = stack.pop(), k = i % gw
-          part.push(i); sum += psi[i]
-          if (k > 0 && solid[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1) }
-          if (k < gw - 1 && solid[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1) }
-          if (i >= gw && solid[i - gw] && !seen[i - gw]) { seen[i - gw] = 1; stack.push(i - gw) }
-          if (i < n - gw && solid[i + gw] && !seen[i + gw]) { seen[i + gw] = 1; stack.push(i + gw) }
-        }
-        const mean = sum / part.length
-        for (const i of part) { psi[i] = mean; fixed[i] = 1 }
-      }
-      // 4) solve the Laplace equation (over-relaxation; the free wind already is a good starting solution)
-      const rounds = Math.min(160, 2 * Math.max(gw, gh))
-      for (let round = 0; round < rounds; round++) {
-        for (let j = 1; j < gh - 1; j++) {
-          for (let i = j * gw + 1, end = i + gw - 2; i < end; i++) {
-            if (!fixed[i]) psi[i] += 1.75 * (0.25 * (psi[i - 1] + psi[i + 1] + psi[i - gw] + psi[i + gw]) - psi[i])
-          }
-        }
-      }
-      // 5) velocity from ψ; 0 in the building, capped at sharp corners
-      const u = new Float32Array(n), v = new Float32Array(n)
-      for (let j = 0, i = 0; j < gh; j++) {
-        for (let k = 0; k < gw; k++, i++) {
-          if (solid[i]) continue
-          if (j === 0 || k === 0 || j === gh - 1 || k === gw - 1) { u[i] = wx; v[i] = wy; continue }
-          let a = (psi[i + gw] - psi[i - gw]) / 2, b = -(psi[i + 1] - psi[i - 1]) / 2
-          const speed = Math.sqrt(a * a + b * b)
-          if (speed > 2.2) { a *= 2.2 / speed; b *= 2.2 / speed }
-          u[i] = a; v[i] = b
-        }
-      }
-      // 6) lee: how far the building reaches in wind direction (s) and how wide it is across (c0…c1)
-      let s1 = -Infinity, c0 = Infinity, c1 = -Infinity
-      for (const p of polys) {
-        for (const q of p) {
-          const s = q[0] * wx + q[1] * wy, c = -q[0] * wy + q[1] * wx
-          if (s > s1) s1 = s
-          if (c < c0) c0 = c
-          if (c > c1) c1 = c
-        }
-      }
-      Object.assign(flow, { u, v, solid, lee: { s: s1, c0, c1 } })
+      const f = flowField(mask, wv, { cells: FLOW_CELLS, least: 10, edge: (mask.wall || 6) + 2 * MARGIN + FEATHER, ctx: gridCtx })
+      Object.assign(flow, { wx: f.wx, wy: f.wy, gw: f.gw, gh: f.gh, cell: f.cell, x0: f.x0, y0: f.y0, u: f.u, v: f.v, solid: f.solid, lee: f.lee, k1: f.k1, k2: f.k2 })
+      stats.builds++; stats.cells = f.n; stats.solid = f.solidCount
     }
     // Provide the flow field: recompute if outline or wind direction have changed – during a
     // camera movement only in the calm image.
@@ -3034,5 +3061,7 @@
     cast: { visible, barred, LIGHT: LAMP_LIGHT, HALO: LAMP_HALO, HALF: LAMP_HALF, REACH: LAMP_R, SEED: LAMP_SEED, AMBIENT: LAMP_AMBIENT, OUT: LAMP_OUT, GLASS, EASE: LAMP_EASE, DAY: LAMP_DAY },
     sky: { fogFor, veilFor, frostFor, gustFor, windFor, WIND_FX_MIN, LEAF_MIN, LEAF_ALPHA, CLOUD_PACE, MOON_LIGHT, MOON_TRACE,
       FROST_ALPHA, PUDDLE_ALPHA, WINDOW_LIGHT, WINDOW_REACH, GLOW_SKY, GLOW_SUN },
-    sprites: { shared, disc, blob, puddle, rime, beam, pane, BEAMS: BEAM_PROFILES.length, PANE_W, PANE_H, PUDDLE_UNIT, FROST_UNIT } }
+    sprites: { shared, disc, blob, puddle, rime, beam, pane, BEAMS: BEAM_PROFILES.length, PANE_W, PANE_H, PUDDLE_UNIT, FROST_UNIT },
+    // `flow` (since 0.43.0): the field of the wind around the building, so the wind of "Spatial" goes round the home the same way
+    flow: { field: flowField, at: flowSample, CELLS: FLOW_CELLS } }
 })(window.HO)

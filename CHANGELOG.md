@@ -2,6 +2,29 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.43.0 – 2026-12-21
+
+Feinschliff an „Spatial“: geradere Leitungen, die Bedienung des Grundrisses und Wind, der ums Haus zieht.
+
+### Neu
+
+- **Details wie im Grundriss.** „Details“ beim gewählten Gerät, Raum oder einer Gruppe öffnet denselben Dialog wie im Grundriss – mit Farbe, Effekten, Szenen und allen weiteren Funktionen. Ein zweiter Tipp oder Enter öffnet ihn direkt, einen Raum ein Doppeltipp.
+- **Schnellbedienung in der Anzeige:** Schalter, Rollladen auf/anhalten/zu, Solltemperatur −/+ und Wiedergabe/Pause; dazu Hinweise wie schwache Batterie und das Schloss gesperrter Geräte.
+- **Punkteraster am Boden.** Ein dezentes Raster im Tagesring zeigt die Erdoberfläche – so siehst du, welches Stockwerk das Erdgeschoss ist und dass der Keller darunter liegt.
+
+### Verbessert
+
+- **Geradere Leitungen:** lange gerade Strecken, deutlich weniger Knicke, keine Versätze mehr hinter Türen. Bündel bleiben auf ihrer Strecke gleich breit und verzweigen erst kurz vor den Geräten.
+- **Lampenhöhe:** Eine Lampe unter 1,50 m steht auf einem Stiel, ihre Leitung endet auf ihrer Höhe statt an der Decke. Ab 1,50 m hängt sie wie bisher.
+- **Lichtleisten** sehen aus wie im Grundriss: gleiche Länge, Breite, Richtung, Farbverlauf und Lichtschein. Lang gezogene Deckenleuchten und Spots haben ebenfalls ihre Maße aus dem Grundriss.
+- **Wind** zieht seitlich ums Haus statt darüber hinweg; Regen, Schnee und Blätter folgen ihm.
+- **Im Keller** bleibt das Wetter sichtbar, gedämpft auf etwa ein Viertel.
+- Die Anzeige eines Geräts ist kompakter; nach dem Schließen eines Dialogs bleibt die Auswahl erhalten.
+
+### Behoben
+
+- Nach einem Stockwerkwechsel stand der Niederschlag kurz eine Etage zu hoch oder zu tief.
+
 ## 0.42.0 – 2026-12-21
 
 Die Ansicht „Spatial“ wird wohnlich: Möbel und Objekte stehen im Raum, Lampen haben ihre Form und ihre Höhe, ums Haus ist Wetter, und die Pinnwand ist mit dabei. Die Datenleitungen nehmen neue Wege durchs Haus.
