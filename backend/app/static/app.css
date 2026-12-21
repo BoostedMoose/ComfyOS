@@ -288,7 +288,7 @@ body.chromeless .preview-bar { display: none; }
 .status-pill:active, .conn-pill:active, .cp-glyph:active, .power-bar:active, .sc-card:active, .wg-cat:active, .cp-fact:active,
 .wg-switch2 button:active, .wg-scene:active, .lc-power:active, .memo-tile:active, .memo-check:active, .memo-main:active,
 .memo-note:active, .sc-sw:active, .wg-memo:active, .sp-row-main:active, .wg-status-text:active, button.stat:not([disabled]):active { transform: scale(.98); }
-.pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active { transform: scale(.95); }
+.pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active, .sp-lg-btn:active { transform: scale(.95); }
 /* a grouped area inside a card or sheet */
 .panel { padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
 
@@ -1892,12 +1892,13 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .sp-scene { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .sp-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; cursor: grab;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-.sp-labels { position: absolute; top: 0; left: 0; width: 0; height: 0; transition: opacity var(--t-move); }
-/* while the floors are pulled apart the names of the rooms step back – every floor carries its own name then */
-.sp-apart .sp-labels, .sp-apart .sp-sats { opacity: 0; pointer-events: none; }
+.sp-labels { position: absolute; top: 0; left: 0; width: 0; height: 0; transition: opacity var(--t-move), visibility var(--t-move); }
+/* while the floors are pulled apart the names of the rooms step back – every floor carries its own name then (hidden,
+   not only clear since 0.42.0: the keyboard does not reach what cannot be seen) */
+.sp-apart .sp-labels, .sp-apart .sp-sats { opacity: 0; visibility: hidden; pointer-events: none; }
 /* satellites (since 0.41.0): the figures of the capsule as single floating buttons that circle the ring of the day */
 /* above the instruments and the floor switch (a satellite passing there must stay tappable), below the readout */
-.sp-sats { position: absolute; z-index: 4; top: 0; left: 0; width: 0; height: 0; transition: opacity var(--t-move); }
+.sp-sats { position: absolute; z-index: 4; top: 0; left: 0; width: 0; height: 0; transition: opacity var(--t-move), visibility var(--t-move); }
 .sp-sats .sp-sat, .sp-tags .sp-sat { position: absolute; top: 0; left: 0; border: 1px solid var(--line-2); border-radius: 999px; background: var(--glass);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 html.perf-low .sp-sats .sp-sat, html.perf-low .sp-tags .sp-sat { background: var(--glass-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -1973,6 +1974,24 @@ html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -web
 @media (hover: hover) { .sp-row-main:hover { background: var(--card-2); } .sp-lb:hover span { color: var(--text); } }
 .sp-floors { position: absolute; z-index: 3; right: var(--cp-inset); bottom: var(--cp-inset); text-align: right; }
 .sp-floors .seg { grid-auto-flow: row; }
+/* "Lampen ausrichten" (since 0.42.0): a single round floating button in glass at the lower left edge; in the mode the
+   panel stands above it on a veil like the readout (the button comes first for the keyboard, the panel shows above) */
+.sp-lg { position: absolute; z-index: 4; left: var(--cp-inset); bottom: var(--cp-inset); display: grid; justify-items: start; gap: 10px; }
+.sp-lg-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.sp-lg-panel { order: -1; display: grid; gap: 10px; width: 264px; padding: 14px; border-radius: var(--r); border: 1px solid var(--line-2);
+  background: var(--veil); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+html.perf-low .sp-lg-btn, html.perf-low .sp-lg-panel { background: var(--glass-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.sp-lg-btn.on, html.perf-low .sp-lg-btn.on { background: var(--accent-soft); }
+.sp-lg-panel select, .sp-lg-panel input[type=range] { width: 100%; }
+.sp-lg-panel .stepper { justify-content: space-between; }
+.sp-lg-panel .stepper .btn-icon { width: 44px; height: 44px; }
+.sp-lg-panel .btn.sm { justify-self: start; }
+.sp-lg-hint { margin: 0; font-size: 12px; color: var(--text-2); }
+.sp-lg-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+/* while lamps are set, the names of the rooms, the satellites and the readout step back; apart, there is no mode */
+.sp-lg-on .sp-labels, .sp-lg-on .sp-sats { opacity: 0; visibility: hidden; pointer-events: none; }
+.sp-lg-on .sp-read, .sp-apart .sp-lg { display: none; }
+@media (max-width: 699px) { .sp-lg-on .sp-floors { display: none; } }
 .sp-hint { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: var(--cp-inset); margin: 0; font-size: 12px; color: var(--text-2); text-align: center;
   text-shadow: 0 1px 6px var(--bg); pointer-events: none; }
 .sp-focus .sp-inst-r { display: none; }
@@ -1983,6 +2002,38 @@ html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -web
   .sp-read { top: auto; right: 12px; bottom: 78px; left: 12px; width: auto; }
   .sp-rows { max-height: 24vh; }
 }
+/* the caption of a chosen satellite (since 0.42.0): the effects stay free – a slim group at the lower edge with its
+   symbol, what is chosen and its figure, "Liste" (opens the readout above) and ✕; glass and parts like the capsule.
+   Wide: in the middle between the lamp button and the floors; phone: one line at the right edge, the floors and the
+   hint step back, the open list stands above it and is pulled down at its grip */
+.sp-brief { position: absolute; z-index: 4; left: 50%; bottom: var(--cp-inset); display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center;
+  gap: 2px; max-width: calc(100% - 2 * var(--cp-inset) - 136px); padding: 4px; border-radius: var(--r); border: 1px solid var(--line-2);
+  background: var(--glass-2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow-2);
+  -webkit-transform: translateX(-50%); transform: translateX(-50%); }
+html.perf-low .sp-brief { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.sp-brief-ic { display: grid; align-items: center; justify-items: center; width: 36px; height: 44px; color: var(--text-2); }
+.sp-brief.lit .sp-brief-ic { color: var(--accent-text); }
+.sp-brief.warn .sp-brief-ic { color: var(--warn); }
+.sp-brief-txt { min-width: 0; padding-right: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sp-brief-txt b { margin-right: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.sp-brief .cp-glyph { min-width: 44px; }
+.sp-brief .sp-brief-list { padding: 0 12px; }
+.sp-brief-list span { font-size: 14px; font-weight: 600; color: var(--text); }
+.sp-brief-list[aria-expanded=true] { background: var(--card-3); }
+/* the chevron says where the list goes: up to open it, down to fold it away (also in the head of the open list) */
+.sp-brief-list .ic { -webkit-transform: rotate(-90deg); transform: rotate(-90deg); transition: transform var(--t-fast); }
+.sp-brief-list[aria-expanded=true] .ic, .sp-fold .ic { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+.sp-brief-on .sp-hint, .sp-apart .sp-brief, .sp-lg-on .sp-brief { display: none; }
+.sp-read .pull-grip { display: none; }
+.sp-read.pulling { transition: none; }
+.sp-read.settling { transition: transform var(--t-fast) ease-out; }
+@media (max-width: 699px) {
+  .sp-brief { left: auto; right: calc(var(--cp-inset) + env(safe-area-inset-right, 0px)); max-width: calc(100% - 2 * var(--cp-inset) - 54px); -webkit-transform: none; transform: none; }
+  .sp-brief-on .sp-floors { display: none; }
+  .sp-brief-on .sp-read { bottom: calc(var(--cp-inset) + 62px); }
+  .sp-read .pull-grip { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .sp-brief-list .ic, .sp-read.settling { transition: none; } }
 /* the capsule: home/away, the figures that matter right now, "Mehr" */
 /* a group of controls is a rounded rectangle like the view switch at the top (.seg: radius 14, padding 4, parts with
    radius 10); only a single floating button is round (since 0.33.4, wish of the operator) */

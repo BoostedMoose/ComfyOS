@@ -367,6 +367,8 @@ existing class, never a copy under a new name.
 | Tabs of a page | `.seg.sys-tabs` | two or three sub-pages; the choice is kept in the hash |
 | Capsule | `.cp-bar`, `.cp-glyph` | the one control group of the full screen of "Klassisch" (the former view "Home") |
 | Satellite | `.sp-sat` (a `.cp-glyph` as a single floating button: pill, glass) | view "Spatial" only (since 0.41.0): one key figure of the capsule on the ring of the day; `.sel` while its devices are shown; it stands still under the pointer, the keyboard focus and with reduced motion. In `.sp-tags` the same pill, 32 px high and not tappable, shows the figures of one floor while the floors are apart |
+| Caption of a satellite | `.sp-brief` (`.lit`, `.warn` tint the symbol) > `.sp-brief-ic`, `.sp-brief-txt` (`b` label + figure), `.cp-glyph.sp-brief-list` ("Liste", `aria-expanded`, `aria-controls`), `.cp-glyph.sp-brief-x` (✕) | view "Spatial" only (since 0.42.0): what a chosen satellite shows instead of its readout, so the effects stay free. A group like the capsule – glass `--glass-2`, radius 14, padding 4, parts `.cp-glyph` (radius 10, 44 px); `role="group"`, `aria-label` "Auswahl: …", no live region. Wide: bottom centre between the lamp button and the floor switch; phone (< 700 px): one line at the right edge, the floor switch and the hint step back. The chevron points up to open and down to fold; the open readout `.sp-read` carries `.sp-fold` (the chevron in place of ✕) and on a phone a `.pull-grip` (`HO.pullToClose`). No blur on `perf-low` |
+| Lamp mode of "Spatial" | `.sp-lg` > `.btn-icon.sp-lg-btn` (`.on`, `aria-pressed`) + `.sp-lg-panel` (`.sp-lg-hint`, `.sp-lg-foot`); `.sp-lg-on` on the view | view "Spatial" only (since 0.42.0, "Lampen ausrichten"): a single round floating button in glass (44 px, `--glass`, `.on` = `--accent-soft`) at the lower left edge, shown only while the floor has lamps; above it the panel on a veil like `.sp-read` (`--veil`, radius 14, padding 14, 264 px): `select` of the lamps, `.stepper` with 44 px buttons, the range input, the value, a hint 12 px `--text-2`, "Zurücksetzen" (`.btn.sm.ghost`, hidden at the standard), foot "Abbrechen" (`.ghost`) / "Fertig" (`.primary`). In the mode room names, satellites and the readout are hidden (`visibility: hidden`), on a phone the floor switch too. `perf-low`: `--glass-2`, no blur. In the "Pressed" list |
 | Context menu | `HO.contextMenu`, `.ctx-menu`, `.ctx-sep` | the menu at the pointer on a canvas (right button): a card of radius 14 with rows of radius 10, icon + word, destructive entries in `--bad` with the trash icon; at most about ten entries in groups; never the only way to an action |
 
 ## 5. Patterns
@@ -443,6 +445,13 @@ A toast shows for 4 s plus 1 s per 20 characters above 40 (errors at least 6 s),
   the scales, and keeps the rules of this section: controls float as glass at the edges, nothing but the model in the
   middle. Text over the model stands on a **veil** (the readout `.sp-read`, the labels `.sp-lb`: translucent ground, blurred above `perf-low`) so that it
   keeps 4.5 : 1 over any light. Traces lie on the floor, one per hub and kind of device with a branch to every device, pass from room to room through doors, and turn only in arcs; at rest they are faint, a trace lights up only while a signal travels on it or it is selected. Instruments at the edges are plain text without a frame and show only what changes (consumption, climate, network, flows, trace). Ambient motion stops under `prefers-reduced-motion`.
+  Since 0.42.0: things (furniture, Objekte, plan symbols) are quiet bodies – only the sides facing the eye filled
+  faintly in `--text` ink, no state colour of their own; a state stands above them as a mark that never relies on
+  colour alone (filled `--ok` dot with watts, ring when off, dashed `--muted` ring without contact), the note of a
+  board is the count mark drawn on the canvas (`--accent-fill`/`--on-accent` while something is new, "9+" above nine,
+  a 44 px target). A chosen satellite shows its effects and the caption `.sp-brief`; its readout opens only on demand,
+  and its lines fade in over `--t-value` and out over `--t-move` instead of carrying dots. Weather shadows (the home,
+  the clouds) are a veil of pure black like `.fp-shadow` – `--fx-cloud` is the ground of the view and would not show.
 - **Hub markers** (since 0.40): a hub looks like a device at rest with a dashed ring (`.fp-dev.hub`) and its own icon
   (`hub` – a low cylinder, `hubcore` for ComfyOS); it shows a place, never a state.
 - **Passive symbols on the floor plan** (an Objekt without a device, since 0.35): they only show where something stands –
@@ -558,3 +567,4 @@ was one call (the yes/no functions of a device, now "Umstellen").
 | R9 | Some success toasts repeat what the page shows ("Gelöscht", "Effekte an") | harmless; drop when the place is touched |
 | R10 | A sheet appears with motion and vanishes without | allowed by 2.7; an exit animation would leave two sheets in the page for a moment (UI tests, `HO.menu`) |
 | R11 | Selected widget in the editor: veil at 45 % like the others (before 28 %) | one token; look at it on the device |
+| R12 | The lamp button of "Spatial" (`.btn-icon.sp-lg-btn`, since 0.42.0) is a round glass floating button of its own, 44 px, instead of the floating button `.pv-btn` (42 px) | it lives in the HTML layer of the view beside the satellites and the caption (44 px targets); bring it onto `.pv-btn` – or `.pv-btn` to 44 px – when floating buttons are next touched |

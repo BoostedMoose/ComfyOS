@@ -35,9 +35,9 @@ Du zeichnest nur Wände, gerade, schräg oder als Bogen. Jede geschlossene Fläc
 
 ### Startseite nach Wunsch
 
-Die Startseite hat drei Ansichten. **Klassisch** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten – im Vollbild wird der Grundriss zur Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen; am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. **Spatial** (Pro) zeigt das Zuhause als räumliches Modell mit Leitungen von jedem Gerät zu seinem Hub, auf denen Befehle und Meldungen sichtbar wandern; Kennzahlen kreisen um das Haus und zeigen auf Antippen ihre Geräte, und mehrere Stockwerke ziehst du zur Auswahl auseinander. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
+Die Startseite hat drei Ansichten. **Klassisch** zeigt Grundriss, Szenen, Kennzahlen und Raumkarten – im Vollbild wird der Grundriss zur Schaltzentrale, bildschirmfüllend, mit Kennzahlen zum Antippen; am Handy dreht er sich von selbst so, dass er den Platz ausnutzt. **Spatial** (Pro) zeigt das Zuhause als räumliches Modell – mit Möbeln, Lampen in ihrer Form und Höhe, dem Wetter ums Haus und Leitungen von jedem Gerät zu seinem Hub, auf denen Befehle und Meldungen sichtbar wandern; Kennzahlen kreisen um das Haus und zeigen auf Antippen ihre Geräte, auch auf anderen Stockwerken, die Pinnwand hängt als Zettel an ihren Objekten, und mehrere Stockwerke ziehst du zur Auswahl auseinander. In der **Widget-Ansicht** stellst du dir die Startseite aus 22 Widgets selbst zusammen: Uhr, Wetter, Heizung, Stromverbrauch, einzelne Geräte, Szenen-Tasten und mehr. Handy und großer Bildschirm haben je eine eigene Anordnung.
 
-![Ansicht „Spatial“ mit auseinandergezogenen Stockwerken: Keller, Erdgeschoss, Obergeschoss und Dachgeschoss mit Räumen, Geräten und dem Leitungsbündel durch alle Stockwerke](docs/floors.png)
+![Ansicht „Spatial“ mit auseinandergezogenen Stockwerken: Keller, Erdgeschoss, Obergeschoss und Dachgeschoss mit Räumen, Geräten und den Leitungen zwischen den Stockwerken](docs/floors.png)
 
 ![Widget-Ansicht mit Grundriss, Wetter, Licht, Stromverbrauch, Heizung und Wiedergabe](docs/widgets.png)
 
@@ -147,7 +147,7 @@ Einen Raspberry Pi oder einen anderen Rechner mit Python 3.10 oder neuer, der da
 
 ## Projektstand
 
-Aktuell ist **Version 0.40**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
+Aktuell ist **Version 0.42**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
 
 Als Nächstes folgt ein Docker-Image mit Installation per Einzeiler. Bis Version 1.0 ist ComfyOS eine Vorabversion für erste Tester.
 

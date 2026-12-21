@@ -539,6 +539,20 @@
     return { az: (az / rad + 360) % 360, el: el / rad, phase: (1 - Math.cos(l - sun)) / 2 }
   }
   HO.moonPos = moonPos
+  /* Sun and moon right now at the place of the home (geo = [lat, lon]; without one the middle of Germany) – or the time
+     of day a preview forces (owner/development: HO.state.fxTime 'day' | 'dusk' | 'night'; the effect lab dev/fxlab sets
+     any position {az, el, moon: {az, el, phase}}). The night of the preview has a bright moon. One place for the floor
+     plan and the view "Spatial" (since 0.42.0). */
+  function skyNow(geo) {
+    const tm = HO.state && HO.state.fxTime
+    if (tm && typeof tm === 'object') return { az: +tm.az || 0, el: +tm.el || 0, moon: tm.moon || null }
+    if (tm === 'day') return { az: 215, el: 32, moon: null }
+    if (tm === 'dusk') return { az: 262, el: -2, moon: null }
+    if (tm === 'night') return { az: 20, el: -25, moon: { az: 150, el: 38, phase: 0.85 } }
+    const at = geo || [51.16, 10.45], now = new Date()
+    return Object.assign(sunPos(now, at[0], at[1]), { moon: moonPos(now, at[0], at[1]) })
+  }
+  HO.skyNow = skyNow
 
   /* Scale of the heat map – one source for image and legend: only the span of the heating schedule (backend: lowest to
      highest heating value of the active routine, without "off"/frost protection), whole degrees, at least 4 °C wide. What
@@ -827,7 +841,8 @@
         const target = levels().find(f => f.id === floorId), here = st.plan.floor, pos = posOf(id)
         if (!target || target === here || !pos) return
         const entry = { x: pos.x, y: pos.y }, stored = here.devices[id] || {}
-        for (const key of ['furniture', 'size', 'rot', 'stretch']) if (stored[key] != null) entry[key] = stored[key]
+        // (the height of a lamp, since 0.42.0 – set in the view "Spatial" – goes along)
+        for (const key of ['furniture', 'size', 'rot', 'stretch', 'height']) if (stored[key] != null) entry[key] = stored[key]
         for (const f of levels()) removeFrom(f, id)
         target.devices[id] = entry
         st.sel = null
@@ -2192,16 +2207,9 @@
       const fxAllowed = () => !!HO.weatherFx && HO.can('floorplan_weather') && st.plan.weather !== false && st.plan.fx !== false
       // Position of the sun – one place for shadows and weather effects; `moon` = position and phase of the moon (az, el,
       // phase) or null. Preview (owner/development): force day or night – the night of the preview has a bright moon.
-      // The effect lab (dev/fxlab) sets any position: HO.state.fxTime = {az, el, moon: {az, el, phase}}.
-      function sunNow() {
-        const tm = HO.state.fxTime
-        if (tm && typeof tm === 'object') return { az: +tm.az || 0, el: +tm.el || 0, moon: tm.moon || null }
-        if (tm === 'day') return { az: 215, el: 32, moon: null }
-        if (tm === 'dusk') return { az: 262, el: -2, moon: null }
-        if (tm === 'night') return { az: 20, el: -25, moon: { az: 150, el: 38, phase: 0.85 } }
-        const geo = (HO.state.overview && HO.state.overview.geo) || [51.16, 10.45], now = new Date()
-        return Object.assign(sunPos(now, geo[0], geo[1]), { moon: moonPos(now, geo[0], geo[1]) })
-      }
+      // The effect lab (dev/fxlab) sets any position: HO.state.fxTime = {az, el, moon: {az, el, phase}} (skyNow, shared
+      // with the view "Spatial" since 0.42.0).
+      function sunNow() { return skyNow(HO.state.overview && HO.state.overview.geo) }
       // Weather for the effects: the real weather of the home page or a chosen preview; null if effects are not
       // allowed or switched off.
       function fxNow() {

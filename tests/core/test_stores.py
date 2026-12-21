@@ -15,6 +15,7 @@ existing installations: there are no conversion routines, so a format must never
     7  loads ("Verbraucher", since 0.29): only stored when a floor has any, checked and limited, ids unique across floors
     8  the place of a docked dot along its element (since 0.29.1): only when docked, the middle is not stored
     9  hubs and tethers (since 0.40): a hub marker is placed like a device and joins groups (since 0.40.1), `tethers` is only stored when there are any
+   10  the height of a lamp (since 0.42.0): optional on a placed device, in metres, limited
 
     python tests/core/test_stores.py [path-to-comfyos]
     python tests/core/test_stores.py [path-to-comfyos] --write   # regenerate the sample files – only after a
@@ -528,6 +529,26 @@ if fps.clean(mixed) != mixed:
     problems.append("a plan with a hub in a group changes when it is cleaned twice")
 settle()
 print("9 hubs and tethers: markers stand like devices and join groups, tethers only stored when there are any, hubs only, limited")
+
+# 10) The height of a lamp above its floor (since 0.42.0, "Lampen ausrichten" in the view "Spatial"): optional on a
+#     placed device, in metres, limited; a plan without it reads and writes as before; it moves along with nothing else
+lamps = fps.clean({"devices": {"dev:spots": {"x": 2, "y": 2, "furniture": "spot-3", "height": 1.856},
+                               "dev:tief": {"x": 3, "y": 3, "height": -2}, "dev:hoch": {"x": 4, "y": 4, "height": 99},
+                               "dev:text": {"x": 5, "y": 5, "height": "oben"}, "dev:ohne": {"x": 6, "y": 6}},
+                   "floors": [{"id": "og", "name": "OG", "level": 1, "devices": {"dev:oben": {"x": 1, "y": 1, "height": 2.2}}}]})
+if [lamps["devices"][k].get("height") for k in ("dev:spots", "dev:tief", "dev:hoch", "dev:text", "dev:ohne")] != \
+        [1.86, fps.LAMP_HEIGHT[0], fps.LAMP_HEIGHT[1], None, None] or lamps["floors"][0]["devices"]["dev:oben"].get("height") != 2.2:
+    problems.append(f"height of a lamp: optional, in metres, limited, kept on every floor: {lamps['devices']} {lamps['floors']}")
+if lamps["devices"]["dev:spots"].get("furniture") != "spot-3" or fps.clean(lamps) != lamps:
+    problems.append("the height of a lamp takes its symbol away, or cleaning it twice does not give the same")
+if "height" in fps.clean({"devices": {"dev:a": {"x": 1, "y": 1}}})["devices"]["dev:a"]:
+    problems.append("a plan without heights gets a height")
+odd = fps.clean({"devices": {"dev:nan": {"x": 1, "y": 1, "height": float("nan")}, "dev:inf": {"x": 2, "y": 2, "height": float("inf")},
+                             "dev:wahr": {"x": 3, "y": 3, "height": True}}})["devices"]
+if any("height" in odd[k] for k in odd):
+    problems.append(f"a height that is no finite number is kept: {odd}")
+settle()
+print("10 height of a lamp: optional, in metres, limited, kept on every floor, a plan without it stays as it was")
 
 if found:
     sys.exit(f"{len(found)} Befunde")

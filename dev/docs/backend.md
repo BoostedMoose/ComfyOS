@@ -113,7 +113,8 @@ when something was added.
   (`push.id_for`); switching push on there calls `entitlements.gate("memo_push")`, switching off always works.
 - **Backup and demo:** `memos.json` is a backup file (private notes stay sealed in it). In the demo it lies in `data/demo/`;
   `^/api/memos/.+$` is an allowed write; `demo_world.seed` writes the boards "Einkauf" (`bdemoeinkauf`, on the fridge of the
-  sample plan), "Familie" and "Haushalt".
+  sample plan), "Familie" (`bdemofamilie`, on the desk since 0.42.0) and "Haushalt" (`bdemohaushalt`, on the washing machine
+  in the cellar since 0.42.0, with "Rauchmelder testen" due on the day of the seed).
 - Guards: `tests/core/test_memos.py`, `test_stores` (sample file), `test_push` (`skip`), `security/test_inputs` (C10d), the
   interface `ui/ui_memos`.
 
@@ -212,7 +213,8 @@ unchanged for the real home (flow engine, live comparison, heating sync, plugins
   with consumption, thermostats moving towards their set point, window contacts and the front door, motion detectors with ambient
   light following the time of day, climate sensors, smoke detectors, blinds, two speakers with favourites, a wall switch with four
   buttons, two presences. The floor plan (`PLAN`) shows what the editor can: a bay window as a curved wall, a slanted corner, a
-  passage between kitchen and living room, docked contacts and thermostats, furniture symbols, a device group. `seed` (inside the
+  passage between kitchen and living room, docked contacts and thermostats, furniture symbols, a device group; since 0.42.0 passive furniture, lamps of every
+  form (floor lamp, spot rail, light bar, a lowered pendant) and boards on Objekte of two floors (`dev/docs/floorplan.md`). `seed` (inside the
   demo) writes floor plan, scene rooms, a heating plan per room (`HEATING`), three flows and a widget page.
 - **README and wiki pictures** come from this demo (`tools/readme_screenshot.py`, since 0.24.1); only the flow editor in a test run
   and the plugin page come from the test world `world_demo`, because the demo refuses test runs and shows no real plugins. A

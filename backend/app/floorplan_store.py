@@ -6,10 +6,11 @@ floorplan.json:
     "rooms":    [ {"id", "name", "room_id", "x", "y"} ],
     "openings": [ {"id", "type": "door"|"window"|"passage"|"radiator", "a": [x, y], "b": [x, y], "side": 1|-1, "device_id",
                     "extra_ids": [device_id, …]} ],   # device_id = first docked device, extra_ids = further ones (optional)
-    "devices":  { "<device_id>": {"x", "y", "along", "furniture", "size", "rot", "stretch"} },   # furniture = plan symbol
+    "devices":  { "<device_id>": {"x", "y", "along", "furniture", "size", "rot", "stretch", "height"} },   # furniture = plan symbol
                 # instead of the standard bubble, with its size and turn (rot in whole degrees since 0.29, before in
                 # steps of 45); stretch (since 0.28) = its width ÷ its height against the drawn proportion (1 is not stored);
-                # along (since 0.29.1) = place of a docked dot along its element, 0…1 (the middle 0.5 is not stored)
+                # along (since 0.29.1) = place of a docked dot along its element, 0…1 (the middle 0.5 is not stored);
+                # height (since 0.42.0, optional) = a lamp's height above its floor in metres, set in the view "Spatial"
     "groups":   [ {"id", "name", "x", "y", "members": [device_id, …]} ],   # device groups (one circle for several devices)
     "home_name": "Wohnung",
     "shadow": true, "north": 0,    # shadow by the position of the sun; north = direction of north in degrees, clockwise from "up"
@@ -63,6 +64,7 @@ order of the room tiles from the time before 0.19.3 (only read any more, see car
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 from typing import Any
@@ -98,6 +100,7 @@ HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")   # own colour of a light among the
 HUB_ID = re.compile(r"^hub:[a-z0-9][a-z0-9_.-]{0,39}$")   # marker of a hub on the plan (since 0.40): hub:<plugin id>, hub:comfyos
 MAX_TETHERS = 400           # devices tied to a hub of their own choice (since 0.40)
 LOAD_BRIGHTNESS = (10, 100)                # per cent; 100 is the standard
+LAMP_HEIGHT = (0.1, 4.0)    # height of a lamp above its floor in metres (since 0.42.0, set in the view "Spatial")
 
 
 def _read(path, default):
@@ -302,6 +305,14 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
                 if along != 0.5:
                     entry["along"] = along
             entry.update(_symbol(pos))
+            # height of a lamp above its floor in metres (since 0.42.0, "Lampen ausrichten" in the view "Spatial"):
+            # optional, limited; without it the view takes the standard of the lamp's form. An older ComfyOS drops it.
+            # Only a finite number counts (no text, no true/false, no NaN – that would end up at the ceiling).
+            raw_height = pos.get("height")
+            lamp_height = _num(raw_height, LAMP_HEIGHT[0], LAMP_HEIGHT[1], None) \
+                if isinstance(raw_height, (int, float)) and not isinstance(raw_height, bool) and math.isfinite(raw_height) else None
+            if lamp_height is not None:
+                entry["height"] = lamp_height
             devices[str(did)[:160]] = entry
     groups, grouped = [], set()
     for g in _items(raw, "groups")[:MAX_GROUPS]:

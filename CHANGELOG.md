@@ -2,6 +2,48 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.42.0 – 2026-12-21
+
+Die Ansicht „Spatial“ wird wohnlich: Möbel und Objekte stehen im Raum, Lampen haben ihre Form und ihre Höhe, ums Haus ist Wetter, und die Pinnwand ist mit dabei. Die Datenleitungen nehmen neue Wege durchs Haus.
+
+### Neu
+
+- **Möbel und Objekte im Raum.** „Spatial“ zeigt Möbel, Plan-Symbole und Objekte an ihrem Platz – schlicht als Körper in passender Höhe: der Tisch flach auf vier Beinen, der Kühlschrank hoch, das Sofa mit Lehne, das Bett mit Kissen. Ziehst du das Haus auseinander, stehen sie auch auf den anderen Stockwerken.
+- **Objekte zeigen, ob sie laufen.** Hängt ein Objekt an einem Gerät, steht darüber ein Zeichen: ein gefüllter Punkt mit der aktuellen Leistung, wenn es an ist, ein Ring, wenn es aus ist, ein gestrichelter Ring ohne Kontakt. Ein Tipp auf das Objekt zeigt das Gerät mit seinem Schalter.
+- **Zettel der Pinnwand.** Hängt ein Board an einem Objekt – die Einkaufsliste am Kühlschrank –, steht in „Spatial“ ein kleiner Zettel darüber mit der Zahl der offenen Einträge; gefüllt, wenn etwas neu ist. Ein Tipp zeigt die offenen Einträge, „Board öffnen“ öffnet das Board. Von privaten Notizen erscheint nur der Titel.
+- **Lampen in ihrer Form.** Pendelleuchte, Deckenleuchte, Stehlampe, Lichtleiste und Spot-Schienen erscheinen in „Spatial“ so, wie sie im Grundriss festgelegt sind, und ihr Licht fällt entsprechend: Eine Lichtleiste wirft einen langgezogenen Lichtfleck mit ihren Farben entlang der Leiste, jeder Spot seinen eigenen Lichtkegel. Je tiefer eine Lampe hängt, desto kleiner ihr Lichtfleck.
+- **Lampen ausrichten.** Mit dem runden Knopf unten links in „Spatial“ stellst du die Höhe einzelner Lampen zwischen Boden und Decke ein: Lampe antippen oder aus der Liste wählen, dann mit − und + in 5-cm-Schritten, mit dem Schieberegler oder durch Ziehen mit Maus oder Stift. „Fertig“ speichert die Höhen im Grundriss, „Abbrechen“ verwirft sie, „Zurücksetzen“ gibt einer Lampe ihre Standardhöhe zurück. Der Knopf erscheint, sobald das gezeigte Stockwerk Lampen hat.
+- **Wetter in „Spatial“.** Regen, Niesel, Schneeregen, Schnee und Hagel fallen um das Haus und lehnen sich in den Wind; über dem Dach hören sie auf, ins Haus regnet es nicht. Am Boden spritzen Tropfen, in Pfützen ziehen Ringe. Wind mit Böen treibt Windlinien, Blätter und Schneetreiben über das Haus, Wolken ziehen über die Szene und werfen bei Sonne Schatten, Nebel wird mit der Tiefe dichter. Bei Gewitter blitzt es, ab und zu schlägt ein Blitz neben dem Haus ein.
+- **Der Boden zeigt das Wetter:** nasser Boden mit Pfützen (in klarer Nacht mit Sternen darin), liegender Schnee, Raureif mit Glitzern und – wenn im Grundriss „Schatten“ an ist – der Schatten des Hauses nach dem Sonnenstand.
+- **Sonne und Mond** stehen an ihrem echten Platz am Himmel, der Mond in seiner Phase. Ihr Licht fällt durch die Fenster auf den Boden der Räume; ein Rollladen verkürzt den Lichtfleck. Ein Keller zeigt kein Wetter – wie im Grundriss.
+- **Satelliten reichen in andere Stockwerke.** Liegen Geräte eines Satelliten auf einem anderen Stockwerk, führt seine Linie zu ihrem Platz dort; das Stockwerk wird hervorgehoben und das Gerät mit Name und Stockwerk beschriftet. Ein Tipp darauf – oder auf „Stockwerk öffnen“ in der Liste – bringt dich hin, der Satellit bleibt dabei gewählt. Die Liste nennt die Geräte nach Stockwerken geordnet.
+- **Die Pinnwand auf dem Tagesring.** Einträge, die heute geschrieben wurden, stehen als Nadel zu ihrer Uhrzeit auf dem Ring; was heute fällig ist, steht gesammelt am Ende des Tages. Private Notizen erscheinen dort nur als „Private Notiz“.
+- **Die Pinnwand als Satellit.** Hat ein Board an einem Objekt offene Einträge, kreist die Pinnwand als Satellit mit – auch wenn nichts neu ist. Ein Tipp zieht Linien zu den Objekten, auch auf anderen Stockwerken; die Liste zeigt jedes Board mit Offenem, Neuem und seinem Platz, ein Tipp auf ein Board öffnet es.
+
+### Verbessert
+
+- **Ein Satellit lässt die Szene frei.** Wählst du einen Satelliten, siehst du sofort seine Linien und die leuchtenden Datenleitungen; unten steht nur eine schmale Leiste mit Symbol, Name, Wert, „Liste“ und ✕. „Liste“ klappt die Geräteliste auf und wieder zu – am Handy auch durch Herunterziehen. Ob sie offen ist, bleibt gemerkt, solange der Satellit gewählt ist, auch auf dem Weg in ein anderes Stockwerk. Die Szene rückt nur noch zur Seite, wenn die Liste offen ist, und kein Satellit verschwindet unter der Leiste. Mit der Tastatur steht der Fokus nach der Wahl auf „Liste“, Escape hebt die Auswahl auf.
+- **Linien blenden weich ein.** Die Linien eines Satelliten zu seinen Geräten blenden nacheinander ein – die nächste zuerst – und beim Abwählen wieder aus, statt dass Punkte über sie wandern.
+- **Jeder Hub führt seine Leitungen selbst durchs Haus.** Das gemeinsame Rückgrat an einer Wand ist ersetzt: Stehen Geräte oder ComfyOS auf einem anderen Stockwerk, läuft die Leitung vom Hub zur Wand, die einer seiner Seiten am nächsten liegt, und dort senkrecht in der Wand nach oben oder unten. Fehlt in einem Stockwerk an dieser Stelle eine Wand, läuft sie unter der Decke oder über den Boden zur nächsten Wand – nie frei durch den Raum.
+- **Mittig und gerade durch Türen.** Leitungen gehen mittig und im rechten Winkel durch Türen und Durchgänge – auch durch Türen in schrägen Wänden. Mehrere Leitungen liegen dort eng gebündelt um die Mitte.
+- **Engere Bündel.** Parallele Leitungen liegen etwa halb so weit auseinander wie bisher und brauchen viel weniger Platz.
+- Die Leitung einer Stehlampe führt nicht mehr über die Decke, sondern von der Lampe gerade hinunter zum Boden.
+- Ziehst du das Haus auseinander, zeigen die Lampen der anderen Stockwerke ihre Form vereinfacht: Lichtleisten als Linie, Spots als Punkte auf ihrer Schiene, Stehlampen auf ihrem Fuß.
+- Die anderen Stockwerke werden in ruhigen Momenten vorbereitet – das Auseinanderziehen und die Linien in andere Stockwerke sind dann sofort da.
+- Die Wetter-Vorschau gilt jetzt auch für „Spatial“. Sparsame Geräte zeigen eine schlankere Fassung, „Bewegung reduzieren“ ein ruhiges Bild des Wetters.
+- Das Demo-Haus hat jetzt Sofa, Esstisch, Bett und einen Schreibtisch mit der Pinnwand „Familie“, eine Spot-Schiene in der Küche, eine Lichtleiste am Badspiegel und eine tiefer gehängte Pendelleuchte über dem Esstisch; die Aufgaben „Haushalt“ hängen an der Waschmaschine im Keller, eine davon ist heute fällig.
+
+### Behoben
+
+- Sind die Stockwerke auseinandergezogen, ging ein Klick zum Öffnen manchmal ins Leere oder traf ein anderes Stockwerk. Die wahrscheinlichen Ursachen sind behoben: Ein Klick auf ein Stockwerk öffnet jetzt dieses, ein Klick daneben – auch auf den Hinweis am unteren Rand – das gerade gewählte. Der Hinweis sagt es.
+- Steht ein Gerät oder ein Hub direkt an oder knapp hinter der Außenwand (etwa ein Fensterkontakt), läuft seine Leitung nicht mehr außen ums Haus.
+- Türen, die im Grundriss aus mehreren Stücken gezeichnet sind, lassen die Leitungen jetzt mittig durch, statt sie am Türrahmen durch die Wand zu führen.
+
+### Hinweise
+
+- Die Höhen aus „Lampen ausrichten“ stehen im Grundriss. Gehst du auf eine ältere Version von ComfyOS zurück, verwirft sie die Höhen beim nächsten Speichern des Grundrisses.
+- Lampen in einer Gruppe und Lampen an einem Fenster haben noch keine eigene Höhe.
+
 ## 0.41.0 – 2026-12-21
 
 Große Durchsicht: Alle Teile von ComfyOS und alle Plugins wurden systematisch auf Fehler geprüft – die Plugins gegen die öffentlichen Beschreibungen ihrer Geräte und Protokolle. Diese Version behebt, was dabei gefunden wurde.

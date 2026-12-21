@@ -18,7 +18,7 @@
 | Verlauf und Diagramme | 7 Tage | 31 Tage |
 | Energieauswertung: Verlauf je Gerät, CSV-Export | – | ✅ |
 | Widget-Ansicht mit allen Widgets und Editor | 1 Seite | mehrere Seiten, Pro-Inhalte in Widgets |
-| Ansicht „Spatial“: räumliches Modell mit Leitungen und Datenfluss | – | ✅ |
+| Ansicht „Spatial“: räumliches Modell mit Möbeln, Wetter, Leitungen und Datenfluss | – | ✅ |
 | Pinnwand mit allen Darstellungen, Ordnern und privaten Notizen | ✅ | ✅ |
 | Pinnwand: neue Einträge als Push-Nachricht | – | ✅ |
 | Wächter: eingebaute und eigene, je Gerät anpassbar, mit Push-Nachricht | ✅ | ✅ |

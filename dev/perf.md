@@ -360,3 +360,21 @@ trips to a real Home Base and in the mobile network, which the sample home does 
 | overview requests under way at once (page change + timer + sync + "reload") | any number, the last answer won | one, plus one after it |
 
 Guards: `core/test_devices` 7, `qivicon/tests/test_qivicon_plugin` (session).
+
+## 0.42.0 – "Spatial": weather, things, lamps, a riser per hub (Node with a mock canvas, not a browser)
+
+Wishes of the operator after 0.41.0. These numbers come from throw-away Node runs on the Pi with a fake canvas and DOM
+(the demo house) – they count script time only, the fake canvas inflates them, and **no browser was measured**. A run of
+`python dev/measure.py frontend` on Windows (Firefox, phone at device pixel ratio 3, the economical tier) is still open.
+
+| What | 0.41.0 | 0.42.0 |
+|---|---|---|
+| building the lines of all four demo floors (risers, doors, final guard) | about 227 ms | about 270 ms |
+| one frame, no weather | – | about 8.1 ms |
+| one frame, calm weather by day (daylight washes, sun, rays, window patches) | – | about 9.0 ms |
+| one frame, rain | – | about 11.7 ms |
+| weather alone, heavy precipitation (full / economical tier / reduced motion) | – | about 1–3 ms, at worst 4 / 1–1.5 / 0.1–0.2 ms |
+| worst frame around a floor change while other floors are built ahead (`rgWarm`, one floor per 1.5 s pause) | – | about 130 ms |
+
+Calm weather is not free: by day two large gradient washes, the clip, the sun and the window patches are drawn every
+frame. Nothing is allocated per frame (pools, cached images and gradients, sun geometry rebuilt only when the sun moves).

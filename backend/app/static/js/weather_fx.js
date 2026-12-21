@@ -843,6 +843,28 @@
     return { base, gloss, outline: lobes.map(lobe => ring(lobe, 0.99).map(q => [q[0] / size, q[1] / size])) }
   }
 
+  /* ---------- Readings of the weather data (since 0.42.0 shared with the view "Spatial", spatial_weather.js: one rule
+     for both views). fx as described at the top; null reads as calm. */
+  // Fog 0…1 (older weather data without fx.fog: the kind).
+  const fogFor = fx => !fx ? 0 : typeof fx.fog === 'number' ? clamp(fx.fog, 0, 1) : fx.kind === 'fog' ? 1 : 0
+  // The veil 0…1 that rain, snow, fog and a thunderstorm put in front of sun and moon (0 = clear air).
+  const veilFor = fx => !fx ? 0 : clamp(1 - (1 - VEIL_RAIN * clamp(fx.rain || 0, 0, 1)) * (1 - VEIL_SNOW * clamp(fx.snow || 0, 0, 1)) *
+    (1 - VEIL_FOG * fogFor(fx)) * (fx.thunder ? 1 - VEIL_THUNDER : 1), 0, 1)
+  // How much hoarfrost lies (0…1): fx.frost_level in mild cold, full without it (previews, older weather data).
+  const frostFor = fx => !fx || !fx.frost ? 0 : typeof fx.frost_level === 'number' ? clamp(fx.frost_level, 0.05, 1) : 1
+  // How strongly the wind swells and subsides: as far as the measured gusts lie above the mean wind (fx.gust).
+  function gustFor(fx) {
+    const calm = fx.storm ? 0.35 : 0.15
+    if (typeof fx.gust !== 'number') return calm
+    return Math.max(calm * 0.7, clamp((fx.gust - (fx.wind || 0)) / Math.max(fx.wind || 0, 0.08), 0, 0.9) * 0.5)
+  }
+  // The way the wind blows in the plan as a unit vector: wind_dir = where it comes from (degrees from north), north =
+  // the turn of the plan.
+  function windFor(fx, north) {
+    const a = ((north || 0) + (fx.wind_dir || 0) + 180) * Math.PI / 180
+    return [Math.sin(a), -Math.cos(a)]
+  }
+
   // Mount the weather canvas into the frame of the floor plan. opts: getMask (outline of the building), getSun (position
   // of the sun), getShift (offset of the plan during a gesture), after (element the canvas stands behind). Returns the
   // controller: update, redraw, gesture, follow, destroy.
@@ -951,9 +973,8 @@
     const darkOf = sun => sun && typeof sun.el === 'number' ? clamp(-sun.el / 6, 0, 1) : (fx && fx.is_day === false ? 1 : 0)
     // Fog 0…1 (older weather data without fx.fog: the kind) and the veil 0…1 that rain, snow, fog and a thunderstorm
     // put in front of sun and moon (since 0.27.5 – before, sunlight was bound to the kinds without precipitation).
-    const fogOf = () => !fx ? 0 : typeof fx.fog === 'number' ? clamp(fx.fog, 0, 1) : fx.kind === 'fog' ? 1 : 0
-    const veilOf = () => !fx ? 0 : clamp(1 - (1 - VEIL_RAIN * clamp(fx.rain || 0, 0, 1)) * (1 - VEIL_SNOW * clamp(fx.snow || 0, 0, 1)) *
-      (1 - VEIL_FOG * fogOf()) * (fx.thunder ? 1 - VEIL_THUNDER : 1), 0, 1)
+    const fogOf = () => fogFor(fx)
+    const veilOf = () => veilFor(fx)
     // Sunlight can be seen: the sun is at most 6° below the horizon and the weather lets some of it through.
     const sunlitOf = sun => !!sun && typeof sun.el === 'number' && sun.el > -6 && veilOf() < 0.95
 
@@ -978,13 +999,9 @@
     }
     const amount = () => (level === 'subtle' ? 0.55 : 1) * STEPS[step].amount
     // How much hoarfrost lies (0…1): fx.frost_level in mild cold, full without it (previews, older weather data).
-    const frostOf = () => !fx || !fx.frost ? 0 : typeof fx.frost_level === 'number' ? clamp(fx.frost_level, 0.05, 1) : 1
+    const frostOf = () => frostFor(fx)
     // How strongly the wind swells and subsides: as far as the measured gusts lie above the mean wind (fx.gust).
-    function gustiness() {
-      const calm = fx.storm ? 0.35 : 0.15
-      if (typeof fx.gust !== 'number') return calm
-      return Math.max(calm * 0.7, clamp((fx.gust - (fx.wind || 0)) / Math.max(fx.wind || 0, 0.08), 0, 0.9) * 0.5)
-    }
+    const gustiness = () => gustFor(fx)
     // Number of wind lines at this wind force: a few from 10 km/h, clearly more with the wind – more wind shows
     // in the amount, not only in the speed (reduced motion: half as many, standing).
     function wispCount(wind) {
@@ -1198,11 +1215,8 @@
     }
 
     /* ---------- Richtungen */
-    function windVec(sun) {
-      // wind_dir = where the wind comes from (degrees from north); it blows the opposite way
-      const a = ((sun ? sun.north || 0 : 0) + (fx.wind_dir || 0) + 180) * Math.PI / 180
-      return [Math.sin(a), -Math.cos(a)]
-    }
+    // wind_dir = where the wind comes from (degrees from north); it blows the opposite way
+    const windVec = sun => windFor(fx, sun ? sun.north || 0 : 0)
 
     /* ---------- Flow around the house: a coarse grid, computed once per section and wind direction (never per frame).
        Potential flow through the stream function ψ (Laplace equation): at the border the free wind, every part of the
@@ -3014,6 +3028,11 @@
 
   // `cast` (since 0.41.0): what the view "Spatial" needs to throw the light of a lamp the same way – what a point sees
   // and the figures of the light of a lamp
+  // `sky` and `sprites` (since 0.42.0): what the weather of the view "Spatial" (spatial_weather.js) shares with this one –
+  // the readings of the weather data, the figures that tune them and the images particles and patches are drawn from
   HO.weatherFx = { mount, preset, KINDS, LABELS, REDUCED, PIXELS, stats,
-    cast: { visible, barred, LIGHT: LAMP_LIGHT, HALO: LAMP_HALO, HALF: LAMP_HALF, REACH: LAMP_R, SEED: LAMP_SEED, AMBIENT: LAMP_AMBIENT, OUT: LAMP_OUT, GLASS, EASE: LAMP_EASE, DAY: LAMP_DAY } }
+    cast: { visible, barred, LIGHT: LAMP_LIGHT, HALO: LAMP_HALO, HALF: LAMP_HALF, REACH: LAMP_R, SEED: LAMP_SEED, AMBIENT: LAMP_AMBIENT, OUT: LAMP_OUT, GLASS, EASE: LAMP_EASE, DAY: LAMP_DAY },
+    sky: { fogFor, veilFor, frostFor, gustFor, windFor, WIND_FX_MIN, LEAF_MIN, LEAF_ALPHA, CLOUD_PACE, MOON_LIGHT, MOON_TRACE,
+      FROST_ALPHA, PUDDLE_ALPHA, WINDOW_LIGHT, WINDOW_REACH, GLOW_SKY, GLOW_SUN },
+    sprites: { shared, disc, blob, puddle, rime, beam, pane, BEAMS: BEAM_PROFILES.length, PANE_W, PANE_H, PUDDLE_UNIT, FROST_UNIT } }
 })(window.HO)

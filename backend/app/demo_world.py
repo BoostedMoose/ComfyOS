@@ -372,16 +372,18 @@ PLAN: dict[str, Any] = {
         _id("fenster-wohnen"): {"x": 1.5, "y": 11}, _id("heizung-wohnen"): {"x": 1.5, "y": 11},
         _id("fenster-kueche"): {"x": 26.5, "y": 12.5}, _id("heizung-kueche"): {"x": 23.5, "y": 14.5},
         _id("haustuer"): {"x": 26.5, "y": 8.5},
-        # living room (its name stands in the wide part on the left, so the devices keep clear of it)
-        _id("stehlampe"): {"x": 3.2, "y": 13.6, "furniture": "floor-lamp", "size": 0.8}, _id("esstisch"): {"x": 17, "y": 12},
+        # living room (its name stands in the wide part on the left, so the devices keep clear of it); since 0.42.0 the
+        # lamps show their forms in the view "Spatial": a floor lamp, the pendant over the table lowered to 1.6 m, a rail
+        # of spots in the kitchen and a light bar at the mirror of the bath
+        _id("stehlampe"): {"x": 3.2, "y": 13.6, "furniture": "floor-lamp", "size": 0.8}, _id("esstisch"): {"x": 17, "y": 12, "height": 1.6},
         _id("tv"): {"x": 8, "y": 15.3, "furniture": "tv", "size": 1.4, "rot": 180}, _id("lautsprecher"): {"x": 11.5, "y": 13.2, "furniture": "speaker"},
         _id("rollladen-wohnen"): {"x": 15, "y": 14.5}, _id("taster"): {"x": 7.8, "y": 10.8},
         # kitchen
-        _id("kueche"): {"x": 22.6, "y": 10.9}, _id("bewegung"): {"x": 20.9, "y": 13.6}, _id("kaffee"): {"x": 26, "y": 10.9, "furniture": "coffee", "size": 0.8},
+        _id("kueche"): {"x": 22.6, "y": 10.9, "furniture": "spot-3"}, _id("bewegung"): {"x": 20.9, "y": 13.6}, _id("kaffee"): {"x": 26, "y": 10.9, "furniture": "coffee", "size": 0.8},
         _id("lautsprecher-kueche"): {"x": 25.6, "y": 13.7, "furniture": "speaker"},
         # bedroom, bath, children's room, study, hallway
         _id("nachttisch"): {"x": 2.4, "y": 3}, _id("klima"): {"x": 5, "y": 6}, _id("rollladen"): {"x": 5, "y": 1.5},
-        _id("spiegel"): {"x": 10.2, "y": 2.4}, _id("klima-bad"): {"x": 12.8, "y": 2.4},
+        _id("spiegel"): {"x": 10.2, "y": 2.4, "furniture": "light-bar", "size": 0.8}, _id("klima-bad"): {"x": 12.8, "y": 2.4},
         _id("waschmaschine"): {"x": 10.6, "y": 6, "furniture": "washer"},
         _id("nachtlicht"): {"x": 15.4, "y": 2.8}, _id("rauchmelder-kind"): {"x": 17.4, "y": 6},
         _id("schreibtisch"): {"x": 22, "y": 2.2}, _id("pc"): {"x": 21.6, "y": 5.6, "furniture": "computer"},
@@ -397,7 +399,13 @@ PLAN: dict[str, Any] = {
                "brightness": 70, "furniture": "floor-lamp", "size": 0.7, "rot": 315},
               # since 0.35: the fridge carries the shopping list of the pinboard – tapping it opens the list
               {"id": "l2", "x": 21.0, "y": 11.2, "kind": "appliance", "name": "Kühlschrank", "board": "bdemoeinkauf",
-               "furniture": "fridge", "size": 0.8}],
+               "furniture": "fridge", "size": 0.8},
+              # since 0.42: furniture for the view "Spatial" (passive symbols) – and the notes of the family on the desk
+              {"id": "l3", "x": 3.2, "y": 9.6, "kind": "appliance", "furniture": "sofa"},
+              {"id": "l4", "x": 17, "y": 12.2, "kind": "appliance", "furniture": "table", "size": 0.9},
+              {"id": "l5", "x": 3.6, "y": 3.6, "kind": "appliance", "furniture": "bed"},
+              {"id": "l6", "x": 22.2, "y": 3.4, "kind": "appliance", "name": "Schreibtisch", "board": "bdemofamilie",
+               "furniture": "desk"}],
     "floor_id": "wohnung", "floor_name": "Erdgeschoss",
     "floors": [{
         "id": "keller", "name": "Keller", "level": -1,
@@ -413,6 +421,9 @@ PLAN: dict[str, Any] = {
                     _id("trockner"): {"x": 25.4, "y": 13.6, "furniture": "washer"}, _id("klima-keller"): {"x": 15, "y": 10},
                     _id("rauchmelder-keller"): {"x": 17, "y": 3}},
         "groups": [], "decks": [],
+        # since 0.42: the chores hang on the washing machine – the pinboard in the view "Spatial" reaches another floor
+        "loads": [{"id": "l7", "x": 22.6, "y": 13.6, "kind": "appliance", "name": "Waschmaschine", "board": "bdemohaushalt",
+                   "furniture": "washer", "size": 0.8}],
         "stairs": [{"id": "ks1", "a": [23.8, 9.6], "b": [20.2, 9.6], "width": 1.6}]}, {
         "id": "og", "name": "Obergeschoss", "level": 1,
         "walls": [{"id": "uw1", "pts": _SHELL}, {"id": "uw2", "pts": [[1, 8], [27, 8]]},
@@ -526,18 +537,20 @@ def seed() -> None:
 
 
 def _memos(store: Any) -> None:
-    """Sample pinboard (since 0.35): the shopping list on the fridge, a board of the family and the chores as Kanban.
+    """Sample pinboard (since 0.35): the shopping list on the fridge, a board of the family (on the desk since 0.42) and
+    the chores as Kanban (on the washing machine in the cellar since 0.42, one of them due today).
     Written by the browser mark "demo", so a visitor of the demo sees them as new."""
     store.add_board("Einkauf", "shopping", bid="bdemoeinkauf")
     store.add_cards("bdemoeinkauf", [{"text": t} for t in ("Kaffeebohnen", "Äpfel", "Haferflocken", "Milch")], "demo")
-    family = store.add_board("Familie", "notes")
+    family = store.add_board("Familie", "notes", bid="bdemofamilie")   # pinned to the desk in the study (since 0.42)
     store.add_cards(family["id"], [
         {"title": "Paket", "text": "Kommt heute zwischen 14 und 16 Uhr – bitte annehmen."},
         {"text": "Mittwoch: Papiertonne rausstellen", "color": "s3", "pinned": True}], "demo")
-    chores = store.add_board("Haushalt", "kanban")
+    chores = store.add_board("Haushalt", "kanban", bid="bdemohaushalt")   # on the washing machine in the cellar (since 0.42)
     open_, doing = chores["columns"][0]["id"], chores["columns"][1]["id"]
+    # one entry is due today: it stands at the end of the day on the ring of the view "Spatial" (since 0.42)
     store.add_cards(chores["id"], [{"text": "Fenster putzen", "col": open_}, {"text": "Fahrradschlauch flicken", "col": doing},
-                                   {"text": "Rauchmelder testen", "col": open_}], "demo")
+                                   {"text": "Rauchmelder testen", "col": open_, "due": time.strftime("%Y-%m-%d")}], "demo")
 
 
 def _widget_page() -> dict[str, Any]:

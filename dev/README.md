@@ -185,7 +185,7 @@ Order in the runner: folders `core`, `flow`, `plugins`, `security`, alphabetical
 Every test prints one line per section – these lines are the list of check points (`dev/test_inventory.py`).
 With 0.22.1 these lines became English: an inventory of an older state does not compare line by line with a new one.
 
-### core/test_stores.py *(9 sections, since 0.20)*
+### core/test_stores.py *(10 sections, since 0.20)*
 Every store reads its sample file from `tests/data/stores/` and writes it back **byte for byte unchanged**.
 As long as that is green, no file format changed – there are no conversion routines, so a format must never
 change by accident. In addition: loading changes nothing; a damaged file (empty, cut off, no JSON, wrong type)
@@ -198,6 +198,9 @@ stored, only with a symbol). Section 7 (since 0.29): loads ("Verbraucher") are s
 kind, light, device and symbol checked, the standards (warm, 100 %) not stored, ids unique across floors, at most `MAX_LOADS`;
 since 0.29.1 an own colour (then no tone), candle light as the standard of candles, a symbol of the bubble only without a plan symbol.
 Section 8 (since 0.29.1): the place of a docked dot along its element (`along`) only for a docked device, the middle not stored.
+Section 10 (since 0.42.0): the height of a lamp `devices[id].height` – optional, in metres with 2 decimals, clamped to
+`LAMP_HEIGHT` (0.1–4.0), kept on every floor and next to the symbol; anything that is no finite number (text, NaN, infinity,
+`true`) is dropped, and a plan without heights gets none.
 After a **deliberate** format change: `python tests/core/test_stores.py --write` and name the change in `Roadmap.md`.
 
 ### core/test_widgets.py *(6 sections, since 0.24)*
@@ -230,7 +233,8 @@ The pinboard "Pinnwand" (`memos_store.py`, `api/memos.py`):
    message per board – not to the writer, not to browsers that switched it off, a private note only as "Neue private Notiz"; nothing in
    Basic and nothing from a board without push (`BUNDLE_SECONDS` shortened)
 8. Backup file; the demo writes its own `memos.json`, seeds the shopping list on the fridge and sends no push; a load of the floor plan
-   keeps a board with a checked id – since 0.35.1 also next to a device
+   keeps a board with a checked id – since 0.35.1 also next to a device; since 0.42.0 the demo also has the board "Familie" on the
+   desk and the board "Haushalt" on the washing machine in the cellar (another floor) with an entry due today
 
 The sample file `tests/data/stores/memos.json` belongs to `test_stores`; the attack on the routes is `security/test_inputs` C10d,
 the interface `ui/ui_memos`.

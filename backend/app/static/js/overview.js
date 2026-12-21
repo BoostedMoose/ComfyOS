@@ -1941,7 +1941,7 @@
     geo: ov.geo, heatRange: ov.heat_range, away: (ov.home || {}).state === 'AWAY', facts: spatialFacts(ov), marks: spatialMarks() })
   let heatMarks = []     // the switching points of the heating plan today, read once per visit of the view
   // What stands at its time on the ring of the day (since 0.41.0): the weather warnings of today as spans of hours,
-  // and the switching points of the active heating plan (loadSpatialHeat).
+  // the switching points of the active heating plan (loadSpatialHeat) and the entries of the pinboard of today.
   function spatialMarks() {
     const day = new Date(); day.setHours(0, 0, 0, 0)
     const t0 = day.getTime() / 1000, hours = ts => Math.max(0, Math.min(24, (ts - t0) / 3600)), out = []
@@ -1949,7 +1949,43 @@
       const from = w.onset ? hours(w.onset) : 0, to = w.expires ? hours(w.expires) : 24
       if (to > from) out.push({ kind: 'warn', from, to, label: String(w.event || w.headline || 'Wetterwarnung').slice(0, 28) })
     }
-    return out.concat(heatMarks)
+    return out.concat(heatMarks, rgMemoMarks(t0))
+  }
+  /* The entries of the pinboard that have a time today, for the ring of the day (since 0.42.0; read from what the
+     pinboard already holds – no request of its own): every open entry written today stands at its hour, what is due
+     today stands together at the end of the day. A private note never shows its text, only „Private Notiz“. */
+  function rgMemoMarks(t0) {
+    const Mm = HO.memos, out = [], due = []
+    if (!Mm || !Mm.data) return out
+    const day = new Date(t0 * 1000), two = n => ('0' + n).slice(-2)
+    const iso = day.getFullYear() + '-' + two(day.getMonth() + 1) + '-' + two(day.getDate())
+    const name = c => String(c.locked ? 'Private Notiz' : Mm.labelOf(c) || 'Eintrag').slice(0, 26)
+    for (const b of Mm.boards()) {
+      for (const c of Mm.openOf(b)) {
+        if (c.due === iso) due.push(c)
+        const s = (+c.created || 0) - t0
+        if (s >= 0 && s < 86400) out.push({ kind: 'memo', from: s / 3600, label: name(c), board: b.id })
+      }
+    }
+    out.sort((a, b) => a.from - b.from)
+    const marks = out.slice(-12)     // the twelve written last – the ring stays readable
+    if (due.length) marks.push({ kind: 'memo', from: 23.5, label: due.length === 1 ? ('Heute fällig: ' + name(due[0])).slice(0, 34) : due.length + ' heute fällig', board: '' })
+    return marks
+  }
+  // The boards of the pinboard for its satellite (since 0.42.0): `list` – boards with something open that are pinned
+  // to an Objekt of the plan, and every board with something new –, `pinned` – how many pinned boards have something
+  // open (then the satellite stands on the ring even when nothing is new, with lines to the things they hang on).
+  function rgMemoBoards(ov) {
+    const Mm = HO.memos, on = {}, list = []
+    let pinned = 0
+    if (!Mm || !Mm.data) return { list, pinned }
+    HO.floorplan.floorsOf(ov.floorplan).forEach(f => (f.loads || []).forEach(l => { if (l && l.board) on[l.board] = true }))
+    for (const b of Mm.boards()) {
+      const open = Mm.openOf(b).length > 0
+      if (open && on[b.id]) pinned++
+      if ((open && on[b.id]) || Mm.unread(b.id)) list.push(b.id)
+    }
+    return { list, pinned }
   }
   // The switching points of the active heating plan today, for the ring: every time once, with the warmest
   // temperature set then. Without a plan (or without the right to read it) the ring shows none.
@@ -1968,16 +2004,18 @@
   }
   // The satellites of the scene (since 0.41.0, in place of the capsule): home or away – the way to the "Schaltzentrale"
   // – and the figures that matter right now (`bar` of panelFacts), each with the devices behind its number (`ids`; a
-  // figure without devices opens its dialog at once).
+  // figure with nothing behind it in the scene opens its dialog at once). The pinboard stands there too while a board
+  // pinned to an Objekt has something open, with its boards (`boards`, since 0.42.0).
   function spatialFacts(ov) {
     const away = (ov.home || {}).state === 'AWAY', d = ov.devices || []
     const behind = { lights: x => x.kind === 'light' && x.on && x.online, open: x => x.kind === 'contact' && x.open && x.online,
       power: x => measuring(x) && x.online && x.power_w >= 1, media: x => HO.playingNow(x),
       alerts: x => HO.alerts.of(x.id).length > 0 }
     const ids = f => behind[f.id] ? d.filter(behind[f.id]).map(x => x.id) : []
+    const boards = rgMemoBoards(ov), extra = f => f.id === 'memos' ? { boards: boards.list } : {}
     return [{ id: 'hub', icon: away ? 'away' : 'home', value: '', label: away ? 'Abwesend' : 'Zuhause', tone: away ? '' : 'lit',
-      title: (away ? 'Abwesend' : 'Zuhause') + ' – Schaltzentrale öffnen', ids: [] }].concat(panelFacts(ov).filter(f => f.bar).map(f => ({ id: f.id, icon: f.icon,
-      value: f.value, unit: f.unit, label: f.label, tone: f.tone, title: f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''), ids: ids(f) })),
+      title: (away ? 'Abwesend' : 'Zuhause') + ' – Schaltzentrale öffnen', ids: [] }].concat(panelFacts(ov).filter(f => f.bar || (f.id === 'memos' && boards.pinned)).map(f => Object.assign({ id: f.id, icon: f.icon,
+      value: f.value, unit: f.unit, label: f.label, tone: f.tone, title: f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''), ids: ids(f) }, extra(f))),
       // a new version of ComfyOS: a satellite that is only there while one waits
       ov.update && ov.update.version ? [{ id: 'update', icon: 'download', value: '', label: 'Update verfügbar', tone: 'lit',
         title: 'ComfyOS ' + ov.update.version + ' ist da – zum Update', ids: [] }] : [])

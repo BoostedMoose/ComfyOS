@@ -30,4 +30,5 @@ Mit **Pro** kommen neue Einträge auch als Push aufs Handy. Dafür Push unter *S
 ## Am Kühlschrank und auf der Startseite
 
 - **Grundriss:** Im Grundriss-Editor stehen Boards, die noch an keinem [Objekt](05-grundriss.md#objekte) hängen, unter dem Plan bei „Nicht verknüpft“. Zieh die Einkaufsliste auf den Kühlschrank – oder tipp sie an und dann den Kühlschrank. Gibt es dort Neues, zeigt das Symbol die Anzahl; ein Tipp öffnet die Liste in einem großen Fenster.
+- **Ansicht „Spatial“:** Über einem Objekt mit Board steht ein Zettel mit der Zahl der offenen Einträge. Solange ein solches Board offene Einträge hat, kreist die Pinnwand als Satellit um das Haus und zieht Linien zu ihren Objekten. Auf dem Tagesring stehen die heute geschriebenen Einträge zu ihrer Uhrzeit und am Ende des Tages, was heute fällig ist. Private Notizen zeigen dort nie ihren Text ([Startseite](04-startseite-und-widgets.md#ansicht-spatial-pro)).
 - **Widget „Pinnwand“:** zeigt die offenen Einträge eines Boards auf der [Widget-Startseite](04-startseite-und-widgets.md); ein Tipp öffnet das Board.

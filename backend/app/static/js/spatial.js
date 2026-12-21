@@ -18,7 +18,7 @@
   const SPREAD = 7.6     // how much further apart they stand while the floors are pulled apart
   const FLAT = 0.5       // the angle the eye looks down at while the floors are apart: flatter, so they cover each other less
   const DIST = 110       // distance of the eye (perspective)
-  const PITCH = 0.13     // distance between two data lines that run side by side
+  const PITCH = 0.07     // distance between two data lines that run side by side (0.13 up to 0.41.0: bands took much room)
   const RIM = 0.58       // where a data line ends at a hub: at its rim
   const WALL = 1e4       // what it costs a data line to cross a wall: more than any way through doors – a wall is
                          // crossed only where no door leads at all (a room without one)
@@ -175,6 +175,74 @@
     return rise != null && set != null && set > rise ? { rise, set } : null
   }
 
+  /* ---------- Lamps as what they are (since 0.42.0, package "lights"). The plan symbol of a lamp says its form – a
+     pendant (no symbol, or one that is no lamp), a ceiling light, a floor lamp, a light bar, a rail of spots – and the
+     scene draws that fixture and sheds its light by it: a bar along its whole length (an elongated pool), every spot
+     a pool of its own under a cone. Its height above the floor is the stored `height` of its place in the plan
+     (metres, set in the mode "Lampen ausrichten") or the standard of its form. */
+  const LG_ROOM_M = 2.4       // the height of a room in metres that the walls of the scene (H) stand for
+  const LG_MIN_M = 0.1        // the lowest a lamp may sit above its floor, in metres
+  const LG_CELLS = 2          // grid cells a plan symbol of size 1 covers along its height (floorplan.js SYMBOL_CELLS)
+  // the standard height of each form in metres – a pendant keeps the height every lamp had before (2.5 of 3)
+  const LG_STD = { bulb: 2, ceiling: 2.34, spots: 2.34, bar: 2, floor: 1.55 }
+  // the form of a lamp by its plan symbol (floorplan_symbols.js); any other symbol, or none, is a pendant
+  const LG_FORM = { 'ceiling-lamp': 'ceiling', 'spot-2': 'spots', 'spot-3': 'spots', 'light-bar': 'bar', 'floor-lamp': 'floor' }
+  // the heads of a rail of spots: their places in units of the symbol from its middle, and their radius
+  const LG_HEADS = { 'spot-2': { at: [-11, 11], r: 7 }, 'spot-3': { at: [-15.5, 0, 15.5], r: 6.5 } }
+  // Metres above the floor in units of the scene.
+  const lgUnits = metres => metres / LG_ROOM_M * H
+  /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height) at (x, y): `form`,
+     its height `z` (scene units) and `metres` (`std` = the standard of its form, `custom` = a height of its own is
+     stored), `src` = where its light comes from, `lights` = the places it is cast from ({p, j, t}: the point, its
+     number, its share along the lamp), `r` = radius of the shade or head (half the thickness of a bar), by form the
+     `heads` of the spots, the ends `a`/`b` of a bar and the foot `base` of a floor lamp; `pool` = the size of its pool
+     of light against a pendant at the standard height (lower hangs tighter); `key` changes only when a place does. */
+  function lgFixture(q, x, y) {
+    const e = q || {}, key = e.furniture, sym = key && HO.planSymbols ? HO.planSymbols[key] || null : null, form = (sym && LG_FORM[key]) || 'bulb'
+    const k = LG_CELLS * clamp(+e.size || 1, 0.5, 4) / 48, kx = k * clamp(+e.stretch || 1, 0.25, 8), m = Math.min(k, kx)
+    const turn = (+e.rot || 0) * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn), hw = sym ? sym.w * kx / 2 : 0, hh = sym ? sym.h * k / 2 : 0
+    // a point of the symbol (units from its middle) in the plan: what lies near an end moves out with it when the
+    // symbol is stretched, as floorplan_symbols.js lays a stretched symbol out
+    const end = (u, half, whole) => u ? Math.sign(u) * (half - (whole / 2 - Math.abs(u)) * m) : 0
+    const at = (u, v) => { const lx = sym ? end(u, hw, sym.w) : 0, ly = sym ? end(v, hh, sym.h) : 0; return [x + lx * c - ly * s, y + lx * s + ly * c] }
+    const std = LG_STD[form], stored = e.height != null && e.height !== '' && isFinite(+e.height) ? +e.height : null
+    const metres = clamp(stored == null ? std : stored, LG_MIN_M, LG_ROOM_M), z = lgUnits(metres)
+    const f = { form, std, metres, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * z / H }
+    if (form === 'ceiling') f.r = 11 * m
+    else if (form === 'floor') { f.src = at(8, -8); f.base = at(-12, 12); f.r = 10 * m }
+    else if (form === 'bar') { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m }
+    else if (form === 'spots') { f.heads = LG_HEADS[key].at.map(u => at(u, 0)); f.r = LG_HEADS[key].r * m; f.pool = 0.2 + 0.28 * z / H }
+    if (form === 'bar') {
+      const n = clamp(Math.round(dist(f.a, f.b) * 2) + 1, 3, 7)
+      for (let i = 0; i < n; i++) { const t = i / (n - 1); f.lights.push({ p: [mix(f.a[0], f.b[0], t), mix(f.a[1], f.b[1], t)], j: i, t }) }
+    } else if (form === 'spots') f.heads.forEach((p, i) => f.lights.push({ p, j: i, t: f.heads.length > 1 ? i / (f.heads.length - 1) : 0.5 }))
+    // a lamp with one point of light: the middle and a ring of four around it (a shadow gets a soft edge)
+    else [[0, 0], [0.16, 0.16], [-0.16, 0.16], [-0.16, -0.16], [0.16, -0.16]].forEach((o, i) => f.lights.push({ p: [f.src[0] + o[0], f.src[1] + o[1]], j: i, t: 0.5 }))
+    f.key = form + '|' + f.lights.map(l => l.p[0].toFixed(2) + ',' + l.p[1].toFixed(2)).join(';')
+    return f
+  }
+  // Give the node of a lamp its fixture and its height (`q` = its place in the plan, kept as `lgAt`).
+  function lgFit(n, q) {
+    n.lg = lgFixture(q, n.x, n.y); n.lgAt = q || {}
+    n.z = n.zb + n.lg.z
+  }
+  // Where the light of a lamp lies on another floor while the floors are apart (drawStorey): [x, y, radius] – one
+  // round glow, three along a bar, a small one under every spot.
+  function lgSpots(n) {
+    const f = n.lg
+    if (f && f.form === 'bar') return [f.a, f.src, f.b].map(p => [p[0], p[1], 2.2])
+    if (f && f.form === 'spots') return f.heads.map(p => [p[0], p[1], 1.6])
+    return [[f ? f.src[0] : n.x, f ? f.src[1] : n.y, 3.4]]
+  }
+  // The convex outline of points on the canvas (monotone chain) – the outline of a cone of light.
+  function lgHull(pts) {
+    const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    const lo = [], hi = []
+    for (const q of p) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q) }
+    for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q) }
+    return lo.slice(0, -1).concat(hi.slice(0, -1))
+  }
+
   /* ---------- The model: what the scene is drawn from. Built anew when the plan, the floor or the set of devices
      changes; the state of a device (on, warm, open) is read from its row with every frame. */
   // Walls, rooms and openings of the floor shown, the outlines of the other floors and the extent of everything.
@@ -213,74 +281,218 @@
     }
     M.opens = (M.floor.openings || []).filter(o => o && o.a && o.b)
   }
-  /* The spine of a house (since 0.41.0): where a device and its hub – or a hub and ComfyOS – stand on different
-     floors, their line does not jump through the ceiling at some place. All such lines of all floors meet at ONE
-     place at a wall and run there upright through the house, side by side like in a band on the floor – the spine is
-     the lines themselves, no element of its own. The place is the same whichever floor is shown: the point at a wall
-     of the floor of ComfyOS that is nearest to ComfyOS and lies inside every floor the lines pass.
-     `M.spine` = {x, y, lo, hi, runs}: `runs` are the upright pieces – ONE per hub, whatever the floor and the kind
-     of the devices that reach it, and one for all hubs on their way to ComfyOS ('~'). The first build had one per
-     floor, hub and kind: a dozen pieces that all had to find their way to the hubs around ComfyOS – a tangle.
-     A run is {key, hub, kind, to, on, lo, hi, x, y, i}: `to` is the storey of the hub, `on` the storeys the lines
-     come from, lo…hi how far it reaches (storeys counted from the floor shown). The spine keeps three cells away
-     from ComfyOS, so that the lines have room to fan out. Without ComfyOS in the plan, or with everything on one
-     floor, there is none. */
-  function buildSpine(st, M) {
-    const tethers = st.plan.tethers || {}, CORE = HO.hubs.CORE, at = {}, here = M.floor.level || 0, level = f => (f.level || 0) - here
-    M.spine = null
-    for (const f of M.floors) {
-      for (const id of Object.keys(f.devices || {})) { const d = M.rowById[id], q = f.devices[id]; if (d && d.hub && q) at[id] = { f, x: +q.x || 0, y: +q.y || 0 } }
-      for (const g of f.groups || []) for (const id of g.members || []) { const d = M.rowById[id]; if (d && d.hub) at[id] = { f, x: g.x, y: g.y } }
+  /* ---------- Risers (since 0.42.0; they replace the one spine of 0.41.0 – wish of the operator: every hub leads its
+     lines to the other floors itself). A hub whose devices stand on other floors – or whose way to ComfyOS leads to
+     another floor – has ONE riser: the side of the hub nearest to a wall is its way in and out, a short line runs
+     from there straight at that wall (`feed`), and inside the wall the riser goes up or down to every floor it
+     serves. Where the next floor has no wall at that place (or the place lies outside it), the riser crosses the
+     ceiling of the lower floor to the nearest place at a wall of the next one (jog 'low'; along the floor of the upper
+     one where the lower has no ceiling there: 'up') – it never stands in the middle of a room or outside. A place
+     that suits every floor it passes is taken when one lies near. Worked out from the plan alone, so every floor
+     shown finds the same risers.
+     `M.spine` = {runs} (the name stays): a run is {key (the hub node), i, home (its level), lv (the levels it
+     reaches, bottom to top), at (level → its place [x, y] there), jog (level → how it reaches that level from the
+     one nearer home: 'same' | 'low' | 'up'), feed ([hub, …, place] on the floor of the hub), steps (k → the way from
+     lv[k − 1] to lv[k] in space, the floor shown at height 0), x, y (its place on the floor shown, else at home),
+     lo, hi (storeys from the floor shown)}. `M.rtRiser[key]` finds the run of a hub node. */
+  const RT_AT = 0.3      // how near a wall a place must be to stand "in the wall"
+  const RT_DOOR = 0.45   // how far a riser keeps from a door or passage
+  // The walls of one floor as a riser sees them: solid pieces, doors and passages, the outlines of its rooms (once per model).
+  function rtFloor(M, f) {
+    const box = M.rtFl || (M.rtFl = {})
+    if (box[f.id]) return box[f.id]
+    const walls = (f.walls || []).filter(w => w && w.pts && w.pts.length > 1).map(w => Object.assign({}, w, { bend: w.bend || [] }))
+    const gaps = rtJoin((f.openings || []).filter(o => o && o.a && o.b))
+    const g = M.ghosts.find(o => o.id === f.id)
+    return (box[f.id] = { f, gaps, cands: null, solid: HO.floorplan.castSegments(walls, gaps.map(o => ({ a: o.a, b: o.b, glass: false }))).solid,
+      polys: f === M.floor ? M.faces.map(o => o.poly) : g ? g.faces : HO.floorplan.computeFaces(walls).map(o => o.poly) })
+  }
+  /* The doors and passages of a floor as the data lines see them (since 0.42.0, review): openings that touch end to
+     end in one line are ONE opening – a plan may draw a wide door as two pieces; castSegments then leaves a post
+     between them, the lines crossed beside it at the jamb, and the middle of the opening is where the pieces meet.
+     Returns [{a, b, type}] of at least 0.2 width. */
+  function rtJoin(opens) {
+    const out = opens.filter(o => o.type === 'door' || o.type === 'passage').map(o => ({ a: o.a, b: o.b, type: o.type }))
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        const p = out[i], q = out[j], L = dist(p.a, p.b)
+        if (L < 1e-6) break
+        const t = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L], at = r => (r[0] - p.a[0]) * t[0] + (r[1] - p.a[1]) * t[1]
+        const off = r => Math.abs((r[0] - p.a[0]) * t[1] - (r[1] - p.a[1]) * t[0]), u = [at(q.a), at(q.b)]
+        if (off(q.a) > 0.03 || off(q.b) > 0.03 || Math.min(u[0], u[1]) > L + 0.03 || Math.max(u[0], u[1]) < -0.03) continue
+        const lo = Math.min(0, u[0], u[1]), hi = Math.max(L, u[0], u[1])
+        out[i] = { a: [p.a[0] + t[0] * lo, p.a[1] + t[1] * lo], b: [p.a[0] + t[0] * hi, p.a[1] + t[1] * hi], type: p.type }
+        out.splice(j, 1); j = i      // (the joined opening may now touch one passed over before)
+      }
     }
-    const core = at[CORE], runs = {}
-    if (!core) return
+    return out.filter(o => dist(o.a, o.b) >= 0.2)
+  }
+  // Is a point inside one of the outlines, or within `tol` of one?
+  const rtIn = (polys, p, tol) => polys.some(poly => inPoly(poly, p) || dist(wallPoint(poly, p), p) <= tol)
+  /* Where the lines of something that stands just outside the outline (a hub put onto or behind the outer wall –
+     within 0.8, as buildNodes counts it to its room) start or end (since 0.42.0): at the nearest point of the outline,
+     moved `inset` into the room. Up to 0.41.0 they ran out of the home – through the front door and around the house –
+     to reach it. Anything else stays where it is. */
+  function rtSnap(polys, p, inset) {
+    if (polys.some(poly => inPoly(poly, p))) return p
+    let q = null, least = 0.8
+    for (const poly of polys) { const w = wallPoint(poly, p), d = dist(w, p); if (d < least) { least = d; q = w } }
+    if (!q || !inset) return q || p
+    const v = least > 1e-6 ? [(q[0] - p[0]) / least, (q[1] - p[1]) / least] : [0, 0], r = [q[0] + v[0] * inset, q[1] + v[1] * inset]
+    return polys.some(poly => inPoly(poly, r)) ? r : q
+  }
+  // Does a place stand in a wall of this floor: near a solid piece – not where walls meet –, away from doors and
+  // passages, inside or on the outline?
+  function rtValid(F, p) {
+    const near = F.solid.filter(g => dist(p, segPoint(p, g)) <= RT_AT), dir = g => { const l = Math.hypot(g[2] - g[0], g[3] - g[1]) || 1; return [(g[2] - g[0]) / l, (g[3] - g[1]) / l] }
+    if (!near.length || near.some(g => { const a = dir(near[0]), b = dir(g); return Math.abs(a[0] * b[1] - a[1] * b[0]) > 0.3 })) return false
+    return rtIn(F.polys, p, RT_AT) && !F.gaps.some(o => dist(p, segPoint(p, [o.a[0], o.a[1], o.b[0], o.b[1]])) < RT_DOOR)
+  }
+  // Does the straight way a → b cut a solid piece of this floor? (A crossing at b, the wall it runs to, does not count.)
+  const rtCut = (F, a, b) => F.solid.some(g => { const x = crossing(a, b, [g[0], g[1]], [g[2], g[3]]); return !!x && dist(x, b) > 0.15 })
+  // Does the straight way a → b leave the room it starts in – through a wall or through a door?
+  const rtLeaves = (F, a, b) => rtCut(F, a, b) || F.gaps.some(o => !!crossing(a, b, o.a, o.b))
+  // Is there a place of another riser here already (1) or not (0)?
+  const rtTaken = (list, p) => (list || []).some(q => dist(q, p) < RT_AT) ? 1 : 0
+  // Does the straight way a → b stay over the rooms of a floor?
+  function rtAlong(polys, a, b) {
+    for (let k = 0; k <= 8; k++) if (!rtIn(polys, [mix(a[0], b[0], k / 8), mix(a[1], b[1], k / 8)], RT_AT)) return false
+    return true
+  }
+  /* The places at the walls of a floor a riser may stand at: the foot on a solid piece of every grid point (STEP)
+     0.4…1.1 beside it – so a line of the grid meets it head-on – away from the ends of the piece, other walls and doors. */
+  function rtCands(F) {
+    if (F.cands) return F.cands
+    const out = [], seen = {}
+    for (const g of F.solid) {
+      const len = Math.hypot(g[2] - g[0], g[3] - g[1])
+      if (len < 0.8) continue
+      const tx = (g[2] - g[0]) / len, ty = (g[3] - g[1]) / len
+      const x0 = Math.ceil((Math.min(g[0], g[2]) - 1.1) / STEP), x1 = Math.floor((Math.max(g[0], g[2]) + 1.1) / STEP)
+      const y0 = Math.ceil((Math.min(g[1], g[3]) - 1.1) / STEP), y1 = Math.floor((Math.max(g[1], g[3]) + 1.1) / STEP)
+      for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+        const q = [i * STEP, j * STEP], k = (q[0] - g[0]) * -ty + (q[1] - g[1]) * tx, t = (q[0] - g[0]) * tx + (q[1] - g[1]) * ty
+        if (Math.abs(k) < 0.4 || Math.abs(k) > 1.1 || t < 0.3 || t > len - 0.3) continue
+        const s = [g[0] + tx * t, g[1] + ty * t], key = Math.round(s[0] * 20) + ',' + Math.round(s[1] * 20)
+        if (seen[key]) continue
+        seen[key] = 1
+        if (!F.solid.some(o => o !== g && dist(s, segPoint(s, o)) < RT_AT) && rtValid(F, s)) out.push({ s, n: [-ty, tx] })
+      }
+    }
+    return (F.cands = out)
+  }
+  /* Choose the places of a riser: at home the wall nearest to a side of the hub (a place that suits every floor it
+     passes when one lies near; never where another riser stands), the feed from the hub straight at it; then floor by
+     floor away from home the same place while it stands in a wall there, else the nearest place at a wall of that
+     floor, reached across the ceiling of the lower floor (or along the floor of the upper one). */
+  function rtPlace(M, r, p, floorAt, taken) {
+    const Fh = rtFloor(M, floorAt[r.home]), hub = rtSnap(Fh.polys, [p.x, p.y], 0.2), others = r.lv.filter(l => l !== r.home).map(l => rtFloor(M, floorAt[l]))
+    const ways = rtCands(Fh).map(c => {
+      const v = (hub[0] - c.s[0]) * c.n[0] + (hub[1] - c.s[1]) * c.n[1], k = Math.abs(v), side = v < 0 ? -k : k
+      const A = [c.s[0] + c.n[0] * side, c.s[1] + c.n[1] * side]
+      return { c, k, A, base: k + 1.5 * dist(hub, A) }
+    }).filter(o => o.k >= 0.1).sort((a, b) => a.base - b.base || a.c.s[0] - b.c.s[0] || a.c.s[1] - b.c.s[1])
+    let best = null
+    for (const o of ways) {
+      if (best && o.base >= best.cost) break
+      if (rtLeaves(Fh, hub, o.A) || rtLeaves(Fh, o.A, o.c.s)) continue
+      // a place in a wall of every floor it passes wins when it lies at most about two cells further
+      const bad = others.filter(F => !rtValid(F, o.c.s)).length, cost = o.base + (bad ? 2 + 0.5 * bad : 0) + 3 * rtTaken(taken[r.home], o.c.s)
+      if (!best || cost < best.cost) best = { cost, o }
+    }
+    // (no place at a wall the hub reaches without leaving its room – a tiny room: the nearest point of its outline)
+    const room = best ? null : Fh.polys.find(poly => inPoly(poly, hub)), s = best ? best.o.c.s : room ? wallPoint(room, hub) : hub
+    r.at[r.home] = s; r.jog[r.home] = 'same'
+    r.feed = tidy(best ? [hub, best.o.A, s] : [hub, s])
+    ;(taken[r.home] || (taken[r.home] = [])).push(s)
+    const h = r.lv.indexOf(r.home)
+    for (const dir of [1, -1]) {
+      for (let i = h + dir; i >= 0 && i < r.lv.length; i += dir) {
+        const L = r.lv[i], near = r.lv[i - dir], prev = r.at[near], F = rtFloor(M, floorAt[L])
+        let pick = rtValid(F, prev) ? { s: prev, how: 'same' } : null, least = Infinity
+        if (!pick) {
+          const lower = rtFloor(M, floorAt[Math.min(L, near)]), upper = rtFloor(M, floorAt[Math.max(L, near)])
+          for (const c of rtCands(F)) {
+            const d = dist(prev, c.s)
+            if (d >= least) continue
+            const low = rtAlong(lower.polys, prev, c.s), up = !low && rtAlong(upper.polys, prev, c.s) && !rtCut(upper, prev, c.s)
+            const cost = d + (low ? 0 : up ? 2 : 20) + 3 * rtTaken(taken[L], c.s)
+            if (cost < least) { least = cost; pick = { s: c.s, how: up ? 'up' : 'low' } }
+          }
+        }
+        if (!pick) pick = { s: prev, how: 'same' }      // a floor without walls: straight on
+        r.at[L] = pick.s; r.jog[L] = pick.how
+        ;(taken[L] || (taken[L] = [])).push(pick.s)
+      }
+    }
+  }
+  // The way of a riser in space from its place on the floor at level `a` to the one at level `b` (levels of the
+  // plan; the floor shown, `here`, stands at height 0): upright in the wall, across a ceiling or along a floor where
+  // the place changes.
+  function rtClimb(r, a, b, here) {
+    const i0 = r.lv.indexOf(a), i1 = r.lv.indexOf(b), h = r.lv.indexOf(r.home), zOf = l => (l - here) * STOREY
+    if (i0 < 0 || i1 < 0) return []
+    const pts = [[r.at[a][0], r.at[a][1], zOf(a) + ZF]], dir = i1 >= i0 ? 1 : -1
+    for (let i = i0; i !== i1; i += dir) {
+      const u = r.lv[i], v = r.lv[i + dir], su = r.at[u], sv = r.at[v], how = r.jog[Math.abs(i + dir - h) > Math.abs(i - h) ? v : u]
+      if (how !== 'same') {
+        const z = how === 'low' ? zOf(Math.min(u, v)) + H : zOf(Math.max(u, v)) + ZF
+        pts.push([su[0], su[1], z], [sv[0], sv[1], z])
+      }
+      pts.push([sv[0], sv[1], zOf(v) + ZF])
+    }
+    return tidy(pts)
+  }
+  // The risers of the home (see above): which hub nodes need one, how far each reaches, its places.
+  function buildSpine(st, M) {
+    const tethers = st.plan.tethers || {}, CORE = HO.hubs.CORE, here = M.floor.level || 0, lvOf = f => f.level || 0
+    M.spine = null; M.rtRiser = {}
+    // where every hub stands – the hubs of a group are one node, named after its first hub (ComfyOS first), as in buildNodes
+    const place = {}
+    for (const f of M.floors) {
+      for (const id of Object.keys(f.devices || {})) { const d = M.rowById[id], q = f.devices[id]; if (d && d.hub && q) place[id] = { key: id, f, x: q.x, y: q.y } }
+      for (const g of f.groups || []) {
+        const all = (g.members || []).map(id => M.rowById[id]).filter(Boolean), hubs = all.filter(d => d.hub)
+        if (!hubs.length) continue
+        const first = hubs.find(d => d.core) || hubs[0]
+        hubs.forEach(d => { place[d.id] = { key: first.id, f, x: g.x, y: g.y + (all.length > hubs.length ? 1.2 : 0) } })
+      }
+    }
+    // the floors every hub node must reach: those of the devices that hang on it, and the one of ComfyOS
+    const need = {}
+    const want = (h, f) => { const p = place[h]; if (p && p.f !== f) (need[p.key] || (need[p.key] = { p, on: {} })).on[lvOf(f)] = true }
     for (const f of M.floors) {
       const ids = Object.keys(f.devices || {}).filter(id => f.devices[id])
       for (const g of f.groups || []) ids.push.apply(ids, g.members || [])
       for (const id of ids) {
         const d = M.rowById[id]
-        if (!d || id === CORE) continue
-        let h = d.hub ? CORE : HO.hubs.of(d, tethers, M.hubRows)
-        if (!at[h]) h = CORE
-        if (at[h].f === f) continue
-        const kind = d.hub ? '~' : '', key = kind || h
-        const r = runs[key] || (runs[key] = { key, hub: h, kind, to: level(at[h].f), on: {} })
-        r.on[level(f)] = true
+        if (!d || d.hub) continue
+        const h = HO.hubs.of(d, tethers, M.hubRows)
+        want(place[h] ? h : CORE, f)
       }
     }
-    const list = Object.keys(runs).sort().map(k => runs[k])
-    if (!list.length) return
-    for (const r of list) {
-      const all = Object.keys(r.on).map(Number).concat([r.to])
-      r.lo = Math.min.apply(null, all); r.hi = Math.max.apply(null, all)
-    }
-    const lo = Math.min.apply(null, list.map(r => r.lo)), hi = Math.max.apply(null, list.map(r => r.hi))
-    // the rooms of every floor the lines pass: their place must lie inside all of them
-    const rooms = M.floors.filter(f => level(f) >= lo && level(f) <= hi).map(f => {
-      const g = M.ghosts.find(o => o.id === f.id)
-      return f === M.floor ? M.faces.map(o => o.poly) : g ? g.faces : []
+    const core = place[CORE]
+    if (core) Object.keys(place).forEach(id => { if (place[id].key !== core.key) want(id, core.f) })
+    const keys = Object.keys(need).sort()
+    if (!keys.length) return
+    const floorAt = {}, levels = []
+    M.floors.forEach(f => { if (!floorAt[lvOf(f)]) { floorAt[lvOf(f)] = f; levels.push(lvOf(f)) } })
+    levels.sort((a, b) => a - b)
+    const taken = {}
+    const runs = keys.map((key, i) => {
+      const p = need[key].p, home = lvOf(p.f), on = Object.keys(need[key].on).map(Number).concat([home])
+      const lo = Math.min.apply(null, on), hi = Math.max.apply(null, on)
+      const r = { key, hub: key, i, home, lv: levels.filter(l => l >= lo && l <= hi), at: {}, jog: {}, lo: lo - here, hi: hi - here }
+      rtPlace(M, r, p, floorAt, taken)
+      r.steps = r.lv.map((l, k) => k ? rtClimb(r, r.lv[k - 1], l, here) : null)
+      const at = r.at[here] || r.at[home]
+      r.x = at[0]; r.y = at[1]
+      return (M.rtRiser[key] = r)
     })
-    let best = null, least = Infinity
-    for (const w of (core.f.walls || []).filter(o => o && o.pts && o.pts.length > 1)) {
-      const pts = HO.floorplan.flatten(Object.assign({}, w, { bend: w.bend || [] }))
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i], len = dist(a, b) || 1, tx = (b[0] - a[0]) / len, ty = (b[1] - a[1]) / len
-        const side = (core.x - a[0]) * -ty + (core.y - a[1]) * tx < 0 ? -0.4 : 0.4
-        for (let t = 1.2; t < len - 1.1; t += 0.5) {
-          const q = [mix(a[0], b[0], t / len) - ty * side, mix(a[1], b[1], t / len) + tx * side], away = dist(q, [core.x, core.y])
-          const cost = away + (away < 3 ? 20 + (3 - away) * 4 : 0) + rooms.filter(polys => !polys.some(poly => inPoly(poly, q))).length * 60
-          if (cost < least) { least = cost; best = { q, tx, ty } }
-        }
-      }
-    }
-    if (!best) return
-    // the runs stand side by side along the wall, as close as the lines of a band (closer when there are many)
-    const pitch = Math.min(PITCH, 1.8 / list.length)
-    list.forEach((r, i) => { const o = (i - (list.length - 1) / 2) * pitch; r.i = i; r.x = best.q[0] + best.tx * o; r.y = best.q[1] + best.ty * o })
-    M.spine = { x: best.q[0], y: best.q[1], lo, hi, runs: list }
+    M.spine = { runs }
   }
   // The nodes of the scene: every placed device, every group (one node for its members) and the hubs – those of
-  // other floors too, at their height; their lines leave the floor shown at the spine (`gate`, `way`).
+  // other floors too, at their height; their lines leave the floor shown at their riser (`gate`).
   function buildNodes(st, M) {
     // The room a point stands in. A device at a window or on a wall lies on the outline itself: it counts to the room
     // whose outline is nearest (within 0.8), so that its data line starts inside the home and not around it.
@@ -310,7 +522,10 @@
       if (!d || !q) continue
       const p = docked[id] || [q.x, q.y]
       if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true, hubs: [d] })
-      else add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, {})
+      else {
+        const n = add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, {})
+        if (d.kind === 'light' && !docked[id]) lgFit(n, q)     // a lamp as what it is, at its height (since 0.42.0)
+      }
     }
     // The hubs that stand in a group of a floor are one node (since 0.40.2; in 0.40.1 each stood on a circle and took
     // much room): one symbol at the group's place – beside its knot when the group holds devices too – that every
@@ -341,19 +556,23 @@
       }
       groupHubs(f, zb)
     }
-    // a hub of another floor is reached through the spine: its lines end there (`gate`) and run upright from there
-    const s = M.spine
-    for (const n of s ? M.list : []) {
-      if (!n.hub || !n.zb) continue
-      n.gate = [s.x, s.y]; n.face = faceAt(s.x, s.y)
+    // a hub of another floor is reached through its own riser (since 0.42.0): its lines end at the riser's place on
+    // this floor (`gate`) and run upright from there
+    for (const n of M.list) {
+      const r = n.hub && n.zb && M.rtRiser ? M.rtRiser[n.id] : null, at = r && r.at[M.floor.level || 0]
+      if (at) { n.gate = at; n.face = faceAt(at[0], at[1]) }
     }
   }
+  // The things of the floor plan on every floor (since 0.42.0, spatial_things.js): plan symbols and Objekte as quiet
+  // bodies, a pinned board as a note. `M.things`: [{id, floor, level, zb, x, y, top, board, note, …}] – the ring of
+  // the day reads the notes from here.
+  function buildThings(M) { M.things = HO.spatialThings ? HO.spatialThings.collect(M, STOREY) : [] }
   /* What a data line must not cut (since 0.41.0): every piece of every wall – also one that stands free in a room –
      except where a door or passage opens it (`M.solid`, segments [ax, ay, bx, by]; HO.floorplan.castSegments, the
      same pieces the light of the floor plan is thrown against). A line may start or end at a wall (the foot of a
      ceiling device, a contact in a window), so a crossing right at one of its ends does not count. */
   function buildSolid(M) {
-    const gaps = M.opens.filter(o => (o.type === 'door' || o.type === 'passage') && dist(o.a, o.b) >= 0.2)
+    const gaps = M.gaps = rtJoin(M.opens)
     M.solid = HO.floorplan.castSegments(M.rawWalls, gaps.map(o => ({ a: o.a, b: o.b, glass: false }))).solid
     M.blocked = (a, b) => M.solid.some(g => { const x = crossing(a, b, [g[0], g[1]], [g[2], g[3]]); return !!x && dist(x, a) > 0.15 && dist(x, b) > 0.15 })
   }
@@ -365,6 +584,9 @@
   const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1]
   const DIRS = [5, 6, 7, 4, -1, 0, 3, 2, 1]      // direction by the step in rows and columns: (row + 1) * 3 + column + 1
   const BEND = [0, 0.35, 1, 5]                   // what a turn by 0°, 45°, 90° and 135° costs – a line turns rarely and never back
+  // what a point outside the outline costs (30–40 before 0.42.0): any way round inside is cheaper; a device in the
+  // garden still finds its door
+  const RT_OUTSIDE = 400
   const turnOf = (a, b) => ((b - a + 12) % 8) - 4   // the turn from direction a to b in steps of 45° (-4…3)
   // The direction of the step from grid point a to its neighbour b.
   const dirOf = (G, a, b) => DIRS[(Math.floor(b / G.nx) - Math.floor(a / G.nx) + 1) * 3 + b % G.nx - a % G.nx + 1]
@@ -396,8 +618,10 @@
       let least = 9
       for (const g of M.solid) least = Math.min(least, dist(p, segPoint(p, g)))
       clear[i] = least
-      const inside = M.faces.some(f => inPoly(f.poly, p) || dist(wallPoint(f.poly, p), p) < 0.3)
-      G.pen[i] = (least < 0.12 ? WALL : least < 0.45 ? 3 : least < 0.95 ? 0.5 : 0) + (inside ? 0 : 30)
+      // (outside is outside since 0.42.0: up to 0.41.0 a point up to 0.3 beyond the outline counted as inside, so a
+      // line could run along the outer side of a wall between two doors)
+      const inside = M.faces.some(f => inPoly(f.poly, p) || dist(wallPoint(f.poly, p), p) < 0.05)
+      G.pen[i] = (least < 0.12 ? WALL : least < 0.45 ? 3 : least < 0.95 ? 0.5 : 0) + (inside ? 0 : RT_OUTSIDE)
     }
     for (let i = 0; i < n; i++) {
       if (clear[i] > s * 1.5) continue
@@ -409,7 +633,53 @@
         if (M.solid.some(g => crossing(a, b, [g[0], g[1]], [g[2], g[3]]))) G.cut[i * 8 + d] = 1
       }
     }
-    for (const h of M.list) if (h.hub) for (const i of G.around([h.x, h.y], 2)) if (dist(G.at(i), [h.x, h.y]) < 0.8) G.hub[i] = h.id
+    /* Doors and passages (since 0.42.0, wish of the operator): a line passes one only through its middle and at a
+       right angle – along the grid line nearest its middle, in the direction of the grid nearest its normal (`door`;
+       `doorIn` for the state that arrives through it); every other step through the opening counts as a wall. The
+       steps through it and one straight on at each side are its passage (`gate`: the number of the opening, `wide`:
+       half its width), where the lines lie around its middle (`shift`: how far the middle lies beside the grid line,
+       to the side N of the direction 0…3 of the step). An opening too narrow for the grid (no grid line crosses it
+       0.04 or more inside its jambs) keeps the old rule. */
+    G.door = new Uint8Array(n * 8); G.doorIn = new Uint8Array(n * 8); G.gate = {}; G.shift = {}; G.wide = {}
+    const next = (i, d) => { const x = i % nx + DX[d], y = Math.floor(i / nx) + DY[d]; return x < 0 || y < 0 || x >= nx || y >= ny ? -1 : x + y * nx }
+    const block = (i, d) => { const j = next(i, d); if (j >= 0) { G.cut[i * 8 + d] = 1; G.cut[j * 8 + (d + 4) % 8] = 1 } }
+    ;(M.gaps || []).forEach((o, k) => {
+      const L = dist(o.a, o.b), t = [(o.b[0] - o.a[0]) / L, (o.b[1] - o.a[1]) / L], c = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2]
+      const e = dirTo([0, 0], [-t[1], t[0]]) % 4, seg = [o.a[0], o.a[1], o.b[0], o.b[1]], hits = [], along = []
+      for (const i of G.around(c, Math.ceil(L / 2 / s) + 2)) for (let d = 0; d < 4; d++) {
+        const j = next(i, d)
+        if (j < 0) continue
+        const a = G.at(i), b = G.at(j), x = crossing(a, b, o.a, o.b)
+        if (x) hits.push({ i, j, d, off: Math.abs((x[0] - c[0]) * t[0] + (x[1] - c[1]) * t[1]) })
+        else if (dist(a, segPoint(a, seg)) < 0.05 && dist(b, segPoint(b, seg)) < 0.05) along.push([i, d])
+      }
+      const least = Math.min.apply(null, hits.filter(h => h.d === e).map(h => h.off).concat([Infinity]))
+      // (review of 0.42.0: up to 0.1 from the jamb a door of less than 0.7 – one grid line in two – went unhandled,
+      // its lines crossed where the grid allowed; a grid point on the opening near its jamb counts as in front of a
+      // wall and would cost a wall – it is the way through, so it costs no more than near a wall)
+      if (least > L / 2 - 0.04) return
+      for (const h of hits) if (h.d === e && h.off <= least + 1e-6) for (const x of [h.i, h.j]) if (dist(G.at(x), segPoint(G.at(x), seg)) < 0.05) G.pen[x] = Math.min(G.pen[x], 3)
+      along.forEach(q => block(q[0], q[1]))
+      const nl = Math.hypot(DX[e], DY[e]), N = [-DY[e] / nl, DX[e] / nl]
+      // ONE grid line passes (where two lie equally near the middle, the first): two would lay two bands on each other.
+      // Where a point of it lies on the opening itself, both steps that touch the opening there are the way through.
+      const pick = hits.find(h => h.d === e && h.off <= least + 1e-6)
+      for (const h of hits) {
+        if (h !== pick && !(h.d === e && h.off <= least + 1e-6 && (h.i === pick.j || h.j === pick.i))) { block(h.i, h.d); continue }
+        G.door[h.i * 8 + e] = 1; G.door[h.j * 8 + e + 4] = 1; G.doorIn[h.j * 8 + e] = 1; G.doorIn[h.i * 8 + e + 4] = 1
+        // the step straight in front of it on either side leads only into it: a line that comes that far goes
+        // through (one that turned away there took a place in the band of the door without passing it – the band
+        // then lay beside the middle)
+        G.doorIn[h.i * 8 + e] = 1; G.doorIn[h.j * 8 + e + 4] = 1
+        const a = G.at(h.i), shift = (c[0] - a[0]) * N[0] + (c[1] - a[1]) * N[1]
+        for (const pq of [[h.i, h.j], [next(h.i, e + 4), h.i], [h.j, next(h.j, e)]]) {
+          const key = pq[0] * 4 + e
+          if (pq[0] >= 0 && pq[1] >= 0 && !G.cut[pq[0] * 8 + e] && G.gate[key] == null) { G.gate[key] = k; G.shift[key] = shift; G.wide[key] = L / 2 }
+        }
+      }
+    })
+    // (only the hubs of this floor: a hub of another floor stands nowhere here)
+    for (const h of M.list) if (h.hub && !h.zb) for (const i of G.around([h.x, h.y], 2)) if (dist(G.at(i), [h.x, h.y]) < 0.8) G.hub[i] = h.id
     G.clear = clear
     return G
   }
@@ -453,7 +723,10 @@
       if (c >= best) break
       const i = s >> 3, d = s & 7
       if (net.far[i] >= 0) {
-        const t = net.par[i] < 0 ? 0 : Math.abs(turnOf(d, dirOf(G, i, net.par[i]))), total = c + (t > 3 ? 9 : BEND[t]) + net.far[i] * 0.25
+        // the way on from here along the tree (at its root: the way into the riser, `rootDir`); a turn right at a door
+        // costs as much as turning back
+        const on = net.par[i] < 0 ? net.rootDir : dirOf(G, i, net.par[i]), t = on == null ? 0 : Math.abs(turnOf(d, on))
+        const total = c + (t > 3 ? 9 : BEND[t]) + (t && (G.doorIn[s] || G.door[i * 8 + on]) ? 9 : 0) + net.far[i] * 0.25
         if (total < best) { best = total; end = s }
         continue
       }
@@ -461,6 +734,8 @@
       for (let e = 0; e < 8; e++) {
         const t = Math.abs(turnOf(d, e)), x = col + DX[e], y = row + DY[e]
         if (t > 3 || x < 0 || y < 0 || x >= nx || y >= G.ny) continue
+        // through a door only straight on: straight into it, straight out of it (since 0.42.0)
+        if (t && (G.doorIn[s] || G.door[i * 8 + e])) continue
         const j = x + y * nx, u = G.use[e < 4 ? i * 4 + e : j * 4 + e - 4], h = G.hub[j]
         const share = !u ? 1 : u.some(o => o.hubId === net.hubId) ? 0.5 : 0.8
         const next = c + (e & 1 ? 1.4142 : 1) * G.s * share + BEND[t] + G.pen[j] + (G.cut[i * 8 + e] ? WALL : 0) + (h && h !== net.hubId && h !== own ? 6 : 0)
@@ -471,7 +746,16 @@
     const nodes = []
     let seed = end
     for (let s = end; s >= 0; s = from[s]) { nodes.unshift(s >> 3); seed = s }
+    // A way that comes back to a point it passed (it went round to meet a door head-on) is cut short there: a line
+    // never runs in a loop – and its tree would run in a circle (the first build of 0.42.0 hung on that).
+    for (let k = 0; k < nodes.length; k++) { const m = nodes.lastIndexOf(nodes[k]); if (m > k) nodes.splice(k, m - k) }
     return { nodes, seed }
+  }
+  // Is every step from this grid point closed (a point in a door or passage beside the one grid line that passes it)?
+  // A line never starts there (since 0.42.0: it went through the wall beside the door).
+  function rtStuck(G, j) {
+    for (let d = 0; d < 8; d++) if (!G.cut[j * 8 + d]) return false
+    return true
   }
   /* Where the line of a device on the floor (or of a hub) may step onto the grid: the points around it in its room,
      each reached along the directions of the grid (`pts`, from the device to the point) without crossing a wall. */
@@ -479,7 +763,7 @@
     const F = n.foot, seeds = []
     for (const j of G.around(F, 1)) {
       const p = G.at(j)
-      if (G.pen[j] >= WALL || (n.face && !inPoly(n.face.poly, p))) continue
+      if (G.pen[j] >= WALL || rtStuck(G, j) || (n.face && !inPoly(n.face.poly, p))) continue
       for (const way of doglegs(F, p)) {
         const pts = tidy(way)
         if (pts.some((q, k) => k && M.blocked(pts[k - 1], q))) continue
@@ -508,13 +792,111 @@
     let best = null
     for (const j of G.around([W[0] + nrm[0] * 0.75, W[1] + nrm[1] * 0.75], 2)) {
       const p = G.at(j)
-      if (G.pen[j] >= 3 || (n.face && !inPoly(n.face.poly, p))) continue
+      if (G.pen[j] >= 3 || rtStuck(G, j) || (n.face && !inPoly(n.face.poly, p))) continue
       const hit = crossing(p, [p[0] + ux * 3, p[1] + uy * 3], [seg[0], seg[1]], [seg[2], seg[3]])
       if (!hit || M.blocked(p, hit)) continue
       const score = dist(hit, W) + 0.4 * dist(p, hit)
       if (!best || score < best.score) best = { score, j, hit, p }
     }
     return best && { wall: best.hit, seeds: [{ s: best.j * 8 + (into + 4) % 8, c: dist(best.p, best.hit), pts: [best.hit, best.p] }] }
+  }
+  /* Where the lines of a riser step onto the grid on this floor (since 0.42.0): a grid point in front of its place in
+     the wall – head-on where it can – on the side of the wall where most of the lines it serves start (`targets`:
+     nodes with `face`). Returns {j, p, dir (from p into the wall), seeds (for a line that starts at the riser)} or null. */
+  function rtFoot(G, M, s, targets) {
+    // the walls the riser stands in (more than one where walls meet): a line leaves it along the normal of one of them
+    const nrms = M.solid.filter(w => dist(s, segPoint(s, w)) < 0.6).map(w => { const l = Math.hypot(w[2] - w[0], w[3] - w[1]) || 1; return [-(w[3] - w[1]) / l, (w[2] - w[0]) / l] })
+    let best = null
+    for (const j of G.around(s, 3)) {
+      const p = G.at(j), v = [p[0] - s[0], p[1] - s[1]], l = Math.hypot(v[0], v[1]), face = M.faces.find(f => inPoly(f.poly, p))
+      if (!face || l < 0.35 || l > 1.6 || G.clear[j] < 0.4 || G.pen[j] >= WALL || M.blocked(p, s)) continue
+      // never along a wall on the way into it
+      if ([0.25, 0.5, 0.75].some(t => { const q = [mix(p[0], s[0], t), mix(p[1], s[1], t)]; return dist(q, s) > 0.3 && M.solid.some(w => dist(q, segPoint(q, w)) < 0.15) })) continue
+      // how far the way from the wall to the point is from head-on (the wall it leaves must lie across it)
+      let off = nrms.length ? Infinity : 0
+      for (const nr of nrms) if (Math.abs(v[0] * nr[0] + v[1] * nr[1]) >= 0.35) off = Math.min(off, Math.abs(v[0] * nr[1] - v[1] * nr[0]))
+      if (off === Infinity) continue
+      const score = off * 6 + Math.abs(l - 0.75) - 10 * targets.filter(n => n.face === face).length + 0.01 * targets.reduce((sum, n) => sum + dist(p, [n.x, n.y]), 0)
+      if (!best || score < best.score) best = { score, j, p }
+    }
+    if (!best) return null
+    const out = dirTo(s, best.p)
+    return { j: best.j, p: best.p, dir: (out + 4) % 8, seeds: [{ s: best.j * 8 + out, c: dist(s, best.p), pts: [s, best.p] }] }
+  }
+  // Does the straight way a → b cut a solid piece of the floor shown anywhere (also at its ends)?
+  const rtHit = (M, a, b) => M.solid.some(g => !!crossing(a, b, [g[0], g[1]], [g[2], g[3]]))
+  /* How badly a path on the floor leaves the home (since 0.42.0): how long it runs outside the outline, and one for
+     every piece that cuts a wall (the first and the last piece may start and end at one: a window, a riser). By
+     length, not by pieces (review): a rounded path has many more pieces than its plain way, so a line that rightly
+     runs outside (a device in the garden, a plan whose walls close no room yet) lost its place in the band. */
+  function rtOut(M, pts) {
+    const bad = { len: 0, cuts: 0 }
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i]
+      let out = 0
+      if (M.rtPolys.length) for (let k = 0; k <= 4; k++) if (!rtIn(M.rtPolys, [mix(a[0], b[0], k / 4), mix(a[1], b[1], k / 4)], 0.05)) out++
+      bad.len += out / 5 * dist(a, b)
+      if (i === 1 || i === pts.length - 1 ? M.blocked(a, b) : rtHit(M, a, b)) bad.cuts++
+    }
+    return bad
+  }
+  // Is the path `o` no worse than its plain way `b` (rtOut of both)? A line that rightly runs outside may run a little
+  // more or less of it in its band: 0.1 more is no harm.
+  const rtNoWorse = (o, b) => o.cuts <= b.cuts && o.len <= b.len + (b.len ? 0.1 : 0)
+  /* A line crosses a door or passage at a right angle to its wall (review of 0.42.0): the grid knows eight directions,
+     so through an opening in a slanted wall (not at a multiple of 45°) the line crossed up to 22.5° askew. There its
+     piece through the opening turns square to the wall 0.4 before it and back 0.4 after it. */
+  function rtSquare(M, pts) {
+    const out = pts.slice(0, 1)
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], l = dist(a, b), t = [(b[0] - a[0]) / (l || 1), (b[1] - a[1]) / (l || 1)], adds = []
+      for (const o of l > 0.2 ? M.gaps || [] : []) {
+        const x = crossing(a, b, o.a, o.b), L = dist(o.a, o.b)
+        if (!x) continue
+        const n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L], cos = t[0] * n[0] + t[1] * n[1], sg = cos < 0 ? -1 : 1
+        const r = Math.min(0.4, 0.45 * dist(a, x), 0.45 * dist(x, b))
+        // (square already – within about 1° –, a line nearly along the opening, or no room to turn: as it is)
+        if (Math.abs(cos) > 0.9998 || Math.abs(cos) < 0.7 || r < 0.04) continue
+        adds.push({ at: dist(a, x), pts: [[x[0] - n[0] * sg * r, x[1] - n[1] * sg * r], [x[0] + n[0] * sg * r, x[1] + n[1] * sg * r]] })
+      }
+      adds.sort((p, q) => p.at - q.at).forEach(o => out.push(o.pts[0], o.pts[1]))
+      out.push(b)
+    }
+    return out
+  }
+  /* Round the corners of a data line on the floor (since 0.42.0; roundPath before): no curve reaches into a door or
+     passage the line passes – there it crosses straight and at a right angle – and a curve that would leave the home
+     or cut a wall gets a smaller radius, down to a sharp corner. (Up to 0.41.0 a curve of a line around the corner of
+     a notch in the outline could cut through the outside.) */
+  function rtRound(M, raw, r) {
+    const pts = tidy(raw)
+    if (pts.length < 3) return pts
+    const gates = pts.map((b, i) => i ? (M.gaps || []).map(o => crossing(pts[i - 1], b, o.a, o.b)).filter(Boolean) : [])
+    const out = [pts[0]]
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1], la = dist(a, b), lc = dist(b, c), free = rtIn(M.rtPolys, b, 0.05)
+      let rr = Math.min(r, la / 2, lc / 2), curve = null
+      for (const x of gates[i].concat(gates[i + 1])) rr = Math.min(rr, Math.max(0, dist(x, b) - 0.35))
+      for (let k = 0; k < 4 && rr > 0.03 && !curve; k++, rr /= 2) {
+        const p1 = [b[0] + (a[0] - b[0]) / la * rr, b[1] + (a[1] - b[1]) / la * rr], p2 = [b[0] + (c[0] - b[0]) / lc * rr, b[1] + (c[1] - b[1]) / lc * rr], q = []
+        for (let m = 0; m <= 6; m++) { const t = m / 6, u = 1 - t; q.push([u * u * p1[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p1[1] + 2 * u * t * b[1] + t * t * p2[1]]) }
+        if (!free || q.every((p, m) => rtIn(M.rtPolys, p, 0.05) && (!m || !rtHit(M, q[m - 1], p)))) curve = q
+      }
+      if (curve) out.push.apply(out, curve)
+      else out.push(b)
+    }
+    out.push(pts[pts.length - 1])
+    return out
+  }
+  // Cut a path where it enters the rim of a hub at c – at its end (with `atStart`: at its start): a line ends at the rim.
+  function rtRim(pts, c, atStart) {
+    const p = atStart ? pts.slice().reverse() : pts, i = p.findIndex((q, k) => k > 0 && dist(q, c) < RIM)
+    let out = p
+    if (i > 0) {
+      const a = p[i - 1], b = p[i], t = clamp((dist(a, c) - RIM) / (dist(a, c) - dist(b, c) || 1), 0, 1)
+      out = p.slice(0, i).concat([[mix(a[0], b[0], t), mix(a[1], b[1], t)]])
+    }
+    return atStart ? out.reverse() : out
   }
   /* The data lines, laid like the traces of a circuit board – on the floor. Every hub has one line per kind of device
      (one for the lamps, one for the thermostats, …; since 0.40.1), every device branches off the line of its kind,
@@ -531,12 +913,23 @@
      other from where they meet. A device on the ceiling comes down the wall it faces (`wallSeeds`). */
   function buildRoutes(st, M) {
     const tethers = st.plan.tethers || {}, core = M.nodes[HO.hubs.CORE], G = M.grid = buildGrid(M), nets = {}, roots = {}
-    // The grid point the lines of a hub end at: the free one nearest to it.
+    const here = M.floor.level || 0, feet = {}, riserOf = hub => (M.rtRiser && M.rtRiser[hub.id]) || null
+    M.rtPolys = M.faces.map(f => f.poly)
+    // Where the lines of a hub of another floor meet its riser on this floor (rtFoot; asked for once every line is known).
+    const footOf = hub => {
+      if (feet[hub.id] !== undefined) return feet[hub.id]
+      const targets = M.lines.filter(L => L.hubId === hub.id).concat(core && core !== hub && !core.zb ? [core] : [])
+      return (feet[hub.id] = hub.gate ? rtFoot(G, M, hub.gate, targets) : null)
+    }
+    // The grid point the lines of a hub end at: the free one nearest to it – for a hub of another floor the one in
+    // front of its riser.
     const rootOf = hub => {
       if (roots[hub.id] != null) return roots[hub.id]
-      const at = hub.gate || [hub.x, hub.y]
+      const ft = footOf(hub)
+      if (ft) return (roots[hub.id] = ft.j)
+      const at = hub.gate || rtSnap(M.rtPolys, [hub.x, hub.y], 0)
       let best = G.near(at), least = Infinity
-      for (const j of G.around(at, 1)) { const c = G.pen[j] + dist(G.at(j), at); if (c < least) { least = c; best = j } }
+      for (const j of G.around(at, 1)) { const c = G.pen[j] + dist(G.at(j), at) + (rtStuck(G, j) ? WALL : 0); if (c < least) { least = c; best = j } }
       return (roots[hub.id] = best)
     }
     // The line of one kind of device to a hub (made when first asked for): its tree on the grid and what hangs on it.
@@ -544,10 +937,10 @@
       const key = hub.id + '|' + kind
       if (nets[key]) return nets[key]
       const net = nets[key] = { key, kind, hub, hubId: hub.id, par: new Int32Array(G.n).fill(-1), far: new Float32Array(G.n).fill(-1), lines: [] }
-      // to a hub of another floor: the upright piece of this line in the spine, and its foot – where the line ends here
-      net.run = hub.gate ? M.spine.runs.find(r => r.on[0] && r.kind !== '~' && M.nodes[r.hub] === hub) || null : null
-      net.end = net.run ? [net.run.x, net.run.y] : hub.gate || [hub.x, hub.y]
-      net.far[rootOf(hub)] = 0
+      // to a hub of another floor: its riser, and where the line ends here – at the riser's place in the wall (to a
+      // hub behind the outer wall: at the wall)
+      net.run = hub.gate ? riserOf(hub) : null
+      net.end = hub.gate || rtSnap(M.rtPolys, [hub.x, hub.y], 0)
       return net
     }
     // Every device gets the line to its hub. A group whose members hang on different hubs gets one line to each of
@@ -561,40 +954,45 @@
         let h = HO.hubs.of(d, tethers, M.hubRows)
         if (!M.nodes[h]) h = HO.hubs.CORE
         const hub = M.nodes[h]
-        if (!hub) continue
+        if (!hub || (hub.zb && !hub.gate)) continue     // (a hub of another floor without a riser here: no way to it)
         if (mine[h]) { M.lineOf[d.id] = mine[h]; continue }
         const L = mine[h] = n.via ? { id: n.id + '@' + h, d, x: n.x, y: n.y, z: n.z, zb: n.zb, face: n.face, of: n } : n
         M.lineOf[d.id] = L
         L.hubId = hub.id                 // the node its line ends at (one for all hubs of a group)
         L.via = h                        // the hub itself
-        L.ceil = !!CEILING[d.kind] && !!L.face
+        L.ceil = !!CEILING[d.kind] && !!L.face && !(n.lg && n.lg.form === 'floor')   // a floor lamp stands on the floor (0.42.0)
         M.lines.push(L)
         netOf(hub, d.kind || 'device').lines.push(L)
       }
     }
-    // the line from every hub on to ComfyOS takes part like a kind of its own
-    // (the line of a hub of another floor comes in at the foot of its piece of the spine)
-    const runIn = hub => M.spine && hub.zb ? M.spine.runs.find(r => r.kind === '~' && !r.to && r.on[Math.round(hub.zb / STOREY)]) || null : null
+    // The line from every hub on to ComfyOS takes part like a kind of its own. Where the two stand on different floors
+    // it goes by the riser of the hub (since 0.42.0; `how`): 'flat' – both here, laid on this floor; 'in' – the hub
+    // elsewhere, ComfyOS here: laid from the riser's place here; 'out' – the hub here, ComfyOS elsewhere: here only
+    // the feed of the hub; 'by' – both elsewhere: nothing to lay here.
     const trunks = core ? M.list.filter(n => n.hub && n !== core).map(hub => {
-      const run = runIn(hub)
-      return { id: 'trunk:' + hub.id, hub, run, x: run ? run.x : hub.x, y: run ? run.y : hub.y, z: run ? ZF : hub.z, face: hub.face, own: hub.id }
+      const how = !hub.zb ? (core.zb ? 'out' : 'flat') : !core.zb && hub.gate ? 'in' : 'by', at = how === 'in' ? hub.gate : rtSnap(M.rtPolys, [hub.x, hub.y], 0)
+      return { id: 'trunk:' + hub.id, hub, how, run: how === 'flat' ? null : riserOf(hub), x: at[0], y: at[1], z: how === 'in' ? ZF : hub.z, face: hub.face, own: hub.id }
     }) : []
-    trunks.forEach(t => netOf(core, '~').lines.push(t))
-    // the run of a hub of this floor – what the devices of the other floors reach it by – goes on from its foot to
-    // the hub as ONE line of its own ('^')
-    const feeds = (M.spine ? M.spine.runs : []).filter(r => !r.to && r.kind !== '~' && M.nodes[r.hub] && !M.nodes[r.hub].zb)
-      .map(r => ({ id: 'feed:' + r.key, hub: M.nodes[r.hub], x: r.x, y: r.y, z: ZF, face: null }))
-    feeds.forEach(f => netOf(f.hub, '^').lines.push(f))
+    trunks.forEach(t => { if (t.how === 'flat' || t.how === 'in') netOf(core, '~').lines.push(t) })
+    // the feed of every riser of a hub of this floor: from the rim of the hub straight at its wall (laid with the riser)
+    const feeds = M.rtFeeds = (M.spine ? M.spine.runs : []).filter(r => r.home === here && r.lv.length > 1 && M.nodes[r.key]).map(r => {
+      const hub = M.nodes[r.key]
+      return { id: 'feed:' + r.key, hub, run: r, flat: rtRim(roundPath(r.feed, 0.4), [hub.x, hub.y], true) }
+    })
     // lay the trees: the lines to ComfyOS first, then hub by hub and kind by kind; in each the nearest device first
     const order = Object.keys(nets).sort((a, b) => (nets[a].kind === '~' ? 0 : 1) - (nets[b].kind === '~' ? 0 : 1) || (a < b ? -1 : 1)).map(k => nets[k])
     order.forEach((net, i) => {
       net.i = i
-      const at = net.hub.gate || [net.hub.x, net.hub.y]
+      const at = net.hub.gate || [net.hub.x, net.hub.y], ft = footOf(net.hub)
+      net.far[rootOf(net.hub)] = 0
+      net.rootDir = ft ? ft.dir : null         // a line to a riser arrives heading into its wall
       net.lines.sort((a, b) => dist([a.x, a.y], at) - dist([b.x, b.y], at))
       for (const n of net.lines) {
-        const down = n.ceil ? wallSeeds(G, M, n) : null
+        // a ceiling device comes down its wall; the line of a hub of another floor to ComfyOS starts at its riser
+        const rise = n.how === 'in' ? footOf(n.hub) : null
+        const down = n.ceil ? wallSeeds(G, M, n) : rise ? { wall: n.hub.gate, seeds: rise.seeds } : null
         n.wall = down ? down.wall : null
-        n.foot = n.wall || [n.x, n.y]
+        n.foot = n.wall || rtSnap(M.rtPolys, [n.x, n.y], 0)   // (a device just outside: its line starts at the wall)
         const seeds = down ? down.seeds : floorSeeds(G, M, n), got = seek(G, net, seeds, n.own)
         n.start = -1; n.lead = [n.foot]
         if (!got) continue
@@ -631,21 +1029,34 @@
        other; a door is a run of its own): every line that uses the run anywhere has one track in it – ordered by where
        it lies in the bands of its steps on average – and keeps it from end to end. So a line that joins or leaves
        moves nobody else aside (the first build of 0.41.0 packed every step anew: a band wobbled wherever it grew). */
+    // Since 0.42.0 the passage through a door (G.gate) is a run of its own: there the band lies around the middle of
+    // the opening (G.shift) and fits into it (G.wide).
+    const kindOf = key => G.gate[key] != null ? 'g' + G.gate[key] : narrow(key) ? 'n' : ''
     const done = {}
     for (const first of Object.keys(band)) {
       if (done[first]) continue
-      const d = first % 4, step = (DX[d] + DY[d] * G.nx) * 4, tight = narrow(first), run = [], sum = {}, count = {}, at = {}
+      const d = first % 4, step = (DX[d] + DY[d] * G.nx) * 4, tight = kindOf(first), run = [], sum = {}, count = {}, at = {}
       let k = +first, room = 9
-      while (band[k - step] && narrow(k - step) === tight) k -= step
-      for (; band[k] && narrow(k) === tight; k += step) { run.push(k); done[k] = true }
+      while (band[k - step] && kindOf(k - step) === tight) k -= step
+      for (; band[k] && kindOf(k) === tight; k += step) { run.push(k); done[k] = true }
       for (const key of run) {
         const a = Math.floor(key / 4), all = band[key]
         room = Math.min(room, G.clear[a], G.clear[a + step / 4])
         all.forEach((x, n) => { sum[x.i] = (sum[x.i] || 0) + (all.length > 1 ? n / (all.length - 1) : 0.5); count[x.i] = (count[x.i] || 0) + 1 })
       }
+      const door = G.gate[run[0]] != null, shift = door ? G.shift[run[0]] : 0
+      if (door) room = G.wide[run[0]]
       const ids = Object.keys(sum).map(Number).sort((x, y) => sum[x] / count[x] - sum[y] / count[y] || x - y)
-      const half = (ids.length - 1) / 2 * PITCH, pitch = half > room - 0.12 ? PITCH * Math.max(0.15, (room - 0.12) / half) : PITCH
-      ids.forEach((id, n) => { at[id] = (n - (ids.length - 1) / 2) * pitch })
+      // in a door only the lines that pass it lie around its middle; one that only comes up to it (it meets its tree
+      // there) takes a track beside them, on its side of the band
+      const thru = {}, low = [], high = []
+      if (door) for (const key of run) if (G.door[Math.floor(key / 4) * 8 + key % 4]) band[key].forEach(x => { thru[x.i] = 1 })
+      const mid = door ? ids.filter(id => thru[id]) : ids
+      if (door) { let seen = 0; for (const id of ids) { if (thru[id]) seen++; else (seen * 2 < mid.length ? low : high).push(id) } }
+      const half = ((mid.length - 1) / 2 + Math.max(low.length, high.length)) * PITCH, pitch = half > room - 0.1 ? PITCH * Math.max(0.15, (room - 0.1) / half) : PITCH
+      mid.forEach((id, n) => { at[id] = (n - (mid.length - 1) / 2) * pitch + shift })
+      low.reverse().forEach((id, q) => { at[id] = shift - ((mid.length - 1) / 2 + 1 + q) * pitch })
+      high.forEach((id, q) => { at[id] = shift + ((mid.length - 1) / 2 + 1 + q) * pitch })
       for (const key of run) { const lane = G.lane[key] = {}; band[key].forEach(x => { lane[x.i] = at[x.i] }) }
     }
     // Lay the path of one device: from its foot onto the grid, along its tree in its place of every band, to the rim
@@ -653,27 +1064,32 @@
     const lay = (net, n) => {
       const hub = net.hub, end = net.end, segs = []
       for (let i = 1; i < n.lead.length; i++) if (dist(n.lead[i - 1], n.lead[i]) > 0.01) segs.push({ a: n.lead[i - 1], b: n.lead[i], o: 0, d: -1 })
-      for (let a = n.start; a >= 0 && net.par[a] >= 0; a = net.par[a]) {
+      for (let a = n.start, guard = 0; a >= 0 && net.par[a] >= 0 && guard < G.n; a = net.par[a], guard++) {
         const b = net.par[a], d = dirOf(G, a, b), lam = G.lane[d < 4 ? a * 4 + d : b * 4 + d - 4][net.i], o = d < 4 ? lam : -lam
         const last = segs[segs.length - 1]
         if (last && last.d === d && Math.abs(last.o - o) < 1e-6) last.b = G.at(b)
         else segs.push({ a: G.at(a), b: G.at(b), o, d })
       }
-      let flat = roundPath((segs.length ? lanePath(segs) : [n.foot]).concat([end]), TURN)
-      const rim = hub.gate ? -1 : flat.findIndex((q, i) => i > 0 && dist(q, end) < RIM)
-      if (rim > 0) {
-        const out = flat[rim - 1], inn = flat[rim], t = clamp((dist(out, end) - RIM) / (dist(out, end) - dist(inn, end) || 1), 0, 1)
-        flat = flat.slice(0, rim).concat([[mix(out[0], inn[0], t), mix(out[1], inn[1], t)]])
-      }
+      /* The final guard (since 0.42.0): the line in its bands, every corner rounded – checked against the outline and
+         the walls. Where it leaves the home or cuts a wall more than its plain way over the grid does (the band moved
+         it out, a turn cut a corner), its places in the bands draw in to half, then to none. */
+      const rawOf = f => rtSquare(M, (segs.length ? lanePath(f === 1 ? segs : segs.map(q => Object.assign({}, q, { o: q.o * f }))) : [n.foot]).concat([end]))
+      const base = rtOut(M, rawOf(0))
+      let flat = null
+      for (const f of [1, 0.5, 0]) { flat = rtRound(M, rawOf(f), TURN); if (rtNoWorse(rtOut(M, flat), base)) break }
+      if (!hub.gate) flat = rtRim(flat, [hub.x, hub.y])
       n.climb = null
-      if (n.wall && flat.length > 2) {
+      if (n.ceil && n.wall && flat.length > 2) {
         const top = doglegs([n.x, n.y], n.wall)[0].map(q => [q[0], q[1], H])
         n.climb = roundPath([[n.x, n.y, n.z]].concat(top, [[n.wall[0], n.wall[1], ZF], [flat[1][0], flat[1][1], ZF]]), 0.4)
         flat = flat.slice(1)
       }
       n.flat = flat
-      n.path = measured((n.climb || [[n.x, n.y, n.z], [n.x, n.y, ZF]]).concat(lift(flat, ZF).slice(1), hub.gate ? [[end[0], end[1], hub.zb + ZF], [hub.x, hub.y, hub.z]] : [[hub.x, hub.y, hub.z]]))
-      if (n.run === undefined) n.run = net.run     // (the line of a hub to ComfyOS knows its own piece already)
+      // to a hub of another floor the dots go on up or down its riser and along its feed to the hub
+      const r = net.run, tail = !hub.gate ? [[hub.x, hub.y, hub.z]] : !r ? [[end[0], end[1], hub.zb + ZF], [hub.x, hub.y, hub.z]]
+        : rtClimb(r, here, r.home, here).slice(1).concat(lift(r.feed.slice().reverse(), hub.zb + ZF).slice(1), [[hub.x, hub.y, hub.z]])
+      n.path = measured((n.climb || [[n.x, n.y, n.z], [n.x, n.y, ZF]]).concat(lift(flat, ZF).slice(1), tail))
+      if (n.run === undefined) n.run = net.run     // (the line of a hub to ComfyOS knows its own riser already)
     }
     for (const net of order) for (const n of net.lines) lay(net, n)
     // every piece of a line once (the lines of one kind lie on each other): drawn in one stroke while nothing travels
@@ -686,13 +1102,19 @@
     }
     // how many pieces of the lines still cut a wall (0 is the aim; the scene carries it as data-sp-cuts for the tests)
     M.cuts = M.idle.filter(g => M.blocked(g[0], g[1])).length
-    // the line of a hub to ComfyOS: from the hub – down or up its piece of the spine if it stands on another floor –
-    // along the floor, and on through the spine if ComfyOS stands on another floor
-    const home = core && nets[core.id + '|~']
+    // The line of a hub to ComfyOS (`M.back`): along this floor, or from the hub by its feed and riser up or down to
+    // the floor of ComfyOS (on that floor the dots run straight from the riser to ComfyOS). `flat` is what of it lies
+    // on this floor.
+    const coreLv = core ? here + Math.round(core.zb / STOREY) : here, fin = core ? [[core.x, core.y, core.z]] : []
     for (const t of trunks) {
-      const head = t.run ? [[t.hub.x, t.hub.y, t.hub.z], [t.x, t.y, t.hub.zb + ZF], [t.x, t.y, ZF]] : [[t.x, t.y, t.z]]
-      const tail = core.gate ? [[home.end[0], home.end[1], core.zb + ZF], [core.x, core.y, core.z]] : [[core.x, core.y, core.z]]
-      M.back[t.hub.id] = { flat: t.flat, run: t.run || home.run, path: measured(head.concat(lift(t.flat, ZF), tail)) }
+      const r = t.run, hub = t.hub, hl = here + Math.round(hub.zb / STOREY), top = [[hub.x, hub.y, hub.z]]
+      const feed = r ? lift(r.feed, hub.zb + ZF) : [], to = [[core.x, core.y, core.zb + ZF]].concat(fin)
+      let pts = top.concat(fin), flat = []
+      if (t.how === 'flat') { pts = top.concat(lift(t.flat, ZF), fin); flat = t.flat }
+      else if (r && t.how === 'in') { pts = top.concat(feed, rtClimb(r, hl, here, here).slice(1), lift(t.flat, ZF).slice(1), fin); flat = t.flat }
+      else if (r && t.how === 'out') { const f = feeds.find(o => o.run === r); flat = f ? f.flat : []; pts = top.concat(feed, rtClimb(r, here, coreLv, here).slice(1), to) }
+      else if (r) pts = top.concat(feed, rtClimb(r, hl, coreLv, here).slice(1), to)
+      M.back[hub.id] = { flat, run: t.how === 'flat' ? null : r, path: measured(pts) }
     }
   }
   // Build the model of the scene for the floor shown.
@@ -706,6 +1128,7 @@
     buildSolid(M)
     buildSpine(st, M)
     buildNodes(st, M)
+    buildThings(M)
     buildRoutes(st, M)
     return M
   }
@@ -738,6 +1161,9 @@
     let fresh = 1   // a floor was just opened (0 → 1): its walls and devices grow up from the floor, light and lines fade in
     let spin = 0, satHold = false, satLast = 0   // the satellites: how far they have circled, a pointer or the keyboard is on them
     const satAt = {}                             // where each satellite stands on the canvas right now
+    // the lines of a satellite (since 0.42.0): the one chosen fading in, the one let go fading out, the choice kept
+    // while the way leads to another floor, when a pointer last went up, the models of the floors built ahead, the targets as last worked out
+    let rgShow = null, rgGone = null, rgKeep = null, rgUp = -1e9, rgWarmT = 0, rgSeen = null
     const comets = [], embers = []               // events on their way to the ring of the day, and where they went out
     let tagHTML = ''                             // the figures of the floors as last written
     let framed = false, labelHTML = ''   // the camera stands at a chosen room; the names of the rooms as last written
@@ -822,6 +1248,12 @@
     /* ----- state of the selection */
     const selNode = () => st.sel && st.sel.type !== 'room' && M ? M.nodes[st.sel.id] || null : null
     const selFace = () => st.sel && st.sel.type === 'room' && M ? M.faces.find(f => f.key === st.sel.id) || null : null
+    // a chosen thing of the floor plan (since 0.42.0: an Objekt with its device or its board, spatial_things.js)
+    const selThing = () => st.sel && st.sel.type === 'thing' && M ? (M.things || []).find(t => t.id === st.sel.id) || null : null
+    const things = HO.spatialThings ? HO.spatialThings.painter({ ctx, P, ink, low }) : null
+    // The things of one floor: the floor shown with the state of its Objekte and the counts of their boards, another
+    // floor while they are apart lower and fainter (`hs`, `alpha`).
+    const drawThings = (floor, z, hs, alpha) => { if (things && M.things) things.draw(M.things, { floor, z, hs, alpha, chosen: st.sel && st.sel.id, rows: M.rowById, marks: floor === M.floor.id }) }
     // Does this node belong to what is selected (its line glows then)? Without a selection every line is calm.
     function hot(n) {
       if (!st.sel) return false
@@ -835,7 +1267,9 @@
     // when nothing is chosen any more; a device, a group or a hub keeps the view as it is (since 0.41.0; before, every
     // such choice – and a tap beside everything – zoomed out and moved the scene back to the middle).
     function select(sel) {
+      const was = selFact()
       st.sel = sel
+      rgTurn(was)
       const f = selFace()
       if (f) { goal.tx = f.label[0] - M.cx; goal.ty = f.label[1] - M.cy; goal.zoom = Math.max(goal.zoom, 1.2); framed = true }
       else if (!sel && framed) { goal.tx = 0; goal.ty = 0; goal.zoom = Math.min(goal.zoom, 1); framed = false }
@@ -855,7 +1289,8 @@
     /* The ring is the time axis of the day (since 0.41.0): what has its time today stands there. Sunrise and sunset
        carry their time; a weather warning is an arc over the hours it holds, with its name (`st.marks`, kind 'warn':
        {from, to, label}); the switching points of the heating plan are ticks, the next one names its time and
-       temperature (kind 'heat': {from, label}); and every event that flew to the ring (drawComets) leaves an ember at
+       temperature (kind 'heat': {from, label}); entries of the pinboard are pins, the next one named (kind 'memo':
+       {from, label, board} – since 0.42.0); and every event that flew to the ring (drawComets) leaves an ember at
        its time that fades within three hours. */
     function drawMarks(r, hour) {
       const at = (h, d) => { const a = hourAngle(h); return P(M.cx + Math.cos(a) * (r + d), M.cy + Math.sin(a) * (r + d), 0) }
@@ -863,10 +1298,18 @@
       const clock = h => { const m = Math.round(h * 60); return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2) }
       if (M.sun) { write(M.sun.rise, clock(M.sun.rise), 'muted', 0.75); write(M.sun.set, clock(M.sun.set), 'muted', 0.75) }
       const next = st.marks.filter(m => m.kind === 'heat' && m.from > hour)[0]
+      // the pinboard (since 0.42.0): the next entry is named – what is due today, else the one written last
+      const memos = st.marks.filter(m => m.kind === 'memo'), memoNext = memos.filter(m => m.from > hour)[0] || memos.filter(m => m.from <= hour).slice(-1)[0]
       for (const m of st.marks) {
         if (m.kind === 'warn') {
           line(ringArc(m.from, m.to, r + 0.5), 0, ink('warn', 0.85), 2.5)
           write((m.from + m.to) / 2, m.label.toUpperCase(), 'warn', 1)
+        } else if (m.kind === 'memo') {
+          // an entry of the pinboard: a pin across the ring – its head inside, its name further out
+          const a = hourAngle(m.from), c = Math.cos(a), s = Math.sin(a), on = m === memoNext, head = at(m.from, -0.8)
+          line([[M.cx + c * (r - 0.6), M.cy + s * (r - 0.6)], [M.cx + c * (r + 0.4), M.cy + s * (r + 0.4)]], 0, ink('accent-text', on ? 0.95 : 0.5), 1.5)
+          ctx.beginPath(); ctx.arc(head[0], head[1], on ? 3 : 2, 0, TAU); ctx.fillStyle = ink('accent-text', on ? 0.95 : 0.55); ctx.fill()
+          if (on) { const p = at(m.from, 2.8); ctx.fillStyle = ink('accent-text', 0.95 * (1 - boom)); ctx.fillText(m.label, p[0], p[1]) }
         } else {
           const a = hourAngle(m.from), c = Math.cos(a), s = Math.sin(a)
           line([[M.cx + c * (r - 0.7), M.cy + s * (r - 0.7)], [M.cx + c * r, M.cy + s * r]], 0, ink('soll', m === next ? 0.95 : 0.5), 1.5)
@@ -903,10 +1346,12 @@
       const sweep = (now / 60000 % 1) * 24
       for (let k = 0; k < 10; k++) line(ringArc(sweep - (k + 1) * 0.3, sweep - k * 0.3, r - 0.5), 0, ink('accent-text', 0.5 * (1 - k / 10)), 2)
     }
-    // Wind as short streaks that drift across the scene in its direction – more of them the harder it blows.
+    // Wind as short streaks that drift across the scene in its direction – more of them the harder it blows. Since
+    // 0.42.0 only a hint for when the weather of the scene is not drawn (not licensed or switched off): the weather has
+    // wind lines of its own.
     function drawWind(now) {
       const w = st.weather, speed = w && +w.wind_kmh
-      if (REDUCED || low || !speed || speed < 4) return
+      if (REDUCED || low || !speed || speed < 4 || (wx && wx.active())) return
       const deg = (+w.wind_dir || 0) + 180 + (+st.plan.north || 0), a = deg * Math.PI / 180, vx = Math.sin(a), vy = -Math.cos(a)
       const n = clamp(Math.round(speed / 3), 2, 14), r = M.ring
       for (let i = 0; i < n; i++) {
@@ -915,6 +1360,21 @@
         line([[x, y, z], [x + vx * len, y + vy * len, z]], null, ink('text', 0.2 * Math.sin(f * Math.PI)), 1)
       }
     }
+    /* ----- the weather of the scene (since 0.42.0, spatial_weather.js): precipitation, wind, clouds, fog, lightning, the
+       ground, sun and moon and the light through the windows – in the world of the scene, projected with its camera.
+       Three passes around the home (ground before the ring of the day, `back` before the home, `front` after it) and
+       `inside` on the floor shown. */
+    const wxCamera = { cx: 0, cy: 0, s: 1, cyaw: 1, syaw: 0, cel: 1, sel: 0, ox: 0, oy: 0, lift: 0, boom: 0, dist: DIST, dpr: 1, W: 0, H: 0 }
+    // The camera of this frame as the weather projects with it (as P, without the storeys pulled apart – the weather
+    // counts them itself); one object, filled anew every frame.
+    function wxCam() {
+      const c = wxCamera
+      c.cx = view.cx; c.cy = view.cy; c.s = view.s; c.cyaw = cyaw; c.syaw = syaw; c.cel = cel; c.sel = sel
+      c.ox = M.cx + cam.tx * (1 - boom); c.oy = M.cy + cam.ty * (1 - boom); c.lift = lift; c.boom = boom; c.dpr = dpr; c.W = W; c.H = Ht
+      return c
+    }
+    const wx = HO.spatialWeather ? HO.spatialWeather.mount({ ctx, H, STOREY, SPREAD, rgbOf, model: () => M, plan: () => st.plan,
+      weather: () => st.weather, geo: () => st.geo, camera: wxCam }) : null
 
     /* ----- drawing: rooms, light, walls */
     const roomRow = key => st.rooms.find(r => r.room_id === key) || null
@@ -957,12 +1417,6 @@
     let lightAt = 0, shining = []
     // How much of the light of a lamp is left `d` cells away from it.
     const fall = d => { const e = 1 - (d / LC.REACH) * (d / LC.REACH); return d < LC.REACH ? e * e / (1 + (d / LC.HALF) * (d / LC.HALF)) : 0 }
-    // The fade of a light around (x, y) in the colour c, in plan units: seen from a plane `dz` below the lamp.
-    function glowGrad(x, y, dz, c) {
-      const far = LC.REACH + LC.SEED, g = ctx.createRadialGradient(x, y, 0, x, y, far)
-      for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - LC.SEED)))) }
-      return g
-    }
     // Lay the plan at the height z under the canvas, as it stands around (x, y): what is filled next is given in plan
     // units (the fade of a light) – the outline before it keeps the true perspective. `flatView` takes it away again.
     function plane(x, y, z) {
@@ -1004,34 +1458,57 @@
       const s = HO.floorplan.castSegments(M.rawWalls, cuts)
       M.cast = { key, rev: (M.cast ? M.cast.rev : 0) + 1, solid: s.solid, glass: s.glass, all: s.solid.concat(s.glass), shut: HO.floorplan.castSegments(M.rawWalls, []).solid }
     }
-    /* What the lamp of a node lights (kept until the lamp moves or a wall or door changes): `polys` = what its points
-       see (the middle and a ring of four around it – each adds its share, so a shadow gets a soft edge), `through` =
-       what it sees through the windows, `upper` = what it sees above the doors, `walls` = the pieces of wall it sees
-       with the share of the light that arrives there. */
+    /* The fixture a node shines from (since 0.42.0, lgFixture): a lamp of its own has one (n.lg); a group shines as a
+       pendant at its node, as before. */
+    const fixOf = n => n.lg || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, pool: 1 }))
+    // The fade of a light around (x, y) in the colour c, seen from a plane `dz` below the lamp, for a pool of the size
+    // `s` (1 = a pendant at the standard height; lower hangs tighter, a spot is small).
+    function lgGrad(x, y, dz, c, s) {
+      const far = (LC.REACH + LC.SEED) * s, g = ctx.createRadialGradient(x, y, 0, x, y, far)
+      for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - LC.SEED * s) / s))) }
+      return g
+    }
+    // The colour number a place of a lamp shines in: along a bar the colours run from one end to the other (as in
+    // the floor plan), the spots take them in turn, a lamp with one point lays them side by side.
+    const lgColour = (f, l, j, k) => f.form === 'bar' ? Math.round(l.t * (k - 1)) : j % k
+    // The middle of the fade of a colour: the place itself for a bar and the spots; for a lamp with one point the
+    // colours lie side by side across it.
+    const lgCentre = (f, l, i, k) => l && (f.form === 'bar' || f.form === 'spots') ? l.p
+      : k > 1 ? [f.src[0] + 0.985 * (i / (k - 1) - 0.5) * 1.2, f.src[1] + 0.174 * (i / (k - 1) - 0.5) * 1.2] : f.src
+    /* What the lamp of a node lights (kept until the lamp moves or a wall or door changes; its height does not count –
+       it changes only the fade): `polys` = what its places see ({l, poly}: a lamp with one point casts from the middle
+       and a ring of four around it, each adds its share, so a shadow gets a soft edge; a bar from points along its
+       length, a rail from every spot), `through` = what it sees through the windows, `upper` = what it sees above the
+       doors, `walls` = the pieces of wall it sees and how far its nearest place is from them. */
     function lightGeo(m, n) {
-      const key = M.cast.rev + '|' + n.x + '|' + n.y
+      const f = fixOf(n), key = M.cast.rev + '|' + f.key
       if (m.geoKey === key) return m.geo
-      const far = LC.REACH + LC.SEED, x = n.x, y = n.y
+      const reach = (LC.REACH + LC.SEED) * 1.1, x = f.src[0], y = f.src[1], long = f.a ? dist(f.a, f.b) / 2 : f.heads ? dist(f.heads[0], f.heads[f.heads.length - 1]) / 2 : 0
+      const far = reach + long, row = f.form === 'bar' || f.form === 'spots'
       const close = s => Math.max(s[0], s[2]) >= x - far && Math.min(s[0], s[2]) <= x + far && Math.max(s[1], s[3]) >= y - far && Math.min(s[1], s[3]) <= y + far
-      const all = M.cast.all.filter(close), glass = M.cast.glass.filter(close)
-      const ring = low ? [[x, y]] : [[x, y], [x + 0.16, y + 0.16], [x - 0.16, y + 0.16], [x - 0.16, y - 0.16], [x + 0.16, y - 0.16]]
+      const all = M.cast.all.filter(close), glass = M.cast.glass.filter(close), last = f.lights.length - 1
+      // economical devices: one point, the ends and the middle of a bar, every spot
+      const lights = !low ? f.lights : f.lights.filter((l, i) => f.form === 'spots' || (f.form === 'bar' ? !i || i === last || i === last >> 1 : !i))
+      const near = p => lights.reduce((b, l) => dist(l.p, p) < dist(b.p, p) ? l : b, lights[0])
       const walls = []
       for (const w of low ? [] : M.pieces) {
-        const d = Math.hypot(w.m[0] - x, w.m[1] - y), f = d > 0.1 && d < far ? fall(Math.max(0, d - LC.SEED)) : 0
-        if (f > 0.04 && !LC.barred(x, y, w.m[0] + (x - w.m[0]) * 0.08 / d, w.m[1] + (y - w.m[1]) * 0.08 / d, all)) walls.push({ w, f })
+        const l = near(w.m), d = Math.hypot(w.m[0] - l.p[0], w.m[1] - l.p[1])
+        if (d > 0.1 && d < reach && !LC.barred(l.p[0], l.p[1], w.m[0] + (l.p[0] - w.m[0]) * 0.08 / d, w.m[1] + (l.p[1] - w.m[1]) * 0.08 / d, all)) walls.push({ w, d })
       }
       m.geoKey = key
-      return (m.geo = { walls, polys: ring.filter((p, i) => !i || !LC.barred(x, y, p[0], p[1], all)).map(p => LC.visible(p[0], p[1], all, far)),
+      return (m.geo = { walls, polys: lights.filter((l, i) => !i || row || !LC.barred(x, y, l.p[0], l.p[1], all)).map(l => ({ l, poly: LC.visible(l.p[0], l.p[1], all, reach) })),
         through: !low && glass.length ? LC.visible(x, y, M.cast.solid.filter(close), far) : null,
         upper: low ? null : LC.visible(x, y, M.cast.shut.filter(close), far) })
     }
-    // The fade of the light of a lamp in its colour number `i`, seen from the layer `layer` (0 = the floor) – made
-    // anew only when the colour changed. Several colours lie side by side across the lamp, as in the floor plan.
-    function gradOf(m, i, layer, c, count) {
-      const slot = layer * 3 + i, key = c.map(v => Math.round(v / 4)).join(), n = m.n, off = count > 1 ? (i / (count - 1) - 0.5) * 1.2 : 0
-      const at = m.grads[slot]
-      if (at && at.key === key) return at.g
-      return (m.grads[slot] = { key, g: glowGrad(n.x + 0.985 * off, n.y + 0.174 * off, layer ? n.z * (1 - layer / 4) : 0, c) }).g
+    // The fade of the light of a lamp in its colour number `i` around the point `at`, seen from the layer `layer`
+    // (0 = the floor) – made anew only when the colour, the point or the height of the lamp changed (`slot` names
+    // the place it belongs to). Several colours lie side by side across the lamp, as in the floor plan.
+    function gradOf(m, i, layer, c, at, slot) {
+      const f = fixOf(m.n), dz = layer ? f.z * (1 - layer / 4) : 0, id = layer + '/' + i + '/' + slot
+      const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(dz * 20) + '|' + at[0].toFixed(2) + ',' + at[1].toFixed(2)
+      const was = m.grads[id]
+      if (was && was.key === key) return was.g
+      return (m.grads[id] = { key, g: lgGrad(at[0], at[1], dz, c, f.pool) }).g
     }
     // How bright a lamp shines (as in the floor plan) and the light effect that runs on it.
     const levelOf = d => clamp(0.3 + 0.7 * (d.brightness == null ? 100 : clamp(+d.brightness || 0, 1, 100)) / 100, 0.3, 1)
@@ -1051,12 +1528,13 @@
         const rows = (n.group ? n.rows : [n.d]).map(lampOn).filter(Boolean)
         const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
         if (!want.length) continue
-        const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: [] })
+        const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
         if (m.cols.length !== want.length) { const old = m.cols; m.cols = want.map((c, i) => old[Math.floor(i * old.length / want.length)].slice()) }
         m.cols.forEach((c, i) => { for (let k = 0; k < 3; k++) c[k] += (want[i][k] - c[k]) * ease })
         m.level += (Math.max.apply(null, rows.map(levelOf)) - m.level) * ease
         m.fx = rows.map(effectOf).filter(Boolean)[0] || null
         m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
+        if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
         m.n = n; live[n.id] = true
       }
       shining = []
@@ -1078,36 +1556,62 @@
       ctx.save(); ctx.beginPath()
       for (const f of M.faces) f.poly.forEach((q, i) => { const p = P(q[0], q[1], 0); if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]) })
       ctx.clip()
+      // (since 0.42.0 by the form of the lamp: a bar sheds an elongated pool from points along its length, every spot
+      // a small pool of its own; the share that fills the whole room comes from the middle of the lamp)
       for (const m of shining) {
-        const n = m.n, geo = lightGeo(m, n), k = m.draw.length, a = LC.LIGHT * m.now, amb = n.face ? LC.AMBIENT : 0
-        for (let i = 0; n.face && i < k; i++) shed(n.face.poly, 0, n.x, n.y, gradOf(m, i, 0, m.draw[i], k), a * amb / k)
-        geo.polys.forEach((poly, j) => shed(poly, 0, n.x, n.y, gradOf(m, j % k, 0, m.draw[j % k], k), a * (1 - amb) / geo.polys.length))
+        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, a = LC.LIGHT * m.now, amb = n.face ? LC.AMBIENT : 0
+        for (let i = 0; n.face && i < k; i++) { const at = lgCentre(f, null, i, k); shed(n.face.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i], at, 'a'), a * amb / k) }
+        geo.polys.forEach((q, j) => {
+          const i = lgColour(f, q.l, j, k), at = lgCentre(f, q.l, i, k)
+          shed(q.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i], at, f.form === 'bar' || f.form === 'spots' ? j : 'r'), a * (1 - amb) / geo.polys.length)
+        })
       }
       ctx.restore()
       for (const m of shining) {
-        const geo = lightGeo(m, m.n)
-        if (geo.through) shed(geo.through, 0, m.n.x, m.n.y, gradOf(m, 0, 0, m.draw[0], m.draw.length), LC.LIGHT * m.now * LC.GLASS * LC.OUT * 0.5)
+        const f = fixOf(m.n), geo = lightGeo(m, m.n)
+        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0], f.src, 'w'), LC.LIGHT * m.now * LC.GLASS * LC.OUT * 0.5)
       }
     }
+    // A cone of light from a spot down to its pool on the floor (since 0.42.0): the outline the head and the circle of
+    // the pool make on the canvas, filled with a fade from the head downwards.
+    function lgCone(h, z, r, c, a) {
+      const apex = P(h[0], h[1], z), foot = P(h[0], h[1], 0), pts = [apex]
+      for (let i = 0; i < 16; i++) pts.push(P(h[0] + Math.cos(i / 16 * TAU) * r, h[1] + Math.sin(i / 16 * TAU) * r, 0))
+      const g = ctx.createLinearGradient(apex[0], apex[1], foot[0], foot[1])
+      g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, a * 0.12))
+      ctx.beginPath()
+      lgHull(pts).forEach((p, i) => { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]) })
+      ctx.closePath(); ctx.fillStyle = g; ctx.fill()
+    }
     // The light in the room (not on economical devices): the walls a lamp sees take its colour, brightest at the
-    // floor; three faint layers between floor and lamp fill the air; the lamp itself gets a small halo.
+    // floor; three faint layers between floor and lamp fill the air – under a spot a cone of light instead; the lamp
+    // itself gets a small halo (a bar along its length, every spot its own).
     function drawGlow() {
       if (low || !LC || !M.cast) return
       for (const m of shining) {
-        const n = m.n, geo = lightGeo(m, n), c = m.draw[0], a = LC.LIGHT * m.now
+        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), c = m.draw[0], a = LC.LIGHT * m.now, k = m.draw.length, row = f.form === 'bar' || f.form === 'spots'
         for (const q of geo.walls) {
+          const share = fall(Math.max(0, q.d - LC.SEED * f.pool) / f.pool)
+          if (share <= 0.04) continue
           const w = q.w, foot = P(w.m[0], w.m[1], 0), top = P(w.m[0], w.m[1], H), g = ctx.createLinearGradient(foot[0], foot[1], top[0], top[1])
-          g.addColorStop(0, rgba(c, 0.6 * a * q.f)); g.addColorStop(1, rgba(c, 0))
+          g.addColorStop(0, rgba(c, 0.6 * a * share)); g.addColorStop(1, rgba(c, 0))
           trace([[w.a[0], w.a[1], 0], [w.b[0], w.b[1], 0], [w.b[0], w.b[1], H], [w.a[0], w.a[1], H]], null, true)
           ctx.fillStyle = g; ctx.fill()
         }
-        for (let layer = 1; layer <= 3; layer++) {
-          const z = n.z * layer / 4
-          shed(z < 2.05 ? geo.polys[0] : geo.upper, z, n.x, n.y, gradOf(m, 0, layer, c, 1), a * 0.14)
+        if (f.form === 'spots') geo.polys.forEach((q, j) => lgCone(q.l.p, f.z, clamp(f.z * 0.32, 0.25, 1.2), m.draw[j % k], a * 0.3))
+        else {
+          const mid = geo.polys[f.form === 'bar' ? geo.polys.length >> 1 : 0].poly
+          for (let layer = 1; layer <= 3; layer++) {
+            const z = f.z * layer / 4
+            shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c, f.src, 'l'), a * 0.14)
+          }
         }
-        const p = P(n.x, n.y, n.z), g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], 22)
-        g.addColorStop(0, rgba(c, Math.min(0.6, LC.HALO * 2.4 * m.now))); g.addColorStop(1, rgba(c, 0))
-        ctx.beginPath(); ctx.arc(p[0], p[1], 22, 0, TAU); ctx.fillStyle = g; ctx.fill()
+        const r = row ? 14 : 22
+        ;(row ? geo.polys.map(q => q.l) : [{ p: f.src, t: 0.5 }]).forEach((l, j) => {
+          const tone = m.draw[row ? lgColour(f, l, j, k) : 0], p = P(l.p[0], l.p[1], f.z), g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r)
+          g.addColorStop(0, rgba(tone, Math.min(0.6, LC.HALO * 2.4 * m.now))); g.addColorStop(1, rgba(tone, 0))
+          ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.fillStyle = g; ctx.fill()
+        })
       }
     }
     // The walls as standing outlines that fade towards the top (since 0.41.0; before, a faint line closed them at
@@ -1177,7 +1681,7 @@
     /* The other floors, above and below the one shown: at rest faint outlines. Pulled apart (since 0.41.0, `explode`)
        they stand further from each other and each is a small home of its own: its rooms with their names, low walls,
        the light of its lamps on the floor, its devices on their stems and its data lines, laid by the same rules as
-       on the floor shown (`subOf`). Lines that change the floor meet at the spine (`drawSpine`). The floor pointed at stands out, and every floor carries its name. `side`: -1 draws the floors
+       on the floor shown (`subOf`). Lines that change the floor run up and down in the walls, every hub its own riser (`drawSpine`). The floor pointed at stands out, and every floor carries its name. `side`: -1 draws the floors
        below (before the floor shown), 1 the ones above (after it). */
     // The model of another floor, built when it is first needed (kept until the scene is built anew).
     const subOf = f => subs[f.id] || (subs[f.id] = build(Object.assign({}, st, { floorId: f.id })))
@@ -1187,21 +1691,27 @@
       const lamp = rows.map(r => r.kind === 'light' ? lampOn(r) : null).find(Boolean)
       return lamp ? HO.lightColors(lamp)[0] : null
     }
-    // The spine (buildSpine): the lines that change the floor run upright through the house, each as its own stroke
-    // like on the floor – quiet at rest, bright while a signal travels on it or its device is chosen. At rest a run
-    // shows one storey up and down from the floor shown; pulled apart, all of it.
+    // The risers (buildSpine, since 0.42.0 one per hub): the lines that change the floor run upright in a wall, each
+    // as its own stroke like on the floor – quiet at rest, bright while a signal travels on it or its device or hub is
+    // chosen. At rest a riser shows one storey up and down from the floor shown; pulled apart, all of it.
     function drawSpine(now) {
-      const sp = M.spine, lit = {}, rest = st.sel ? 0.14 : 0.28
+      const sp = M.spine, lit = {}, rest = st.sel ? 0.14 : 0.28, here = M.floor.level || 0, s = selNode()
       if (!sp) return
       for (const n of M.lines) if (n.run) lit[n.run.i] = Math.max(lit[n.run.i] || 0, hot(n) ? 1 : live(n, now))
-      for (const id of Object.keys(M.back)) if (M.back[id].run) lit[M.back[id].run.i] = Math.max(lit[M.back[id].run.i] || 0, live(M.back[id], now))
+      for (const id of Object.keys(M.back)) {
+        const b = M.back[id]
+        if (b.run) lit[b.run.i] = Math.max(lit[b.run.i] || 0, s && s.hub && (s.id === id || s.d.core) ? 1 : live(b, now))
+      }
+      // a chosen hub lights its own riser – also one that only carries its devices of other floors (integration of 0.42.0)
+      const own = s && s.hub && M.rtRiser ? M.rtRiser[s.id] : null
+      if (own) lit[own.i] = 1
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'
       for (const r of sp.runs) {
-        const on = lit[r.i] || 0, near = [Math.max(r.lo, -1), Math.min(r.hi, 1)]
-        const piece = (a, b, alpha) => line([[r.x, r.y, a * STOREY + ZF], [r.x, r.y, b * STOREY + ZF]], null, ink('accent-text', mix(rest, 0.95, on) * alpha), on ? 1.5 : 1)
-        if (near[1] > near[0]) piece(near[0], near[1], 1)
-        if (boom < 0.02) continue
-        if (r.lo < near[0]) piece(r.lo, Math.max(near[0], r.lo), boom)
-        if (r.hi > near[1]) piece(Math.min(near[1], r.hi), r.hi, boom)
+        const on = lit[r.i] || 0
+        for (let k = 1; k < r.lv.length; k++) {
+          const alpha = r.lv[k - 1] - here >= -1 && r.lv[k] - here <= 1 ? 1 : boom
+          if (alpha >= 0.02) line(r.steps[k], null, ink('accent-text', mix(rest, 0.95, on) * alpha), on ? 1.5 : 1)
+        }
       }
     }
     // The names of the rooms of a floor, written onto it (while apart the buttons with the names are hidden).
@@ -1211,6 +1721,18 @@
         const p = P(f.label[0], f.label[1], z + 0.3)
         ctx.fillStyle = ink(hot ? 'text' : 'muted', (hot ? 0.95 : 0.75) * boom); ctx.fillText(f.name.toUpperCase(), p[0], p[1])
       }
+    }
+    // A lamp of another floor while the floors are apart, reduced to its outline (since 0.42.0): a bar as a line, a
+    // rail with a dot for every spot, a floor lamp on its pole – in its light while it shines. A pendant and a ceiling
+    // light stay a dot like every device (returns false for them).
+    function lgStorey(n, d, z, a, c) {
+      const f = n.lg, h = z + f.z, tone = c ? rgba(c, a) : !d.online ? ink('muted', 0.6 * a) : ink('text', 0.5 * a)
+      const dot = (p, r) => { const q = P(p[0], p[1], h); ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, TAU); ctx.fillStyle = tone; ctx.fill() }
+      if (f.form === 'bar') line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
+      else if (f.form === 'spots') { line(f.heads.map(p => [p[0], p[1], h]), null, ink('text', 0.3 * a), 1); f.heads.forEach(p => dot(p, 2.5)) }
+      else if (f.form === 'floor') { line([[f.base[0], f.base[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.3 * a), 1); dot(f.src, 3) }
+      else return false
+      return true
     }
     // One of the other floors while they are apart: floor, light, low walls, lines, devices, names.
     function drawStorey(g, S, hot) {
@@ -1226,9 +1748,12 @@
         for (const n of S.list) {
           const c = n.hub ? null : litOf(n)
           if (!c) continue
-          const p = P(n.x, n.y, z + ZF), r = 3.4 * p[2], glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-          glow.addColorStop(0, rgba(c, 0.42 * a)); glow.addColorStop(1, rgba(c, 0))
-          ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); ctx.fillStyle = glow; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore()
+          // (by the form of the lamp since 0.42.0: three glows along a bar, a small one under every spot)
+          for (const s of lgSpots(n)) {
+            const p = P(s[0], s[1], z + ZF), r = s[2] * p[2], glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+            glow.addColorStop(0, rgba(c, 0.42 * a)); glow.addColorStop(1, rgba(c, 0))
+            ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); ctx.fillStyle = glow; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore()
+          }
         }
         ctx.restore()
         for (const pts of g.lines) for (let i = 1; i < pts.length; i++) {
@@ -1239,6 +1764,7 @@
         for (const pts of g.lines) line(pts, z + h, ink(tone, (hot ? 0.6 : 0.34) * a), 1)
         ctx.setLineDash([])
       }
+      drawThings(g.id, z, h / H, (hot ? 0.8 : 0.55) * a)
       ctx.beginPath()
       for (const s of S.idle) {
         const p = P(s[0][0], s[0][1], z + ZF), q = P(s[1][0], s[1][1], z + ZF)
@@ -1249,6 +1775,7 @@
       for (const n of S.list) {
         if (n.hub) continue
         const d = M.rowById[n.d.id] || n.d, c = litOf(n), p = P(n.x, n.y, z + n.z)
+        if (n.lg && lgStorey(n, d, z, a, c)) continue
         line([[n.x, n.y, z], [n.x, n.y, z + n.z]], null, ink('text', 0.16 * a), 1)
         ctx.beginPath(); ctx.arc(p[0], p[1], c ? 3.5 : 2.5, 0, TAU)
         ctx.fillStyle = c ? rgba(c, a) : !d.online ? ink('muted', 0.6 * a) : active(d) ? ink('ok', a) : ink('accent-text', 0.75 * a); ctx.fill()
@@ -1291,6 +1818,7 @@
     // Point at a floor while they are apart (its number in the list, the lowest first).
     function pointAt(i) {
       floorPick = clamp(i, 0, M.floors.length - 1)
+      rgKeep = null      // pointed elsewhere by hand: a satellite kept for the way there (rgGoto) is not brought along
       drawFloorSwitch(); holdView()
       dirty = true
     }
@@ -1308,14 +1836,56 @@
         if (opts.onFloor) opts.onFloor(st.floorId)
       }
       explode(false)
+      // the way to another floor from a satellite (rgGoto): it stays chosen there, its lines fade in anew
+      if (rgKeep) { const k = rgKeep; rgKeep = null; select(k) }
     }
-    // The floor under a point of the canvas while they are apart (its number), or -1.
+    // The floor under a point of the canvas while they are apart (its number), or -1. The floor pointed at comes
+    // first: where two floors cover each other on the screen, a click on the one pointed at opens that one (before
+    // 0.42.0 the upper one won, and a click to confirm the floor chosen with the wheel could open another).
     function floorUnder(x, y) {
-      for (let i = M.floors.length - 1; i >= 0; i--) {
-        const f = M.floors[i], g = M.ghosts.find(o => o.id === f.id), polys = f === M.floor ? M.faces.map(o => o.poly) : g ? g.faces : []
-        if (polys.some(poly => inPoly(poly.map(q => P(q[0], q[1], g ? g.z : 0)), [x, y]))) return i
+      const on = i => {
+        const f = M.floors[i], g = f && M.ghosts.find(o => o.id === f.id), polys = !f ? [] : f === M.floor ? M.faces.map(o => o.poly) : g ? g.faces : []
+        return polys.some(poly => inPoly(poly.map(q => P(q[0], q[1], g ? g.z : 0)), [x, y]))
       }
+      if (on(floorPick)) return floorPick
+      for (let i = M.floors.length - 1; i >= 0; i--) if (on(i)) return i
       return -1
+    }
+    // A tap or a click while the floors are apart (since 0.42.0): on a floor it opens that floor, anywhere else on
+    // the stage the floor pointed at – the click confirms what the wheel, dragging or the arrow keys chose.
+    function rgOpenAt(x, y) {
+      const i = floorUnder(x, y)
+      if (i >= 0 && i !== floorPick) pointAt(i)
+      openFloor()
+    }
+    // Go to another floor from the readout or the scene of a satellite: the floors part, the eye travels there and
+    // they close around it; the satellite stays chosen, so its lines now reach what stands there.
+    function rgGoto(id) {
+      const i = M ? M.floors.findIndex(f => f.id === id) : -1
+      if (i < 0 || M.floors[i] === M.floor) return
+      const keep = st.sel && st.sel.type === 'fact' ? st.sel : null
+      explode(true); pointAt(i)
+      rgKeep = keep
+      setTimeout(() => { if (alive && boomGoal && floorPick === i) openFloor() }, REDUCED ? 0 : 700)
+    }
+    // Build the models of the other floors ahead, one in each quiet moment (since 0.42.0): pulling the floors apart and
+    // the lines of a satellite to another floor then find them ready instead of building all of them in one frame.
+    function rgWarm() {
+      if (rgWarmT || !alive || !M || M.floors.length < 2) return
+      // (a plain timer: Safari has no idle callback, and test_compat bans its name)
+      const later = fn => setTimeout(fn, 1500)
+      // one floor per quiet moment, then the next
+      const step = () => {
+        rgWarmT = 0
+        if (!alive || !M) return
+        const f = M.floors.find(o => o !== M.floor && !subs[o.id])
+        if (!f) return
+        // not while the scene is being turned or zoomed: then the next quiet moment
+        if (performance.now() - touched < 1500 || gesture) { rgWarmT = later(step); return }
+        subOf(f)
+        rgWarm()
+      }
+      rgWarmT = later(step)
     }
 
     /* ----- drawing: devices and hubs */
@@ -1330,6 +1900,65 @@
       else { ctx.fillStyle = cols.length ? rgba(cols[0], 1) : on ? ink('ok', 1) : ink('accent-text', 0.85); ctx.fill() }
       if (on && d.kind === 'media' && d.playing && !REDUCED) {
         for (let k = 0; k < 2; k++) { const f = (now / 1800 + k * 0.5) % 1; disc(x, y, zb, 0.3 + f * 1.4); ctx.strokeStyle = ink('ok', 0.5 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
+      }
+      if (!chosen) return
+      ctx.beginPath(); ctx.arc(p[0], p[1], 10 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
+      ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
+    }
+    /* A lamp as what it is (since 0.42.0; before, a dot on a stem like every device): a pendant on its cord, a ceiling
+       light as a flat disc, a floor lamp on its foot and pole, a light bar as a line of light along its length, a rail
+       with its spots – in the colours it shines while on, plain while off, grey without contact. Whatever hangs below
+       the ceiling hangs on a cord. In the mode "Lampen ausrichten" every lamp is marked; the one chosen shows its way
+       from floor to ceiling. */
+    function lgDrawLamp(n, chosen, now) {
+      const d = n.d, f = n.lg, lamp = lampOn(d), cols = lamp ? HO.lightColors(lamp) : [], z = n.z, zb = n.zb
+      const fill = i => !d.online ? ink('bg', 0.85) : cols.length ? rgba(cols[Math.min(i, cols.length - 1)], 1) : ink('bg', 0.9)
+      const rim = !d.online ? ink('muted', 0.8) : ink('text', lamp ? 0.4 : 0.6)
+      const cord = p => { if (zb + H - z > 0.12) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
+      const flat = (p, r, i) => { disc(p[0], p[1], z, r); ctx.fillStyle = fill(i); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+      if (f.form === 'floor') {
+        disc(f.base[0], f.base[1], zb + ZF, 0.2); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
+        line(roundPath([[f.base[0], f.base[1], zb], [f.base[0], f.base[1], zb + f.z * 0.72], [f.src[0], f.src[1], z]], 0.5), null, rim, 1.5)
+        flat(f.src, f.r, 0)
+      } else if (f.form === 'bar') {
+        cord(f.a); cord(f.b)
+        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), w = clamp(f.r * 2 * a[2], 2, 10)
+        let paint = fill(0)
+        if (cols.length > 1 && d.online) { paint = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); cols.forEach((c, i) => paint.addColorStop(i / (cols.length - 1), rgba(c, 1))) }
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1])
+        if (cols.length && !low) { ctx.strokeStyle = rgba(cols[0], 0.25); ctx.lineWidth = w + 8; ctx.stroke() }
+        ctx.strokeStyle = rim; ctx.lineWidth = w + 2; ctx.stroke()
+        ctx.strokeStyle = paint; ctx.lineWidth = w; ctx.stroke()
+      } else if (f.form === 'spots') {
+        const ends = [f.heads[0], f.heads[f.heads.length - 1]]
+        cord(ends[0]); cord(ends[1])
+        line(ends.map(p => [p[0], p[1], z]), null, rim, 2)
+        f.heads.forEach((p, i) => flat(p, f.r * 0.8, i))
+      } else {
+        cord(f.src)
+        if (f.form === 'ceiling') flat(f.src, f.r, 0)
+        else {
+          // a pendant: a small shade and the bulb under it
+          disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
+          const p = P(f.src[0], f.src[1], z)
+          ctx.beginPath(); ctx.arc(p[0], p[1], lamp ? 4.5 : 3.5, 0, TAU)
+          ctx.fillStyle = fill(0); ctx.fill()
+          if (!cols.length) { ctx.strokeStyle = rim; ctx.lineWidth = 1.5; ctx.stroke() }
+        }
+      }
+      const p = P(f.src[0], f.src[1], z)
+      if (lgMode) {
+        const pick = n.id === lgPick
+        if (pick) {
+          const foot = P(f.src[0], f.src[1], zb), top = P(f.src[0], f.src[1], zb + H)
+          ctx.beginPath(); ctx.moveTo(foot[0], foot[1]); ctx.lineTo(top[0], top[1]); ctx.strokeStyle = ink('accent-text', 0.45); ctx.lineWidth = 1; ctx.stroke()
+          for (const q of [foot, top]) { ctx.beginPath(); ctx.moveTo(q[0] - 6, q[1]); ctx.lineTo(q[0] + 6, q[1]); ctx.stroke() }
+        }
+        if (!pick) ctx.setLineDash([3, 3])
+        ctx.beginPath(); ctx.arc(p[0], p[1], pick ? 15 : 12, 0, TAU); ctx.strokeStyle = ink('accent-text', pick ? 0.95 : 0.6); ctx.lineWidth = 1.5; ctx.stroke()
+        ctx.setLineDash([])
+        return
       }
       if (!chosen) return
       ctx.beginPath(); ctx.arc(p[0], p[1], 10 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
@@ -1384,9 +2013,11 @@
     function drawNodes(now) {
       const depth = n => { const X = n.x - M.cx, Y = n.y - M.cy; return X * syaw + Y * cyaw }
       const chosen = selNode()
+      lgTick()
       M.list.slice().sort((a, b) => depth(a) - depth(b)).forEach(n => {
         if (n.hub) drawHub(n, n === chosen, now)
         else if (n.group) drawGroup(n, n === chosen, now)
+        else if (n.lg) lgDrawLamp(n, n === chosen, now)
         else drawDot(n.x, n.y, n.zb, n.z, n.d, n === chosen, now)
       })
     }
@@ -1516,7 +2147,8 @@
     // The line from what is chosen to its readout – the text belongs to a place in the scene.
     function drawLeader() {
       if (!st.sel || !anchor) return
-      const n = selNode(), f = selFace(), p = n ? P(n.x, n.y, n.z) : f ? P(f.label[0], f.label[1], H) : null
+      const n = selNode(), f = selFace(), t = selThing()
+      const p = n ? P(n.x, n.y, n.z) : f ? P(f.label[0], f.label[1], H) : t ? P(t.x, t.y, t.zb + t.top) : null
       if (!p) return
       const side = anchor.x > p[0] ? anchor.x : anchor.x + anchor.w, y = clamp(p[1], anchor.y + 16, anchor.y + anchor.h - 16)
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(mix(p[0], side, 0.5), y); ctx.lineTo(side, y)
@@ -1527,18 +2159,94 @@
     /* ----- the satellites (since 0.41.0, in place of the capsule at the lower edge): what matters in the home right
        now – lamps that are on, open windows, the power drawn, speakers playing, notices – circles slowly on the
        ring of the day as small buttons (`st.facts`: {id, icon, value, unit, label, tone, title, ids}). Tapping one
-       chooses it: lines run from it to the devices behind its number (`ids`), their data lines glow and the readout
-       lists them; one without devices (home/away, the pinboard) opens its dialog at once (`opts.onFact`). They stand
+       chooses it: lines run from it to the devices behind its number (`ids`), their data lines glow and a slim caption
+       names it – the list of them only on demand (since 0.42.0, ovBrief); one with nothing behind it in the scene
+       (home/away, an update; the pinboard without pinned boards) opens its dialog at once (`opts.onFact`). They stand
        still while one is chosen, while the pointer or the keyboard is on them, and with "reduce motion". */
     const selFact = () => st.sel && st.sel.type === 'fact' ? st.facts.find(f => f.id === st.sel.id) || null : null
-    // The nodes of the floor shown that stand for the devices behind the chosen satellite.
-    function factNodes() {
-      const f = selFact(), out = []
+    // The nodes of the floor shown that stand for the devices behind the chosen satellite (or the one given).
+    function factNodes(fact) {
+      const f = fact || selFact(), out = []
       for (const id of f && M ? f.ids : []) {
         const n = M.nodes[id] || M.memberOf[id]
         if (n && out.indexOf(n) < 0) out.push(n)
       }
       return out
+    }
+    /* Where what stands behind a satellite stands in space (since 0.42.0). A device of the floor shown is its node; a
+       device of another floor – a notice of a watcher about a radiator upstairs – stands at its place on that floor
+       (rgWhere), and a board of the pinboard at the thing it is pinned to (rgThings). A target: {id, x, y, z, zb (the
+       height of its floor), far (that floor, or null), name, board}. Worked out again only when the satellite, its
+       devices, the model or the models of the other floors changed. */
+    function rgTargets(f) {
+      if (!f || !M) return []
+      const key = [f.id, f.ids.join(), (f.boards || []).join(), Object.keys(subs).join()].join('|')
+      if (rgSeen && rgSeen.M === M && rgSeen.key === key) return rgSeen.out
+      const out = [], used = []
+      for (const id of f.ids) {
+        const n = M.nodes[id] || M.memberOf[id], d = M.rowById[id]
+        if (n && !n.zb) {
+          if (used.indexOf(n) < 0) { used.push(n); out.push({ id: n.id, x: n.x, y: n.y, z: n.z, zb: 0, far: null, name: n.group ? n.group.name || '' : n.d.name }) }
+          continue
+        }
+        const w = rgWhere(id)
+        if (w && d) out.push({ id, x: w.x, y: w.y, z: w.z, zb: w.zb, far: w.f, name: d.name })
+      }
+      const boards = f.boards || []
+      if (boards.length) for (const t of rgThings()) if (boards.indexOf(t.board) >= 0) out.push(t)
+      rgSeen = { M, key, out }
+      return out
+    }
+    // The height of a floor above the one shown.
+    const rgLevel = f => ((f.level || 0) - (M.floor.level || 0)) * STOREY
+    // Where a device stands on another floor: that floor, its place and its height – from the model of that floor
+    // when it is built (rgWarm), else straight from the plan (in a window or a door it sits in the opening, a member
+    // of a group at the group), so that nothing has to be built for it in the middle of a frame.
+    function rgWhere(id) {
+      for (const f of M.floors) {
+        if (f === M.floor) continue
+        const zb = rgLevel(f), S = subs[f.id], n = S && (S.nodes[id] || S.memberOf[id])
+        if (n && !n.zb) return { f, x: n.x, y: n.y, zb, z: zb + n.z }
+        const q = (f.devices || {})[id], g = !q && (f.groups || []).find(o => (o.members || []).indexOf(id) >= 0)
+        if (!q && !g) continue
+        const d = M.rowById[id] || {}
+        let x = g ? +g.x || 0 : +q.x || 0, y = g ? +g.y || 0 : +q.y || 0, dock = false
+        for (const o of q ? f.openings || [] : []) {
+          const ids = o && o.a && o.b ? (o.device_id ? [o.device_id] : []).concat(o.extra_ids || []) : [], k = ids.indexOf(id)
+          if (k >= 0) { const t = (k + 1) / (ids.length + 1); x = mix(o.a[0], o.b[0], t); y = mix(o.a[1], o.b[1], t); dock = true }
+        }
+        // a lamp of its own at the height of its form, as buildNodes sets it – the line does not jump once the model is built
+        const h = g ? 1.3 : d.hub ? (d.core ? 0.9 : 0.6) : d.kind === 'light' && !dock ? lgFixture(q, x, y).z : HEIGHT[d.kind] || 1.1
+        return { f, x, y, zb, z: zb + h }
+      }
+      return null
+    }
+    /* The things that carry a board of the pinboard, on every floor: from `M.things` (spatial_things.js – {id, floor
+       (id of its floor), x, y, top (its height above its floor), board, name, …}); without them from the Objekte of
+       the plan that carry a board. */
+    function rgThings() {
+      const out = [], done = {}
+      // one thing with a board as a target, once
+      const add = (t, f) => {
+        if (!t || !t.board || !f || done[t.id]) return
+        done[t.id] = 1
+        const zb = rgLevel(f), top = t.top != null ? +t.top : t.h != null ? +t.h : 1.2
+        out.push({ id: t.id, x: +t.x || 0, y: +t.y || 0, z: zb + top, zb, far: f === M.floor ? null : f, name: t.name || 'Objekt', board: t.board })
+      }
+      // the things of the model hold every floor (HO.spatialThings.collect); without them the Objekte of the plan
+      const floorOf = id => M.floors.find(f => f.id === id) || null
+      if (HO.spatialThings && M.things) for (const t of M.things) add(t, t.floor ? floorOf(t.floor) : M.floor)
+      else for (const f of M.floors) for (const l of f.loads || []) if (l && l.board && l.x != null) add({ id: l.id, x: l.x, y: l.y, board: l.board, name: l.name }, f)
+      return out
+    }
+    // Can a satellite be chosen – does something stand behind it in the scene –, or does it open its dialog at once?
+    const rgReach = f => !!f && (f.ids.length > 0 || rgTargets(f).length > 0)
+    // The lines of a satellite fade (since 0.42.0; before, dots ran along them): the one let go fades out from where
+    // its lines stood, the one chosen fades in. With reduced motion both happen at once.
+    function rgTurn(was) {
+      const now = performance.now(), f = selFact()
+      if (was && (!f || f.id !== was.id)) rgGone = REDUCED ? null : { id: was.id, f: was, targets: rgTargets(was), at: now }
+      rgShow = f ? (was && was.id === f.id && rgShow ? rgShow : { id: f.id, at: now }) : null
     }
     // Bring the satellites up to date. While the same ones stand there, each button keeps its place in the page and
     // only its content changes – a figure that counts (the power drawn) must not replace the button under a finger.
@@ -1553,8 +2261,10 @@
         if (b.dataset.spHtml !== html) { b.innerHTML = html; b.dataset.spHtml = html }
         b.title = f.title || f.label
         b.setAttribute('aria-label', f.label + (f.value ? ': ' + f.value : ''))
-        if (f.ids.length) b.setAttribute('aria-pressed', f === chosen); else b.removeAttribute('aria-pressed')
+        if (rgReach(f)) b.setAttribute('aria-pressed', f === chosen); else b.removeAttribute('aria-pressed')
       })
+      // (called with every new model and every choice: the models of the other floors get built ahead meanwhile)
+      rgWarm()
     }
     // Put the satellites on the ring of the day, evenly around it; they move on a little with every frame and turn
     // with the scene. One that would leave the frame stays at its edge, so that it can always be tapped.
@@ -1563,29 +2273,115 @@
       satLast = now
       if (!n) return
       if (!REDUCED && !satHold && !selFact() && !boomGoal) spin += dt / 1000 * TAU / 240
-      const top = typeof opts.pad === 'function' ? opts.pad().top : 60
+      // (above the caption of a satellite, since 0.42.0 – not named `lift`: that is the height the eye follows, read by P)
+      const top = typeof opts.pad === 'function' ? opts.pad().top : 60, clear = ovRaise(dt)
       for (let i = 0; i < n; i++) {
         const b = sats.children[i], a = spin + i / n * TAU, q = P(M.cx + Math.cos(a) * M.ring, M.cy + Math.sin(a) * M.ring, 0)
-        const x = clamp(q[0], 34, W - 34), y = clamp(q[1], top + 26, Ht - 30)
+        const x = clamp(q[0], 34, W - 34), y = clamp(q[1], top + 26, Ht - 30 - clear)
         satAt[b.dataset.spFact] = [x, y]
         b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`
       }
     }
-    // The lines from the chosen satellite to its devices: an arc to each, a ring around it and a dot on its way there.
+    // A duration of the stylesheet in milliseconds (the tokens --t-move, --t-value), with a fallback.
+    function rgMs(name, fall) {
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim(), n = parseFloat(v)
+      return isNaN(n) || n <= 0 ? fall : /ms$/.test(v) ? n : n * 1000     // (never 0: the fade divides by it)
+    }
+    const RG_IN = rgMs('t-value', 400), RG_OUT = rgMs('t-move', 200)
+    /* The lines from the chosen satellite to what stands behind it (since 0.42.0 without the dots that ran along
+       them): an arc to each target and a ring around it. They fade in when the satellite is chosen – the near ones
+       first, each a little after the one before – and fade out when it is let go; with reduced motion at once. A
+       target on another floor is marked where it stands there: that floor's outline comes forward, a stem rises
+       from its floor to the place, and its name stands beside it with the floor; a thing with a board says its name. */
     function drawFactLines(now) {
       const f = selFact(), from = f && satAt[f.id]
-      if (!from) return
-      const tone = f.tone === 'warn' ? 'warn' : 'accent-text'
-      factNodes().forEach((n, i) => {
-        const p = P(n.x, n.y, n.z), mx = mix(from[0], p[0], 0.5), my = Math.min(from[1], p[1]) - 40
+      if (f && (!rgShow || rgShow.id !== f.id)) rgShow = { id: f.id, at: now }
+      ctx.save()
+      ctx.font = '600 11px ' + family; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineCap = 'round'
+      if (from) {
+        const t0 = rgShow.at, list = rgTargets(f).map(t => ({ t, p: P(t.x, t.y, t.z) }))
+        list.sort((a, b) => Math.hypot(a.p[0] - from[0], a.p[1] - from[1]) - Math.hypot(b.p[0] - from[0], b.p[1] - from[1]))
+        rgLines(f, list, from, (k) => {
+          if (REDUCED) return 1
+          const u = clamp((now - t0 - Math.min(k * 45, 270)) / RG_IN, 0, 1)
+          return u * u * (3 - 2 * u)
+        })
+        if (!REDUCED && now - t0 < RG_IN + 300) dirty = true
+      }
+      if (rgGone) {
+        const u = clamp((now - rgGone.at) / RG_OUT, 0, 1), back = satAt[rgGone.id]
+        if (u >= 1 || !back) rgGone = null
+        else { rgLines(rgGone.f, rgGone.targets.map(t => ({ t, p: P(t.x, t.y, t.z) })), back, () => 1 - u); dirty = true }
+      }
+      ctx.restore()
+    }
+    // Draw the lines of a satellite to its targets ([{t, p}], p projected), each with its own strength (0…1).
+    function rgLines(f, list, from, alpha) {
+      const tone = f.tone === 'warn' ? 'warn' : 'accent-text', top = typeof opts.pad === 'function' ? opts.pad().top : 60, lit = {}
+      list.forEach((o, k) => {
+        const a = alpha(k), t = o.t, p = o.p
+        if (a <= 0.004) return
+        const mx = mix(from[0], p[0], 0.5), my = Math.min(from[1], p[1]) - 40
         ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.quadraticCurveTo(mx, my, p[0], p[1])
-        ctx.strokeStyle = ink(tone, 0.55); ctx.lineWidth = 1; ctx.stroke()
-        ctx.beginPath(); ctx.arc(p[0], p[1], 8, 0, TAU); ctx.strokeStyle = ink(tone, 0.9); ctx.lineWidth = 1.5; ctx.stroke()
-        if (REDUCED) return
-        const t = (now / 1400 + i * 0.37) % 1, u = 1 - t
-        ctx.beginPath(); ctx.arc(u * u * from[0] + 2 * u * t * mx + t * t * p[0], u * u * from[1] + 2 * u * t * my + t * t * p[1], 2.5, 0, TAU)
-        ctx.fillStyle = ink(tone, 1); ctx.fill()
+        ctx.strokeStyle = ink(tone, 0.55 * a); ctx.lineWidth = 1; ctx.stroke()
+        ctx.beginPath(); ctx.arc(p[0], p[1], 8, 0, TAU); ctx.strokeStyle = ink(tone, 0.9 * a); ctx.lineWidth = 1.5; ctx.stroke()
+        if (t.far) {
+          // the floor it stands on comes forward (once), the place is marked on it, the stem rises to the target
+          const g = !lit[t.far.id] && M.ghosts.find(o2 => o2.id === t.far.id)
+          if (g) { lit[t.far.id] = 1; for (const pts of g.lines) line(pts, g.z, ink(tone, 0.4 * a * (1 - boom)), 1) }
+          disc(t.x, t.y, t.zb + ZF, 0.45); ctx.strokeStyle = ink(tone, 0.8 * a); ctx.lineWidth = 1; ctx.stroke()
+          line([[t.x, t.y, t.zb + ZF], [t.x, t.y, t.z]], null, ink(tone, 0.5 * a), 1)
+        }
+        if (!t.far && !t.board) return
+        const x = clamp(p[0], 70, W - 70), y = clamp(p[1] - 18, top + 14, Ht - 14)
+        ctx.fillStyle = ink('text', 0.95 * a)
+        ctx.fillText(t.far ? `${t.name} · ${t.far.short || t.far.label}` : t.name, x, y)
       })
+    }
+    // A tap in the scene while a satellite is chosen: on a target of another floor it leads to that floor, on a thing
+    // with a board it chooses the thing (or, without the things of the scene, opens the board). True when taken.
+    function rgTap(x, y) {
+      const f = selFact()
+      if (!f) return false
+      let best = null, bd = 22
+      for (const t of rgTargets(f)) {
+        if (!t.far && !t.board) continue
+        const p = P(t.x, t.y, t.z), d = Math.hypot(p[0] - x, p[1] - y)
+        if (d < bd) { bd = d; best = t }
+      }
+      if (!best) return false
+      if (best.far) rgGoto(best.far.id)
+      else if ((M.things || []).some(o => o.id === best.id)) select({ type: 'thing', id: best.id })   // its readout lists the entries
+      else if (HO.memos && HO.memos.sheet) HO.memos.sheet(best.board)
+      return true
+    }
+    // The rows of the readout of a satellite for devices that do not stand on the floor shown (since 0.42.0): by
+    // floor, each floor named with the way there („Stockwerk öffnen“), then those that stand nowhere in the plan.
+    // Returns {html, lost (how many stand nowhere)}.
+    function rgFarHTML(list) {
+      const by = {}, lost = []
+      for (const d of list) { const w = rgWhere(d.id); if (w) (by[w.f.id] = by[w.f.id] || { f: w.f, rows: [] }).rows.push(d); else lost.push(d) }
+      const html = M.floors.filter(f => by[f.id]).map(f => {
+        const n = by[f.id].rows.length
+        return `<div class="sp-row"><button type="button" class="sp-row-main" data-sp-goto="${HO.esc(f.id)}" title="Stockwerk öffnen">
+            ${HO.icon('layers', 'sm')}<span>${HO.esc(f.label)}</span><small>${n === 1 ? 'Ein Gerät' : n + ' Geräte'} dort · Stockwerk öffnen</small></button></div>
+          ${by[f.id].rows.map(rowHTML).join('')}`
+      }).join('') + lost.map(rowHTML).join('')
+      return { html, lost: lost.length }
+    }
+    // The boards of the pinboard behind a satellite (the pinboard, since 0.42.0): each with what is open and new on it
+    // and the thing it is pinned to; a tap opens the board. A private entry never shows its text here.
+    function rgBoardsHTML(f) {
+      const Mm = HO.memos, things = (f.boards || []).length ? rgThings() : []
+      if (!Mm || !Mm.data) return ''
+      return (f.boards || []).map(id => {
+        const b = Mm.board(id)
+        if (!b) return ''
+        const open = Mm.openOf(b).length, news = Mm.unread(id), t = things.find(o => o.board === id)
+        const at = t ? ` · ${HO.esc(t.name)}${t.far ? ' (' + HO.esc(t.far.label) + ')' : ''}` : ''
+        return `<div class="sp-row"><button type="button" class="sp-row-main" data-sp-board="${HO.esc(id)}" title="Board öffnen">
+          ${HO.icon(Mm.icon(b), 'sm')}<span>${HO.esc(b.name)}</span><small>${open} offen${news ? ` · ${news} neu` : ''}${at}</small></button></div>`
+      }).join('')
     }
 
     /* ----- the frame: camera, then everything back to front */
@@ -1598,7 +2394,7 @@
       const idle = !REDUCED && now - touched >= 8000
       if (idle) driftT += dt
       drift = idle ? Math.sin(driftT / 9000) * 0.14 : 0
-      const wide = st.sel && !phone() ? Math.min(170, W * 0.14) : 0
+      const wide = ovShown && !phone() ? Math.min(170, W * 0.14) : 0     // room for the readout – not for the caption of a satellite (since 0.42.0)
       const before = cam.yaw + cam.el + cam.zoom + cam.tx + cam.ty + shift + boom + lift + fresh
       fresh = REDUCED || fresh > 0.998 ? 1 : mix(fresh, 1, 1 - Math.pow(0.03, dt / 1000))
       // apart, the eye rests at the middle of the stack and leans a little towards the floor pointed at
@@ -1618,14 +2414,19 @@
       if (!M) return
       frameView()
       ctx.font = '600 11px ' + family; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      if (wx) wx.ground(now)     // the weather on the ground (since 0.42.0), then the ring of the day on it
       drawGround(now)
       drawGhosts(-1)
+      if (wx) wx.back()          // what of the weather lies behind the home
       // on a floor just opened the light, the lines and the devices fade in while the walls grow (`fresh`)
       drawFloors(); ctx.globalAlpha = fresh; drawLights(now); ctx.globalAlpha = 1
-      drawWalls(); ctx.globalAlpha = fresh; drawGlow(); drawOpenings(now); drawColumns(); drawWind(now)
+      if (wx) wx.inside(fresh)   // sun, moon and sky through the windows
+      drawWalls(); ctx.globalAlpha = fresh; drawThings(M.floor.id, 0, 1, 1); drawGlow(); drawOpenings(now); drawColumns(); drawWind(now)
       drawTraces(now); drawNodes(now); drawTraffic(now)
       ctx.globalAlpha = 1
-      drawSpine(now); drawGhosts(1); drawComets(now); drawLeader()
+      drawSpine(now); drawGhosts(1)
+      if (wx) wx.front()         // what of the weather lies in front of the home and above it
+      drawComets(now); drawLeader()
       placeSats(now); placeTags(); drawFactLines(now)
       drawLabels(false)
     }
@@ -1638,7 +2439,8 @@
       const dt = Math.min(100, now - last); last = now
       const moved = M ? moveCamera(now, dt) : false
       if (now > instAt) drawInst()
-      if (REDUCED && !moved && !dirty && !packets.length && !pulses.length) return     // (no comets fly without motion)
+      // (no comets fly without motion; the weather stands then – only a preview chosen anew is drawn)
+      if (REDUCED && !moved && !dirty && !packets.length && !pulses.length && !(wx && wx.stale())) return
       if (low && !dirty && now - lastDraw < 32) return
       lastDraw = now; dirty = false
       rollFigure(dt)
@@ -1756,13 +2558,15 @@
     function readHTML() {
       const f = selFace(), n = selNode(), close = `<button type="button" class="btn-icon sm plain" data-sp-close aria-label="Auswahl aufheben">${HO.icon('x', 'sm')}</button>`
       const head = (cap, name) => `<div class="sp-read-head"><div><span class="sp-cap">${cap}</span><h3>${HO.esc(name)}</h3></div>${close}</div>`
-      const fact = selFact()
+      const fact = selFact(), thing = selThing()
+      if (thing) return HO.spatialThings.readHTML(thing, { head, row: rowHTML, rows: M.rowById })
       if (fact) {
         const rows = fact.ids.map(id => M.rowById[id]).filter(Boolean).sort((a, b) => HO.byName(a.name, b.name))
-        const far = rows.filter(d => !(M.nodes[d.id] || M.memberOf[d.id])).length
-        return `${head('Jetzt', fact.label)}<div class="sp-facts"><div class="${fact.tone === 'warn' ? 'warn' : ''}"><b>${HO.esc(fact.value)}</b><span>${HO.esc(fact.unit || 'gesamt')}</span></div></div>
-          <div class="sp-rows">${rows.map(rowHTML).join('')}</div>
-          ${far ? `<p class="small muted m0 mt8">${far === 1 ? 'Ein Gerät steht' : far + ' Geräte stehen'} auf einem anderen Stockwerk oder nicht im Grundriss.</p>` : ''}
+        // the devices of this floor first, then those of the other floors by floor (since 0.42.0), each floor with its way there
+        const near = rows.filter(d => { const n = M.nodes[d.id] || M.memberOf[d.id]; return !!n && !n.zb }), away = rgFarHTML(rows.filter(d => near.indexOf(d) < 0))
+        return `${ovHead(fact)}<div class="sp-facts"><div class="${fact.tone === 'warn' ? 'warn' : ''}"><b>${HO.esc(fact.value)}</b><span>${HO.esc(fact.unit || 'gesamt')}</span></div></div>
+          <div class="sp-rows">${near.map(rowHTML).join('')}${away.html}${rgBoardsHTML(fact)}</div>
+          ${away.lost ? `<p class="small muted m0 mt8">${away.lost === 1 ? 'Ein Gerät steht' : away.lost + ' Geräte stehen'} nicht im Grundriss.</p>` : ''}
           <button type="button" class="btn sm mt10" data-sp-more="${HO.esc(fact.id)}">${HO.icon(fact.icon, 'sm')} Alle anzeigen</button>`
       }
       if (f) {
@@ -1800,16 +2604,97 @@
       }
       return ''
     }
-    // Show or hide the readout and remember where it stands (the leader line ends at its edge).
+    // Show or hide the readout and remember where it stands (the leader line ends at its edge). A chosen satellite
+    // shows its caption and – only once "Liste" is open – the readout (since 0.42.0, ovBrief).
     function drawRead() {
-      const html = M && st.sel ? readHTML() : ''
-      if (!html && st.sel) st.sel = null
+      const fact = M && st.sel ? selFact() : null, brief = !!fact && !ovOpen(fact), was = document.activeElement
+      const html = M && st.sel && !brief ? readHTML() : ''
+      if (!html && st.sel && !brief) st.sel = null
       read.classList.toggle('hidden', !html)
       if (html) HO.setHTML(read, html)
       el.classList.toggle('sp-focus', !!html)
+      ovShown = !!html
+      ovBrief(st.sel ? fact : null, was)
       const box = html && read.getBoundingClientRect(), frame = html && el.getBoundingClientRect()
       anchor = html ? { x: box.left - frame.left, y: box.top - frame.top, w: box.width, h: box.height } : null
     }
+    /* ----- the caption of a chosen satellite (since 0.42.0, wish of the operator: "When I click a satellite I want to
+       see the effects without the overlay too" – on a phone the readout covered nearly all of the scene). Choosing a
+       satellite shows its lines and the glowing data lines with the scene free: a slim group at the lower edge
+       (`.sp-brief`: its symbol, what is chosen and its figure, "Liste", ✕) instead of the readout. "Liste" opens the
+       readout with the rows as before and folds it away again – so do the chevron in its head and, on a phone, its
+       grip. Open or folded is kept while the satellite stays chosen, also on the way to another floor (`ovList`); a
+       satellite tapped anew starts folded. The satellites keep above the caption (`ovRaise`), and the scene makes
+       room on a wide screen only for the open readout (`ovShown`). A room, a device, a group, a hub or a thing keep
+       their readout as it is: there the readout is what the tap is for (state, switch, the way to the dialog). */
+    const ovBox = document.createElement('div'), ovId = 'spRead' + Date.now().toString(36)
+    ovBox.className = 'sp-brief hidden'
+    ovBox.setAttribute('role', 'group')
+    el.insertBefore(ovBox, read)     // before the readout: from "Liste" the keyboard goes on into the list
+    read.id = ovId
+    let ovList = null       // the list of the satellite chosen: {id, open}
+    let ovFor = ''          // the satellite (and its symbol) the caption was written for
+    let ovShown = false     // the readout stands open
+    let ovTop = null, ovLift = 0   // the upper edge of the caption in the frame (null = none); how far the satellites keep above the lower edge
+    // Is the list of this chosen satellite open?
+    const ovOpen = f => !!f && !!ovList && ovList.id === f.id && ovList.open
+    // The head of the readout of a satellite: the grip (phone) and – instead of ✕, which stands in the caption – the
+    // chevron that folds the list away.
+    const ovHead = f => `<div class="pull-grip" aria-hidden="true"></div><div class="sp-read-head"><div><span class="sp-cap">Jetzt</span><h3>${HO.esc(f.label)}</h3></div>
+      <button type="button" class="btn-icon sm plain sp-fold" data-ov-list aria-expanded="true" aria-label="Liste einklappen" title="Liste einklappen">${HO.icon('chevron', 'sm')}</button></div>`
+    // Bring the caption up to date (from drawRead; `was` = the focus before): written anew only for another satellite –
+    // its text and the state of "Liste" change in place, so that a counting figure never takes a button from under a
+    // finger. The keyboard focus does not fall out: from a list folded away it goes to "Liste", from a choice let go
+    // to its satellite.
+    function ovBrief(f, was) {
+      const key = f ? f.id + '|' + f.icon : '', gone = ovFor.split('|')[0]
+      const inBox = !!was && ovBox.contains(was), inRead = !!was && was !== read && read.contains(was)
+      if (key !== ovFor) {
+        ovFor = key
+        ovBox.innerHTML = !f ? '' : `<span class="sp-brief-ic">${HO.icon(f.icon, 'sm')}</span><span class="sp-brief-txt"><b></b><span></span></span>
+          <button type="button" class="cp-glyph sp-brief-list" data-ov-list aria-expanded="false" aria-controls="${ovId}">${HO.icon('chevron', 'sm')}<span>Liste</span></button>
+          <button type="button" class="cp-glyph sp-brief-x" data-sp-close aria-label="Auswahl aufheben" title="Auswahl aufheben">${HO.icon('x', 'sm')}</button>`
+      }
+      ovBox.classList.toggle('hidden', !f)
+      el.classList.toggle('sp-brief-on', !!f)
+      ovTop = null
+      if (f) {
+        const name = ovBox.querySelector('.sp-brief-txt b'), fig = ovBox.querySelector('.sp-brief-txt span'), list = ovBox.querySelector('[data-ov-list]')
+        const value = [f.value, f.unit].filter(Boolean).join(' '), open = String(ovOpen(f))
+        if (name.textContent !== f.label) name.textContent = f.label
+        if (fig.textContent !== value) fig.textContent = value
+        if (list.getAttribute('aria-expanded') !== open) list.setAttribute('aria-expanded', open)
+        list.title = open === 'true' ? 'Liste einklappen' : 'Liste zeigen'
+        ovBox.setAttribute('aria-label', 'Auswahl: ' + f.label)
+        ovBox.classList.toggle('lit', f.tone === 'lit'); ovBox.classList.toggle('warn', f.tone === 'warn')
+        const box = ovBox.getBoundingClientRect(), frame = el.getBoundingClientRect()
+        if (box.height) ovTop = box.top - frame.top
+      }
+      dirty = true
+      const lost = (inBox && (!f || !ovBox.contains(was))) || (inRead && read.classList.contains('hidden'))
+      if (!lost || boomGoal) return
+      const to = f ? ovBox.querySelector('[data-ov-list]') : Array.prototype.find.call(sats.children, b => b.dataset.spFact === gone)
+      if (to) to.focus()
+    }
+    // Open the list of the chosen satellite or fold it away (`open` omitted: the other way round).
+    function ovToggle(open) {
+      const f = selFact()
+      if (!f) return
+      ovList = { id: f.id, open: open == null ? !ovOpen(f) : !!open }
+      drawRead()
+    }
+    // How far the satellites keep above the lower edge of the frame: clear of the caption while it stands there (none
+    // hides under it – the chosen one least of all), easing there and back; at once with reduced motion.
+    function ovRaise(dt) {
+      const want = ovTop == null ? 0 : Math.max(0, Ht - 30 - (ovTop - 28))
+      if (Math.abs(want - ovLift) < 0.5) ovLift = want
+      else { ovLift = REDUCED ? want : mix(ovLift, want, 1 - Math.pow(0.002, dt / 1000)); dirty = true }
+      return ovLift
+    }
+    ovBox.addEventListener('click', e => { if (e.target.closest('[data-ov-list]')) ovToggle() })
+    read.addEventListener('click', e => { if (e.target.closest('[data-ov-list]')) ovToggle(false) })
+    // on a phone the open list is pulled down at its grip to fold it away
+    if (HO.pullToClose) HO.pullToClose(read, { panel: () => read, grip: '.pull-grip', close: () => { read.style.transform = ''; ovToggle(false) } })
     // The floors, when the home has more than one: a small switch at the edge.
     function drawFloorSwitch() {
       const list = M ? M.floors : []
@@ -1819,13 +2704,217 @@
         <div class="seg" role="group" aria-label="Stockwerk">${list.slice().reverse().map(f =>
         `<button type="button" data-sp-floor="${HO.esc(f.id)}" class="${f === now ? 'active' : ''}" aria-pressed="${f === now}" title="${HO.esc(f.label)}">${HO.esc(f.short)}</button>`).join('')}</div>`)
     }
-    // A hint when the data lines are missing: ComfyOS has no place on the plan yet.
+    // A hint when the data lines are missing: ComfyOS has no place on the plan yet. While the floors are apart it says
+    // how to choose one and open it – with a mouse by clicking (or Enter), on a touch screen by tapping.
     function drawHint() {
-      const missing = M && !M.nodes[HO.hubs.CORE]
+      const missing = M && !M.nodes[HO.hubs.CORE], mouse = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches)
       hint.classList.toggle('hidden', !missing && !boomGoal)
-      if (boomGoal) hint.textContent = 'Stockwerk wählen: scrollen oder ziehen – antippen öffnet es.'
+      if (boomGoal) hint.textContent = mouse ? 'Stockwerk wählen: scrollen, ziehen oder Pfeiltasten. Klick auf ein Stockwerk öffnet es, Klick daneben oder Enter das gewählte.' : 'Stockwerk wählen: nach oben oder unten ziehen. Tipp auf ein Stockwerk öffnet es, daneben das gewählte.'
       else if (missing) hint.textContent = 'Für die Datenwege: „ComfyOS“ und deine Hubs im Grundriss-Editor platzieren.'
     }
+
+    /* ----- lamps: the mode "Lampen ausrichten" (since 0.42.0, wish of the operator: set the height of single lamps).
+       The round button at the lower left edge turns it on: the lamps of the floor shown are marked, a tap on one (or
+       the list) chooses it, and − / + (5 cm), the slider or – with the mouse or a pen – dragging the lamp up and down
+       set its height between floor and ceiling; fixture and light follow at once. "Fertig" (or the button again)
+       stores the heights in the plan (`devices[id].height`, metres – the standard of the form is not stored) through
+       the floor plan route, "Abbrechen" and Escape put them back. Pulling the floors apart ends the mode with "Fertig". */
+    const lgBox = document.createElement('div')
+    lgBox.className = 'sp-lg'
+    el.appendChild(lgBox)
+    let lgMode = false, lgPick = null, lgSig = '', lgDrag = null, lgBusy = false, lgModel = null, lgApart = false
+    let lgSet = {}     // the heights changed in this round: device id → {floor, metres} (metres null = the standard)
+    // The lamps of the floor shown that have a place of their own (a lamp in a group or at a window has no height).
+    const lgLamps = () => M ? M.list.filter(n => n.lg && !n.zb) : []
+    // A height as the panel shows it: "1,85 m".
+    const lgText = metres => metres.toFixed(2).replace('.', ',') + '\u00a0m'
+    // The note under the slider: a height of its own or the standard of its form, and where the ceiling is.
+    const lgNote = n => (n.lg.custom ? 'Eigene Höhe' : 'Standardhöhe') + ' · Decke bei ' + lgText(LG_ROOM_M)
+    // The button and – in the mode – the panel above it.
+    function lgHTML(lamps, n) {
+      const btn = `<button type="button" class="btn-icon sp-lg-btn ${lgMode ? 'on' : ''}" data-sp-lg="toggle" aria-pressed="${lgMode}"
+        aria-label="Lampen ausrichten" title="Lampen ausrichten">${HO.icon('edit')}</button>`
+      if (!lgMode) return btn
+      const list = `<select data-sp-lg="pick" aria-label="Lampe"><option value="">Lampe wählen …</option>${lamps.map(x =>
+        `<option value="${HO.esc(x.id)}" ${x === n ? 'selected' : ''}>${HO.esc(x.d.name || 'Lampe')}</option>`).join('')}</select>`
+      const body = !n ? '<p class="sp-lg-hint">Tippe eine Lampe an oder wähle sie aus der Liste.</p>'
+        : `<div class="stepper"><button type="button" class="btn-icon" data-sp-lg="down" aria-label="Tiefer">${HO.icon('minus')}</button>
+          <span class="val" data-sp-lg="value">${lgText(n.lg.metres)}</span>
+          <button type="button" class="btn-icon" data-sp-lg="up" aria-label="Höher">${HO.icon('plus')}</button></div>
+        <input type="range" data-sp-lg="range" min="${Math.round(LG_MIN_M * 100)}" max="${Math.round(LG_ROOM_M * 100)}" step="5"
+          value="${Math.round(n.lg.metres * 100)}" aria-label="Höhe über dem Boden in Zentimetern">
+        <p class="sp-lg-hint" data-sp-lg="note">${lgNote(n)}</p>
+        <button type="button" class="btn sm ghost ${n.lg.custom ? '' : 'hidden'}" data-sp-lg="std">Zurücksetzen</button>`
+      return `${btn}<div class="sp-lg-panel" role="group" aria-label="Lampen ausrichten"><span class="sp-cap">Lampen ausrichten</span>${list}${body}
+        <div class="sp-lg-foot"><button type="button" class="btn ghost" data-sp-lg="cancel">Abbrechen</button>
+          <button type="button" class="btn primary" data-sp-lg="done">Fertig</button></div></div>`
+    }
+    // Bring the button and the panel up to date (after every build and every change of a height): written anew only
+    // when the mode, the lamps or the lamp chosen changed – the figure and the slider change in place, so that a
+    // slider being dragged is never taken from under the finger. A model built anew meanwhile gets the heights of this
+    // round back.
+    function lgSync() {
+      if (M && lgModel !== M) {
+        lgModel = M
+        for (const id of Object.keys(lgSet)) { const n = M.nodes[id]; if (n && n.lg && lgSet[id].floor === M.floor.id) lgFix(n, lgSet[id].metres) }
+      }
+      const lamps = lgLamps()
+      if (lgPick && !lamps.some(x => x.id === lgPick)) lgPick = null
+      // (whether the height is its own changes the note and "Zurücksetzen" in place too: a slider crossing the
+      // standard must not be written anew under the finger)
+      const n = lgPick ? M.nodes[lgPick] : null, sig = [lgMode, lamps.map(x => x.id + ':' + (x.d.name || '')).join(), lgPick].join('|')
+      el.classList.toggle('sp-lg-on', lgMode)
+      if (sig !== lgSig) {
+        const was = lgBox.contains(document.activeElement) ? document.activeElement.getAttribute('data-sp-lg') : null
+        lgSig = sig
+        HO.setHTML(lgBox, lamps.length || lgMode ? lgHTML(lamps, n) : '')
+        const back = was && lgBox.querySelector(`[data-sp-lg="${was}"]`)
+        if (back) back.focus()
+      }
+      if (!n) return
+      const v = lgBox.querySelector('[data-sp-lg="value"]'), r = lgBox.querySelector('[data-sp-lg="range"]'), cm = Math.round(n.lg.metres * 100)
+      if (v && v.textContent !== lgText(n.lg.metres)) v.textContent = lgText(n.lg.metres)
+      if (r && Math.abs(+r.value - cm) >= 5) r.value = cm
+      const note = lgBox.querySelector('[data-sp-lg="note"]'), std = lgBox.querySelector('[data-sp-lg="std"]')
+      if (note && note.textContent !== lgNote(n)) note.textContent = lgNote(n)
+      if (std && std.classList.contains('hidden') === n.lg.custom) {
+        if (!n.lg.custom && document.activeElement === std && r) r.focus()     // the focus does not fall out of the panel
+        std.classList.toggle('hidden', !n.lg.custom)
+      }
+    }
+    // Put a lamp at a height (metres; null = the standard of its form) – only in the scene.
+    function lgFix(n, metres) {
+      const q = Object.assign({}, n.lgAt)
+      if (metres == null) delete q.height; else q.height = metres
+      lgFit(n, q)
+      if (n.path && n.path.pts[0]) n.path.pts[0][2] = n.z     // its line starts at the lamp
+      dirty = true
+    }
+    // Set the height of the lamp chosen: rounded to a centimetre, between floor and ceiling; the standard of its form
+    // counts as no height of its own.
+    function lgHeight(n, metres) {
+      if (lgBusy) return     // (not while "Fertig" saves: the change would be dropped unseen)
+      let v = metres == null ? null : clamp(Math.round(metres * 100) / 100, LG_MIN_M, LG_ROOM_M)
+      if (v != null && Math.abs(v - n.lg.std) < 0.005) v = null
+      lgSet[n.id] = { floor: M.floor.id, metres: v }
+      lgFix(n, v)
+      lgSync()
+    }
+    // Choose a lamp (or none).
+    function lgChoose(id) {
+      lgPick = id || null
+      lgSync(); dirty = true
+    }
+    // Turn the mode on: nothing chosen in the scene, the lamps marked.
+    function lgStart() {
+      if (!M || boomGoal || lgBusy) return
+      lgMode = true; lgSet = {}; lgPick = null
+      if (st.sel) select(null)
+      lgSync(); dirty = true
+    }
+    // Leave the mode; without `kept` the heights of this round go back to what the plan holds.
+    function lgLeave(kept) {
+      if (!kept && M) for (const id of Object.keys(lgSet)) { const n = M.nodes[id]; if (n && n.lg && lgSet[id].floor === M.floor.id) lgFix(n, ((M.floor.devices || {})[id] || {}).height) }
+      lgMode = false; lgSet = {}; lgPick = null; lgDrag = null
+      lgSync(); dirty = true
+    }
+    // "Fertig": the plan read anew (the editor may have saved meanwhile), the heights of this round written into it on
+    // their floors, saved through the floor plan route and taken over. A failed save keeps the mode and the heights.
+    function lgDone() {
+      const want = lgSet, ids = Object.keys(want)
+      if (lgBusy) return
+      if (!ids.length) return lgLeave(true)
+      lgBusy = true
+      HO.api('floorplan').then(plan => {
+        const floors = HO.floorplan.floorsOf(plan)
+        for (const id of ids) {
+          const f = floors.find(o => o.id === want[id].floor), q = f && f.devices ? f.devices[id] : null
+          if (!q) continue
+          if (want[id].metres == null) delete q.height; else q.height = want[id].metres
+        }
+        return HO.api('floorplan', { method: 'PUT', body: plan })
+      }).then(saved => {
+        lgBusy = false
+        if (HO.state.overview && saved && typeof saved === 'object') HO.state.overview.floorplan = saved   // the home page keeps it
+        if (!alive) return
+        lgLeave(true)
+        if (saved && typeof saved === 'object') { st.plan = saved; rebuild(false) }
+      }, e => {
+        lgBusy = false
+        HO.toast('Höhen nicht gespeichert: ' + (e && e.message ? e.message : 'keine Verbindung'), 'bad')
+      })
+    }
+    // In every frame of the mode: the scene does not drift away under the hand, and pulling the floors apart ends it.
+    function lgTick() {
+      if (!boomGoal) lgApart = false
+      if (!lgMode) return
+      touched = performance.now()
+      if (boomGoal && !lgApart) { lgApart = true; lgDone() }     // once per pulling apart (a failed save is not tried in every frame)
+    }
+    // The lamp of the floor shown under a point of the canvas (its light, a spot, a bar end within reach), or null.
+    function lgHit(x, y) {
+      let best = null, least = 28
+      for (const n of lgLamps()) {
+        const f = n.lg
+        for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) {
+          const p = P(q[0], q[1], n.z), d = Math.hypot(p[0] - x, p[1] - y)
+          if (d < least) { least = d; best = n }
+        }
+      }
+      return best
+    }
+    // A press on the scene in the mode: with the mouse or a pen on a lamp it chooses the lamp and drags it up and
+    // down; a finger turns the scene as always (its tap chooses – lgTap).
+    function lgDown(e) {
+      if (!lgMode || !M || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return false
+      const box = canvas.getBoundingClientRect(), n = lgHit(e.clientX - box.left, e.clientY - box.top)
+      if (!n) return false
+      if (n.id !== lgPick) lgChoose(n.id)
+      const p = P(n.lg.src[0], n.lg.src[1], n.z), q = P(n.lg.src[0], n.lg.src[1], n.z + lgUnits(1))
+      lgDrag = { id: e.pointerId, n, y: e.clientY, from: n.lg.metres, per: Math.max(8, p[1] - q[1]) }
+      e.preventDefault()
+      return true
+    }
+    // Dragging a lamp: up is higher; near its standard it snaps there.
+    function lgMove(e) {
+      if (!lgDrag || e.pointerId !== lgDrag.id) return false
+      const n = lgDrag.n, v = lgDrag.from + (lgDrag.y - e.clientY) / lgDrag.per
+      lgHeight(n, Math.abs(v - n.lg.std) < 0.03 ? n.lg.std : v)
+      return true
+    }
+    // The end of dragging a lamp.
+    function lgUp(e) {
+      if (!lgDrag || e.pointerId !== lgDrag.id) return false
+      lgDrag = null
+      return true
+    }
+    // A tap on the scene in the mode chooses the lamp under it (a tap beside every lamp keeps the choice).
+    function lgTap(x, y) {
+      const n = lgHit(x, y)
+      if (n) lgChoose(n.id)
+    }
+    // Escape in the mode puts the heights back and leaves it.
+    function lgKey(e) {
+      if (!lgMode || e.key !== 'Escape') return false
+      if (!lgBusy) lgLeave(false)     // (not while "Fertig" saves – the heights would be stored all the same)
+      return true
+    }
+    lgBox.addEventListener('click', e => {
+      const t = e.target.closest('[data-sp-lg]'), what = t ? t.getAttribute('data-sp-lg') : ''
+      if (!M || !what) return
+      if (what === 'toggle') return lgMode ? lgDone() : lgStart()
+      if (what === 'done') return lgDone()
+      if (what === 'cancel') return lgBusy ? null : lgLeave(false)
+      const n = lgPick ? M.nodes[lgPick] : null
+      if (!n) return
+      if (what === 'up' || what === 'down') lgHeight(n, (Math.round(n.lg.metres * 20) + (what === 'up' ? 1 : -1)) / 20)
+      else if (what === 'std') lgHeight(n, null)
+    })
+    lgBox.addEventListener('input', e => {
+      const n = lgPick && M ? M.nodes[lgPick] : null
+      if (n && e.target.getAttribute('data-sp-lg') === 'range') lgHeight(n, +e.target.value / 100)
+    })
+    lgBox.addEventListener('change', e => { if (e.target.getAttribute('data-sp-lg') === 'pick') lgChoose(e.target.value) })
 
     /* ----- what travels */
     const nodeOf = id => M ? M.nodes[id] || M.memberOf[id] || null : null
@@ -1898,14 +2987,18 @@
     /* ----- input: drag turns, pinch and wheel zoom, a tap chooses */
     const fingers = {}
     let gesture = null
-    // What lies under a point of the canvas: a device, a group or a hub near it, else the room below it.
+    // What lies under a point of the canvas: the note of a pinned board, a device, a group or a hub near it, an Objekt
+    // with a board or a device (spatial_things.js), else the room below it.
     function pick(x, y) {
       let best = null, bd = 24
+      const thing = things && M.things ? things.pick(M.things, M.floor.id, x, y, M.rowById) : null
+      if (thing && thing.mark) return { type: 'thing', id: thing.t.id }
       for (const n of M.list) {
         const p = P(n.x, n.y, n.z), d = Math.hypot(p[0] - x, p[1] - y)
         if (d < bd) { bd = d; best = n }
       }
       if (best) return { type: best.hub ? 'hub' : best.group ? 'group' : 'dev', id: best.id }
+      if (thing) return { type: 'thing', id: thing.t.id }
       for (const f of M.faces) {
         if (!f.key) continue
         if (inPoly(f.poly.map(q => P(q[0], q[1], 0)), [x, y])) return { type: 'room', id: f.key }
@@ -1915,14 +3008,16 @@
     // A finger or the mouse goes down on the scene.
     function onDown(e) {
       if (!M || (e.pointerType === 'mouse' && e.button !== 0)) return
+      if (lgDown(e)) return                 // the mode "Lampen ausrichten": a lamp dragged up or down
       fingers[e.pointerId] = [e.clientX, e.clientY]
       const ids = Object.keys(fingers)
       holdView()
-      gesture = { x: e.clientX, y: e.clientY, at: performance.now(), moved: 0, yaw: goal.yaw, el: goal.el, zoom: goal.zoom, floor: floorPick,
+      gesture = { x: e.clientX, y: e.clientY, at: performance.now(), t: e.timeStamp, moved: 0, yaw: goal.yaw, el: goal.el, zoom: goal.zoom, floor: floorPick,
         span: ids.length > 1 ? dist(fingers[ids[0]], fingers[ids[1]]) : 0 }
     }
     // Dragging turns the scene and tilts it a little; two fingers zoom.
     function onMove(e) {
+      if (lgMove(e)) return
       if (!gesture || !fingers[e.pointerId]) return
       fingers[e.pointerId] = [e.clientX, e.clientY]
       const ids = Object.keys(fingers)
@@ -1943,17 +3038,25 @@
       if (boomGoal) { const i = clamp(gesture.floor + Math.round(dy / 70), 0, M.floors.length - 1); if (i !== floorPick) pointAt(i); return }
       goal.el = clamp(gesture.el + dy * 0.004, 0.38, 1.35)
     }
-    // Lifting ends the gesture; without a movement it was a tap.
+    // Lifting ends the gesture; without a movement it was a tap. While the floors are apart a click counts with a
+    // little more play and however long the button was held (since 0.42.0 – a click to confirm the floor chosen with
+    // the wheel must not get lost); the time of a press is taken from the events themselves, so that a busy frame
+    // between them does not turn a click into a long press.
     function onUp(e) {
+      if (lgUp(e)) return
       if (!fingers[e.pointerId]) return
       delete fingers[e.pointerId]
+      rgUp = performance.now()
       const g = gesture
       if (Object.keys(fingers).length) { gesture = null; return }
       gesture = null
-      if (!g || g.moved > 6 || performance.now() - g.at > 600 || e.type === 'pointercancel') return
-      const box = canvas.getBoundingClientRect()
-      if (boomGoal) { const i = floorUnder(e.clientX - box.left, e.clientY - box.top); if (i >= 0) pointAt(i); openFloor(); return }
-      select(pick(e.clientX - box.left, e.clientY - box.top))
+      const held = g && g.t != null && e.timeStamp >= g.t ? e.timeStamp - g.t : g ? performance.now() - g.at : 0
+      if (!g || g.moved > (boomGoal ? 10 : 6) || (!boomGoal && held > 600) || e.type === 'pointercancel') return
+      const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
+      if (boomGoal) return rgOpenAt(x, y)
+      if (lgMode) return lgTap(x, y)          // in the mode "Lampen ausrichten" a tap chooses a lamp
+      if (rgTap(x, y)) return
+      select(pick(x, y))
     }
     // The wheel zooms; turned on beyond the widest view it pulls the floors apart, and there it steps from floor to floor.
     function onWheel(e) {
@@ -1966,14 +3069,30 @@
     }
     // Taps on the HTML of the scene: a room name, the floor switch, the buttons of the readout.
     function onClick(e) {
-      const t = e.target.closest('[data-sp-room],[data-sp-close],[data-sp-floor],[data-sp-open],[data-sp-group],[data-sp-apart],[data-sp-fact],[data-sp-more]')
+      const t = e.target.closest('[data-sp-room],[data-sp-close],[data-sp-floor],[data-sp-open],[data-sp-group],[data-sp-apart],[data-sp-fact],[data-sp-more],[data-sp-goto],[data-sp-board]')
+      if (!t && M && boomGoal && performance.now() - rgUp > 450 && !e.target.closest('button, a, input, select, .sp-read, .sp-floors')) {
+        // a click on the stage that the pointer events of the canvas did not see (it landed on something lying above
+        // it): while the floors are apart it confirms like a click on the canvas (since 0.42.0)
+        const box = canvas.getBoundingClientRect()
+        return rgOpenAt(e.clientX - box.left, e.clientY - box.top)
+      }
       if (!t || !M) return
       if (t.dataset.spMore) { if (opts.onFact) opts.onFact(t.dataset.spMore); return }
+      if (t.dataset.spGoto) return rgGoto(t.dataset.spGoto)
+      if (t.dataset.spBoard) { if (HO.memos && HO.memos.sheet) HO.memos.sheet(t.dataset.spBoard); return }
       if (t.dataset.spFact) {
-        // a satellite: one with devices behind it is chosen (a second tap lets go), any other opens its dialog
+        // a satellite: one with something behind it in the scene is chosen (a second tap lets go), any other opens its dialog
         const f = st.facts.find(o => o.id === t.dataset.spFact)
-        if (f && !f.ids.length && opts.onFact) opts.onFact(f.id)
-        else if (f) select(st.sel && st.sel.type === 'fact' && st.sel.id === f.id ? null : { type: 'fact', id: f.id })
+        if (f && !rgReach(f) && opts.onFact) opts.onFact(f.id)
+        else if (f) {
+          // chosen anew it shows its effects first, under a slim caption – the list waits for "Liste" (since 0.42.0);
+          // chosen with the keyboard, the focus goes on to the caption
+          const on = !(st.sel && st.sel.type === 'fact' && st.sel.id === f.id)
+          if (on) ovList = { id: f.id, open: false }
+          select(on ? { type: 'fact', id: f.id } : null)
+          const list = on && !e.detail ? ovBox.querySelector('[data-ov-list]') : null
+          if (list) list.focus()
+        }
         return
       }
       if (t.hasAttribute('data-sp-apart')) return boomGoal ? openFloor() : explode(true)
@@ -1994,10 +3113,11 @@
     // While the floors are apart the arrow keys step from floor to floor, Enter opens one, Escape closes them again.
     function onKey(e) {
       if (document.querySelector('.sheet-bg')) return
+      if (lgKey(e)) return
       if (boomGoal && M) {
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); pointAt(floorPick + (e.key === 'ArrowUp' ? 1 : -1)) }
         else if (e.key === 'Enter') openFloor()
-        else if (e.key === 'Escape') { floorPick = M.floors.indexOf(M.floor); explode(false) }
+        else if (e.key === 'Escape') { floorPick = M.floors.indexOf(M.floor); rgKeep = null; explode(false) }
         return
       }
       if (e.key === 'Escape' && st.sel) select(null)
@@ -2029,9 +3149,11 @@
         // what the model took from the rooms and the day, kept up to date without building it anew
         M.faces.forEach(f => { const row = f.key && roomRow(f.key); f.name = (row && row.name) || (f.room && f.room.name) || '' })
         if (M.sunKey !== sunKey(st)) { M.sun = sunHours(st.geo); M.sunKey = sunKey(st) }
+        if (HO.spatialThings) HO.spatialThings.refresh(M)     // what the boards on the things hold right now
         drawLabels(true)
       }
       buildCast()
+      lgSync()
       drawRead(); drawInst(); drawSats(); drawTags()
       dirty = true
     }
@@ -2066,6 +3188,8 @@
       destroy() {
         alive = false
         cancelAnimationFrame(raf)
+        if (wx) wx.destroy()
+        if (rgWarmT) clearTimeout(rgWarmT)     // the floors built ahead
         window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp)
         document.removeEventListener('keydown', onKey)
         if (watcher) watcher.disconnect(); else window.removeEventListener('resize', onResize)

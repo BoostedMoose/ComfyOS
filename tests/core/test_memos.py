@@ -299,6 +299,16 @@ try:
     plan = fps.get()
     fridge = [ld for ld in plan.get("loads", []) if ld.get("board") == "bdemoeinkauf"]
     assert fridge and "device_id" not in fridge[0], "the sample home has no fridge with the shopping list"
+    # since 0.42 the notes of the family hang on the desk (the view "Spatial" shows the note on it)
+    desk = [ld for ld in plan.get("loads", []) if ld.get("board") == "bdemofamilie"]
+    assert desk and desk[0].get("furniture") == "desk" and ms.board_of(ms.get(), "bdemofamilie")["name"] == "Familie", \
+        "the sample home has no desk with the board of the family"
+    # since 0.42 the chores hang on the washing machine in the cellar – another floor – and one is due today (the
+    # pinboard on the ring of the day and its lines to another floor in the view "Spatial")
+    cellar = [ld for f in plan.get("floors", []) for ld in f.get("loads", []) if ld.get("board") == "bdemohaushalt"]
+    chores = ms.board_of(ms.get(), "bdemohaushalt")
+    assert cellar and chores["name"] == "Haushalt" and any(c["due"] == time.strftime("%Y-%m-%d") for c in chores["cards"]), \
+        "the sample home has no board on another floor with an entry due today"
 finally:
     demo.leave(mark)
 assert ms.MEMOS_FILE.read_bytes() == real, "the demo touched the real pinboard"
@@ -310,7 +320,7 @@ clean = fps.clean({"width": 10, "height": 8, "loads": [
 by = {ld["id"]: ld for ld in clean["loads"]}
 assert by["l1"]["board"] == "b0000000001" and "board" not in by["l2"] and by["l3"]["board"] == "b0000000002" \
     and by["l3"]["device_id"] == "dect:plug:1" and "board" not in by["l4"] and "device_id" not in by["l4"]
-print("8 backup file; the demo writes its own memos.json, seeds a shopping list on the fridge and sends no push; "
+print("8 backup file; the demo writes its own memos.json, seeds a shopping list on the fridge and the family board on the desk and sends no push; "
       "a load keeps a board with a checked id, also next to a device (since 0.35.1)")
 
 print("OK test_memos")
