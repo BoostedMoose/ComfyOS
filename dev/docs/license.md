@@ -38,6 +38,8 @@ when something was added.
 
 ## Since 0.24
 
+- **Alarm system (since 0.44):** Basic without a gate – detectors, modes, reactions, code, its push, both flow nodes and
+  the widget. Safety is not sold.
 - **Widget view of the home page:** the view itself and one page are Basic (every widget type too). Pro is what was Pro before,
   now inside a widget – and further pages:
 

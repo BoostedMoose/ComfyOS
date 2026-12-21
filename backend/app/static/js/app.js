@@ -27,6 +27,7 @@
           <div class="row grow"><a class="brand-sm" href="#home" data-home-link title="Zur Startseite" aria-label="Zur Startseite">${HO.logo()}</a><h1 id="pageTitle" class="m0"></h1></div>
           <div class="row"><button type="button" class="conn-pill" id="connPill" aria-label="Verbindungen – zu den Plugins"><b>…</b></button>
             <span class="row" id="pluginPanels" hidden></span>
+            <button type="button" class="btn-icon round alarm-btn" id="alarmBtn" aria-label="Alarmanlage" title="Alarmanlage" hidden>${HO.icon('shield')}</button>
             <button type="button" class="btn-icon round memo-btn" id="memoBtn" aria-label="Pinnwand" title="Pinnwand">${HO.icon('note')}<span class="memo-count" hidden></span></button>
             <button class="btn-icon round" data-act="refresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button></div>
         </header>
@@ -46,6 +47,8 @@
     root.querySelector('#memoBtn').addEventListener('click', () => {
       location.hash = current === 'memos' ? (memoReturn || 'home') : 'memos'
     })
+    // the alarm system (since 0.44): its button is only there once detectors are set up; a tap opens its dialog
+    root.querySelector('#alarmBtn').addEventListener('click', () => HO.alarm.sheet())
     // logo: to the home page (on the home page to the top)
     root.querySelectorAll('[data-home-link]').forEach(a => a.addEventListener('click', e => {
       e.preventDefault()
@@ -225,6 +228,7 @@
       HO.api('settings').then(cfg => HO.applyAccent(cfg.accent_color || ''), () => { /* settings not readable: the colour kept on this device stays */ })])
     HO.memos.start()
     HO.alerts.start()
+    HO.alarm.start()
     HO.go(location.hash.slice(1) || 'home', true)
     HO.refreshConn()
   }

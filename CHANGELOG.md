@@ -2,6 +2,31 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.44.0 – 2026-12-21
+
+Eine Alarmanlage für jedes Zuhause – auch ohne eigene Sicherheitsgeräte. Und Lampen an einer Steckdose leuchten jetzt auch in „Spatial“.
+
+### Neu
+
+- **Alarmanlage** (*System → Alarmanlage*, in Basic enthalten). Du schaltest in drei Modi scharf – **Abwesend**, **Zuhause**, **Nacht** – und legst fest, welche Melder in welchem Modus zählen.
+- **Jedes Gerät kann Melder sein:** Tür- und Fensterkontakte, Bewegungs- und Rauchmelder, aber auch eine Lampe oder Steckdose, die jemand von Hand schaltet, eine Steckdose, deren Verbrauch steigt, ein Taster, ein Lautsprecher oder ein Rollladen. Was ComfyOS selbst schaltet, löst nie aus.
+- **Zeit zum Verlassen und zum Unscharfschalten** je Modus. Die Haustür löst mit Verzögerung aus, ein Fenster sofort. Was beim Scharfschalten schon offen ist, wird genannt und übergangen, bis es einmal zu war.
+- **Im Alarm:** Push-Nachricht, Licht an oder blinkend, gewählte Steckdosen und Lautsprecher an – zum Beispiel eine Sirene. Nach der eingestellten Dauer steht alles wieder wie vorher, die Anlage bleibt scharf. Ein Modus kann auch still sein (nur die Push-Nachricht).
+- **Von selbst scharf:** mit „Abwesend“, täglich zu festen Zeiten oder per Flow. Neue Bausteine **Alarmanlage** (Auslöser und Bedingung) und **Alarmanlage schalten** (scharf, unscharf, Alarm auslösen – etwa als Notruf-Knopf).
+- **Code zum Unscharfschalten** (4–8 Ziffern, optional) – auch am angemeldeten Wand-Tablet. Nach fünf falschen Eingaben ist das Feld gesperrt.
+- **Überall im Blick:** ein Schild oben rechts, eine Kennzahl in „Klassisch“ und „Spatial“, das Widget „Alarmanlage“ und der Filter „Alarmanlage“ im Ereignisprotokoll. **Probealarm** zeigt 20 Sekunden lang, was passieren würde; auf Wunsch löst auch ein Melder ohne Kontakt aus (Sabotage).
+- **Leuchtende Objekte in „Spatial“:** Lampen, Lichterketten und Kerzen ohne eigene Steuerung leuchten jetzt auch in „Spatial“, solange das Gerät an ist, an dem sie hängen – in ihrer Lichtfarbe und Helligkeit, Kerzen flackern, Lichterketten funkeln.
+
+### Behoben
+
+- **Lichtbänder in „Spatial“:** Eine Lampe, die im Grundriss ein anderes lang gezogenes Symbol trägt – etwa ein Lichtband, gezeichnet als „Soundbar“ –, erschien in „Spatial“ als einzelner Punkt. Jetzt ist sie dort ein Lichtband in voller Länge, und ihr Licht fällt wie im Grundriss.
+
+### Hinweise
+
+- Die Alarmanlage ist aus, bis du einen Melder einrichtest; bis dahin ändert sich nichts.
+- Sie ist eine Hilfe, kein geprüftes Sicherheitssystem: Sie hängt an Strom, WLAN und deinen Geräten und ruft niemanden zu Hilfe.
+- Der Code steht in keinem Backup. Nach dem Einspielen eines Backups ist die Anlage unscharf.
+
 ## 0.43.0 – 2026-12-21
 
 Feinschliff an „Spatial“: geradere Leitungen, die Bedienung des Grundrisses und Wind, der ums Haus zieht.

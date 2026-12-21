@@ -11,6 +11,11 @@ when something was added.
   placeholders) and an optional variable for the answer (advanced). `flow_nodes._plugin_action` calls the engine hook
   `plugin_action` (`plugins.run_flow_action`, set in `core.startup`); a `PluginError` ends the run with its text. The catalogue
   thus has 34 nodes (16 Basic, 18 Pro); format 3 unchanged. First user: the AI assistant ("KI fragen", `dev/docs/plugins.md`).
+- **Nodes "Alarmanlage" and "Alarmanlage schalten" (`alarm`, `set_alarm`, Basic, since 0.44):** the source is trigger or
+  condition on a state (Alarm, Eingangsverzögerung, Scharf, Unscharf) and optionally a mode – "Scharf" also holds during
+  entry delay and alarm, a test alarm never counts (`flow_nodes._alarm`, reads `alarm_store`). The action arms in a mode,
+  disarms (a flow needs no code) or raises an alarm at once through the engine hook `alarm` (`core.flow_alarm`); an
+  `AlarmError` ends the run with its text. 36 nodes (18 Basic, 18 Pro); format 3 unchanged.
 
 ## Since 0.23
 

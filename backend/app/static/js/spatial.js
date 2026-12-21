@@ -231,9 +231,13 @@
      `heads` of the spots, the ends `a`/`b` of a bar and the foot `base` of a floor lamp; `pool` = the size of its pool
      of light against a pendant at the standard height (lower hangs tighter); `key` changes only when a place does. */
   function lgFixture(q, x, y) {
-    const e = q || {}, key = e.furniture, sym = key && HO.planSymbols ? HO.planSymbols[key] || null : null, form = (sym && LG_FORM[key]) || 'bulb'
+    const e = q || {}, key = e.furniture, sym = key && HO.planSymbols ? HO.planSymbols[key] || null : null, own = sym ? LG_FORM[key] || null : null
     const k = LG_CELLS * clamp(+e.size || 1, 0.5, 4) / 48, kx = k * clamp(+e.stretch || 1, 0.25, 8), m = Math.min(k, kx)
     const turn = (+e.rot || 0) * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn), hw = sym ? sym.w * kx / 2 : 0, hh = sym ? sym.h * k / 2 : 0
+    // Since 0.44.0: a lamp drawn with any other symbol – a strip drawn as a long "Soundbar" – is a line of light too
+    // when that symbol is long, over its whole box, as the floor plan casts it (weather_fx lampSource); before, it
+    // was a pendant. A symbol that is not long stays one.
+    const long = !!sym && !own && Math.abs(hw - hh) >= 0.15, form = own || (long ? 'bar' : 'bulb')
     // a point of the symbol (units from its middle) in the plan: what lies near an end moves out with it when the
     // symbol is stretched, as floorplan_symbols.js lays a stretched symbol out
     const end = (u, half, whole) => u ? Math.sign(u) * (half - (whole / 2 - Math.abs(u)) * m) : 0
@@ -244,7 +248,7 @@
     if (form === 'ceiling') f.r = 11 * m
     else if (form === 'floor') { f.src = at(8, -8); f.base = at(-12, 12); f.r = 10 * m; f.foot = 5.5 * m }
     // (narrower than drawn, a bar grows thicker as the plan lays it out: its slot opens at the middle – floorplan_symbols)
-    else if (form === 'bar') { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m + 10.5 * (k - m) }
+    else if (form === 'bar' && !long) { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m + 10.5 * (k - m) }
     else if (form === 'spots') {
       f.heads = LG_HEADS[key].at.map(u => at(u, 0)); f.r = LG_HEADS[key].r * m; f.pool = 0.2 + 0.28 * z / H
       f.rail = lgSlot(f.heads[0], f.heads[f.heads.length - 1], 2 * m)     // the rail of the plan, 4 units thick
@@ -261,14 +265,16 @@
       if (hh > hw) f.turn += Math.PI / 2
       if (f.core < 0.15) f.core = 0
       // a ceiling light drawn long is a slot as in the plan: its ends where the round ends of the slot have their middle
-      if (form === 'ceiling' && f.core) { const ux = Math.cos(f.turn) * f.core, uy = Math.sin(f.turn) * f.core; f.a = [x - ux, y - uy]; f.b = [x + ux, y + uy] }
+      // (and a lamp with a long symbol of another kind: a slot as thick as that symbol)
+      if (long) f.r = f.seed
+      if ((form === 'ceiling' || long) && f.core) { const ux = Math.cos(f.turn) * f.core, uy = Math.sin(f.turn) * f.core; f.a = [x - ux, y - uy]; f.b = [x + ux, y + uy] }
     }
     if (f.a) {
       // the body as the plan draws it: a slot – a bar narrower than drawn a rounded rectangle whose corners keep their
       // radius (floorplan_symbols rectPath; a slot there would reach far beyond its ends) –, the halo around it;
       // `side` = the two points across its middle (how thick it looks on the canvas); `ang`/`half` = the way its
       // colours run, from one end of the symbol to the other (also when its light runs across it: lgPool)
-      const t = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]), c = form === 'bar' ? 3.5 * m : f.r, l = dist(f.a, f.b) / 2 + c
+      const t = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]), c = form === 'bar' && !long ? 3.5 * m : f.r, l = dist(f.a, f.b) / 2 + c
       const box = w => lgRound(f.src, t, l + w, f.r + w, c + w)
       f.body = box(0); f.halo = box(LG_HALO_W); f.glow = box(LG_HALO_W / 2); f.ang = t; f.half = l
       f.side = [[x - Math.sin(t) * f.r, y + Math.cos(t) * f.r], [x + Math.sin(t) * f.r, y - Math.cos(t) * f.r]]
@@ -632,6 +638,28 @@
   // bodies, a pinned board as a note. `M.things`: [{id, floor, level, zb, x, y, top, board, note, …}] – the ring of
   // the day reads the notes from here.
   function buildThings(M) { M.things = HO.spatialThings ? HO.spatialThings.collect(M, STOREY) : [] }
+  /* The Objekte of the floor shown that give light (since 0.44.0; up to 0.43.0 they stood dark): a lamp, a string of
+     lights or candles on a device – the three plain lamps on one smart plug. While that device is on each shines
+     like a lamp of the scene, with what the floor plan gives it (HO.floorplan.loadLight: its white tone or colour,
+     its brightness, the effect of its kind). Each is a source of light only – `M.shines` ({id: 'load:<id>', key (of
+     the state shown, see carrierOn), device, x, y, zb, z, face, lg, want (its colour), brightness, effect}) –, never a node:
+     no line, no dot, no figure, no entry in any list. Its fixture comes from the symbol of its body (a floor lamp
+     shines from its shade, a light bar along its length) at the height of the top of that body; one outside every
+     room gives no light, as in the floor plan. (`brightness` as on a row, so levelOf reads it.) */
+  function buildShines(M) {
+    M.shines = []; M.shineOf = {}
+    for (const l of HO.floorplan.loadLight ? M.floor.loads || [] : []) {
+      const s = l && l.device_id && l.x != null && l.y != null ? HO.floorplan.loadLight(l) : null
+      const x = s ? +l.x || 0 : 0, y = s ? +l.y || 0 : 0, face = s ? M.faces.find(f => inPoly(f.poly, [x, y])) || null : null
+      if (!face) continue
+      const t = (M.things || []).find(o => o.id === 'thing:' + l.id)
+      const lg = lgFixture(Object.assign({}, l, { furniture: t ? t.key : null, height: t ? t.top * LG_ROOM_M / H : null }), x, y)
+      const n = { id: 'load:' + l.id, key: 'obj:' + l.device_id, device: l.device_id, x, y, zb: 0, z: lg.z, face, lg,
+        want: [s.rgb], brightness: s.brightness, effect: s.effect }
+      M.shines.push(n); M.shineOf[n.id] = n
+      if (t) t.glow = n.id     // the top of its body takes the colour of its light (spatial_things draw `lit`)
+    }
+  }
   /* What a data line must not cut (since 0.41.0): every piece of every wall – also one that stands free in a room –
      except where a door or passage opens it (`M.solid`, segments [ax, ay, bx, by]; HO.floorplan.castSegments, the
      same pieces the light of the floor plan is thrown against). A line may start or end at a wall (the foot of a
@@ -1298,6 +1326,7 @@
     buildSpine(st, M)
     buildNodes(st, M)
     buildThings(M)
+    buildShines(M)
     buildRoutes(st, M)
     return M
   }
@@ -1422,7 +1451,10 @@
     const things = HO.spatialThings ? HO.spatialThings.painter({ ctx, P, ink, low }) : null
     // The things of one floor: the floor shown with the state of its Objekte and the counts of their boards, another
     // floor while they are apart lower and fainter (`hs`, `alpha`).
-    const drawThings = (floor, z, hs, alpha) => { if (things && M.things) things.draw(M.things, { floor, z, hs, alpha, chosen: st.sel && st.sel.id, rows: M.rowById, marks: floor === M.floor.id }) }
+    const drawThings = (floor, z, hs, alpha) => { if (things && M.things) things.draw(M.things, { floor, z, hs, alpha, chosen: st.sel && st.sel.id, rows: M.rowById, marks: floor === M.floor.id, lit: thingLit }) }
+    // The colour the top of a shining Objekt takes from its light right now (since 0.44.0; a lamp's body is drawn in
+    // the colour it shines) – faint, eased and flickering with its light – or null while it gives none.
+    const thingLit = id => { const m = glows[id]; return m && m.draw && m.now > 0.02 ? rgba(m.draw[0], 0.55 * Math.min(1, m.now)) : null }
     // Does this node belong to what is selected (its line glows then)? Without a selection every line is calm.
     function hot(n) {
       if (!st.sel) return false
@@ -1565,16 +1597,22 @@
     // until the dot of the command has arrived at it (`arrive`, set by `signal`) – the light goes on and off with the
     // arrival, not before. A change without a command (the lamp reports by itself) shows after a moment. Returns the
     // row to draw (the last one that was on while the light still waits to go out), or null.
-    function lampOn(d) {
-      const real = d.kind === 'light' && !!d.on && d.online, now = performance.now(), id = d.id
-      if (real) lastLit[id] = d
-      if (shownLit[id] === undefined || REDUCED) shownLit[id] = real
-      if (real === shownLit[id]) hold[id] = 0
+    function lampOn(d) { return litShown(d.id, d, d.kind === 'light' && !!d.on && d.online) }
+    // Is the device that shining Objekte hang on shown as on (since 0.44.0; `key` = 'obj:<its id>', kept apart from
+    // the lamp a device may be itself)? Their light follows the signal of the command just like a lamp's.
+    const carrierOn = (key, d) => !!litShown(key, d, !!d.online && d.on === true)
+    // What lampOn and carrierOn share: the state shown under `key` follows `real` once the dot of the command for the
+    // device has arrived (or after a moment).
+    function litShown(key, d, real) {
+      const now = performance.now()
+      if (real) lastLit[key] = d
+      if (shownLit[key] === undefined || REDUCED) shownLit[key] = real
+      if (real === shownLit[key]) hold[key] = 0
       else {
-        if (!hold[id]) hold[id] = Math.max(now + 250, arrive[id] || 0)
-        if (now >= hold[id]) { shownLit[id] = real; hold[id] = 0 }
+        if (!hold[key]) hold[key] = Math.max(now + 250, arrive[d.id] || 0)
+        if (now >= hold[key]) { shownLit[key] = real; hold[key] = 0 }
       }
-      return shownLit[id] ? (real ? d : lastLit[id] || d) : null
+      return shownLit[key] ? (real ? d : lastLit[key] || d) : null
     }
     /* ----- light (since 0.41.0): the light of a lamp falls as in the floor plan – thrown from the lamp against the
        walls (HO.weatherFx.cast: what the lamp sees is lit, a wall throws a shadow, an open door or a passage lets a
@@ -1748,10 +1786,21 @@
     const effectOf = d => { const e = d.light && d.light.effect; return e && e !== 'no_effect' ? String(e) : null }
     // At most three of the colours of a lamp: the first, the middle one and the last.
     const three = cols => cols.length <= 3 ? cols : [cols[0], cols[cols.length >> 1], cols[cols.length - 1]]
+    // The glow of a source of light (a lamp node, a shining Objekt) eased towards the colours `want` and the brightness
+    // `level` it shines now – made when it starts to shine.
+    function glowTo(n, want, level, ease) {
+      const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
+      if (m.cols.length !== want.length) { const old = m.cols; m.cols = want.map((c, i) => old[Math.floor(i * old.length / want.length)].slice()) }
+      m.cols.forEach((c, i) => { for (let k = 0; k < 3; k++) c[k] += (want[i][k] - c[k]) * ease })
+      m.level += (level - m.level) * ease
+      if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
+      m.n = n
+      return m
+    }
     /* Which lamps shine in this frame and how (`shining`): colours and brightness ease towards what the lamp shines
        now, a lamp switched off fades out; a running effect flickers (candle, fire), twinkles (sparkle, glisten) or
        breathes, a gradient strip plays it over its length (HO.effectColors). A group shines once, in the colours of
-       its lamps that are on. Lamps are a little less striking by day. */
+       its lamps that are on; a shining Objekt as a lamp of one colour. Lamps are a little less striking by day. */
     function feedLights(now) {
       const dt = lightAt ? Math.min(100, now - lightAt) : 16, ease = REDUCED ? 1 : 1 - Math.exp(-dt / 1000 / LC.EASE), t = now / 1000, live = {}
       const date = new Date(), hour = date.getHours() + date.getMinutes() / 60, day = M.sun && hour > M.sun.rise && hour < M.sun.set ? 1 : 0
@@ -1761,21 +1810,26 @@
         const rows = (n.group ? n.rows : [n.d]).map(lampOn).filter(Boolean)
         const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
         if (!want.length) continue
-        const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
-        if (m.cols.length !== want.length) { const old = m.cols; m.cols = want.map((c, i) => old[Math.floor(i * old.length / want.length)].slice()) }
-        m.cols.forEach((c, i) => { for (let k = 0; k < 3; k++) c[k] += (want[i][k] - c[k]) * ease })
-        m.level += (Math.max.apply(null, rows.map(levelOf)) - m.level) * ease
+        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)), ease)
         m.fx = rows.map(effectOf).filter(Boolean)[0] || null
         m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
         // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
         m.gmode = rows.length === 1 && rows[0].light && !m.strip ? rows[0].light.gmode || '' : ''
-        if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
-        m.n = n; live[n.id] = true
+        live[n.id] = true
+      }
+      // the Objekte that give light (buildShines, since 0.44.0) while their device is shown as on: in their one colour,
+      // their brightness and the effect of their kind – a string of lights twinkles, candles flicker
+      for (const n of M.shines) {
+        const d = M.rowById[n.device]
+        if (!d || !carrierOn(n.key, d)) continue
+        const m = glowTo(n, n.want, levelOf(n), ease)
+        m.fx = n.effect; m.strip = false; m.gmode = ''
+        live[n.id] = true
       }
       shining = []
       for (const id of Object.keys(glows)) {
         const m = glows[id], p = m.ph, fx = REDUCED ? null : m.fx
-        if (!live[id]) { m.level -= m.level * ease; if (m.level < 0.01 || M.nodes[m.n.id] !== m.n) { delete glows[id]; continue } }
+        if (!live[id]) { m.level -= m.level * ease; if (m.level < 0.01 || (M.nodes[m.n.id] || M.shineOf[m.n.id]) !== m.n) { delete glows[id]; continue } }
         const beat = !fx || m.strip ? 1 : fx === 'candle' || fx === 'fire' ? 0.82 + 0.1 * Math.sin(t * 7.3 + p) * Math.sin(t * 2.9 + 2 * p) + 0.08 * Math.sin(t * 13.1 + 3 * p) * Math.sin(t * 0.7 + p)
           : fx === 'sparkle' || fx === 'glisten' ? 0.9 + 0.1 * Math.pow(Math.abs(Math.sin(t * 1.3 + p)), 12) : 0.92 + 0.08 * Math.sin(t * 0.8 + p)
         m.now = m.level * beat * (1 - LC.DAY * day)
@@ -1995,6 +2049,15 @@
       else return false
       return true
     }
+    // The light of a lamp (or a shining Objekt) on the floor of another floor while they are apart, in the colour c (by
+    // the form of the lamp since 0.42.0: three glows along a bar, a small one under every spot).
+    function storeyGlow(n, c, z, a) {
+      for (const s of lgSpots(n)) {
+        const p = P(s[0], s[1], z + ZF), r = s[2] * p[2], glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+        glow.addColorStop(0, rgba(c, 0.42 * a)); glow.addColorStop(1, rgba(c, 0))
+        ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); ctx.fillStyle = glow; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore()
+      }
+    }
     // One of the other floors while they are apart: floor, light, low walls, lines, devices, names.
     function drawStorey(g, S, hot) {
       const z = g.z, tone = hot ? 'accent-text' : 'text', a = boom, h = 1.1 * a
@@ -2008,13 +2071,12 @@
         ctx.save(); ctx.clip()
         for (const n of S.list) {
           const c = n.hub ? null : litOf(n)
-          if (!c) continue
-          // (by the form of the lamp since 0.42.0: three glows along a bar, a small one under every spot)
-          for (const s of lgSpots(n)) {
-            const p = P(s[0], s[1], z + ZF), r = s[2] * p[2], glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-            glow.addColorStop(0, rgba(c, 0.42 * a)); glow.addColorStop(1, rgba(c, 0))
-            ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); ctx.fillStyle = glow; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore()
-          }
+          if (c) storeyGlow(n, c, z, a)
+        }
+        // the Objekte of that floor that give light (buildShines, since 0.44.0) while their device is shown as on
+        for (const n of S.shines || []) {
+          const d = M.rowById[n.device]
+          if (d && carrierOn(n.key, d)) storeyGlow(n, n.want[0], z, a)
         }
         ctx.restore()
         for (const pts of g.lines) for (let i = 1; i < pts.length; i++) {
@@ -3350,7 +3412,7 @@
       // (a hidden page does not draw the instrument, which otherwise takes it away)
       if (w && w.via) hits.push({ at: Date.now(), hub: w.via })
       while (hits.length && Date.now() - hits[0].at > 60000) hits.shift()
-      if (m.type === 'command') { arrive[m.id] = send(w, false, 'ok'); if (hold[m.id]) hold[m.id] = arrive[m.id]; note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
+      if (m.type === 'command') { arrive[m.id] = send(w, false, 'ok'); if (hold[m.id]) hold[m.id] = arrive[m.id]; if (hold['obj:' + m.id]) hold['obj:' + m.id] = arrive[m.id]; note({ id: m.id, kind: 'command' }); seen[m.id] = now + 1500; return }
       if (now < (seen[m.id] || 0)) return        // the echo of an own command, or a device that reports in a burst
       seen[m.id] = now + 700
       if (m.type === 'button') pulse(n, 'text')

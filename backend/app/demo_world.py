@@ -522,7 +522,7 @@ def _flows() -> list[tuple[str, str, list[dict], list[dict]]]:
 def seed() -> None:
     """Write the starting point of the demo: floor plan, rooms of the scenes, a heating plan and the sample flows.
     Runs inside the demo (demo.reset), so every store writes to data/demo/."""
-    from . import floorplan_store, flows_store, memos_store, routines_store, scenes_store, widgets_store
+    from . import alarm_store, floorplan_store, flows_store, memos_store, routines_store, scenes_store, widgets_store
     floorplan_store.save(PLAN)
     _memos(memos_store)
     scenes_store.seed_rooms(list(ROOMS))
@@ -534,6 +534,23 @@ def seed() -> None:
     for name, description, nodes, edges in _flows():
         flows_store.create(name, nodes, edges, enabled=True, description=description)
     widgets_store.save({"pages": [_widget_page()]})
+    alarm_store.save_config(_alarm())
+
+
+def _alarm() -> dict[str, Any]:
+    """The alarm system of the demo (since 0.44), ready to arm: the front door with entry delay, the window contacts,
+    motion in hallway and kitchen only while away – and a socket somebody would switch by hand as a detector without
+    any security device."""
+    windows = [key for key, d in _START.items() if d.get("kind") == "contact" and key != "haustuer"]
+    return {"sensors": [{"device": _id("haustuer"), "signals": ["open"], "delay": True, "modes": ["away", "home", "night"]}]
+            + [{"device": _id(key), "signals": ["open"], "delay": False, "modes": ["away", "night"]} for key in windows]
+            + [{"device": _id(key), "signals": ["motion"], "delay": False, "modes": ["away"]}
+               for key in ("bewegung-flur", "bewegung")]
+            + [{"device": _id("tv"), "signals": ["on"], "delay": False, "modes": ["away"]}],
+            "modes": {"away": {"on": True, "exit": 30, "entry": 20}, "home": {"on": True, "exit": 0, "entry": 20},
+                      "night": {"on": True, "exit": 0, "entry": 20}},
+            "actions": {"push": True, "lights": "blink", "rooms": [], "devices": [], "volume": 40, "duration": 2},
+            "auto": {"away": "", "home": False}}
 
 
 def _memos(store: Any) -> None:

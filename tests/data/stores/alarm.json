@@ -1,0 +1,137 @@
+{
+ "version": 1,
+ "sensors": [
+  {
+   "device": "dect:contact:1",
+   "signals": [
+    "open"
+   ],
+   "delay": true,
+   "modes": [
+    "away",
+    "home",
+    "night"
+   ]
+  },
+  {
+   "device": "dect:contact:2",
+   "signals": [
+    "open"
+   ],
+   "delay": false,
+   "modes": [
+    "away",
+    "night"
+   ]
+  },
+  {
+   "device": "mqtt:bewegung-flur",
+   "signals": [
+    "motion"
+   ],
+   "delay": false,
+   "modes": [
+    "away"
+   ]
+  },
+  {
+   "device": "dect:plug:1",
+   "signals": [
+    "on",
+    "power"
+   ],
+   "delay": false,
+   "modes": [
+    "away"
+   ]
+  },
+  {
+   "device": "huebridge:taster-1",
+   "signals": [
+    "button"
+   ],
+   "delay": false,
+   "modes": []
+  }
+ ],
+ "modes": {
+  "away": {
+   "on": true,
+   "exit": 45,
+   "entry": 20,
+   "silent": false,
+   "schedule": {
+    "on": false,
+    "from": "23:00",
+    "to": "06:00"
+   }
+  },
+  "home": {
+   "on": false,
+   "exit": 0,
+   "entry": 30,
+   "silent": false,
+   "schedule": {
+    "on": false,
+    "from": "23:00",
+    "to": "06:00"
+   }
+  },
+  "night": {
+   "on": true,
+   "exit": 0,
+   "entry": 60,
+   "silent": true,
+   "schedule": {
+    "on": true,
+    "from": "23:30",
+    "to": "06:15"
+   }
+  }
+ },
+ "actions": {
+  "push": true,
+  "lights": "blink",
+  "rooms": [
+   "wohnen",
+   "kueche"
+  ],
+  "devices": [
+   "dect:plug:2",
+   "sonos:wohnen"
+  ],
+  "volume": 75,
+  "duration": 10,
+  "tamper": true
+ },
+ "auto": {
+  "away": "away",
+  "home": true
+ },
+ "state": {
+  "phase": "entry",
+  "mode": "night",
+  "by": "schedule",
+  "since": 1800000000.0,
+  "until": 1800000060.0,
+  "test": false,
+  "open": [
+   "Küche · Fenster"
+  ],
+  "triggers": [
+   {
+    "device": "dect:contact:1",
+    "name": "Flur · Haustür",
+    "signal": "open",
+    "text": "wurde geöffnet",
+    "at": 1800000000.0
+   }
+  ],
+  "last": {
+   "at": 1799913600.0,
+   "mode": "away",
+   "name": "Flur · Bewegung",
+   "text": "meldet Bewegung"
+  }
+ }
+}

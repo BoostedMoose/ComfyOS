@@ -67,6 +67,10 @@ Einkaufsliste, Nachrichten an alle, Aufgaben als Kanban und private Notizen hint
 
 ComfyOS merkt, wenn etwas zu lange nicht passt: ein Raum wird nicht warm, obwohl das Fenster zu ist; im Bad bleibt die Luft feucht; ein Fenster steht offen, während niemand zuhause ist; ein Gerät hat keinen Kontakt mehr. Der Hinweis erscheint am Gerät, im Grundriss und in der Kachel „Wächter“ auf der Startseite, auf Wunsch auch als Push-Nachricht. Grenzen gelten je Gerätetyp, einzelne Geräte bekommen eigene Werte, und eigene Wächter beobachten jeden Messwert – etwa den Gefrierschrank.
 
+### Alarmanlage
+
+Scharf schalten in drei Modi – Abwesend, Zuhause, Nacht – auch ohne eigene Sicherheitsgeräte: Jedes Gerät kann Melder sein, vom Fensterkontakt bis zur Lampe, die jemand von Hand einschaltet. Im Alarm kommen eine Push-Nachricht, Licht und auf Wunsch eine Sirene an der Steckdose; danach steht alles wieder wie vorher. Scharf schaltet sie von Hand, mit „Abwesend“, zu festen Zeiten oder per Flow, unscharf auf Wunsch nur mit Code.
+
 ### Auch unterwegs und auf alten Geräten
 
 <img src="docs/mobile.png" alt="Startseite auf dem Handy" width="280" align="right">
@@ -171,7 +175,7 @@ Python mit FastAPI im Backend, eine Oberfläche aus reinem JavaScript und CSS, d
 
 ## Basic und Pro
 
-**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Pinnwand, Wächter, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
+**ComfyOS ist kostenlos.** Basic ist keine Probeversion und hat kein Zeitlimit: alle Plugins, Grundriss, Szenen, Heizpläne, Flows, Widgets, Pinnwand, Wächter, Alarmanlage, Stromverbrauch und Backups. Wer sein Zuhause mit ComfyOS steuern will, braucht kein Pro.
 
 Pro gibt es, weil die Entwicklung Zeit und Geld kostet: Jede neue Funktion muss getestet werden, benötigt eventuell neue Hardware etc. Mit Pro unterstützt du die Weiterentwicklung direkt und hältst sie am Laufen. Als Dank dafür gibt es:
 

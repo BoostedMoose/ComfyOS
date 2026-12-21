@@ -9,6 +9,8 @@ Attacks (C = with a valid session):
   C10d the pinboard only writes checked ids, layouts and colours, limited texts and counts; path tricks stay 404
   C10e the watchers only write known types and values, checked ids and device ids, limited texts and numbers
   C10f the heating schedule only takes switching points with HH:MM and 5–30 °C, never NaN or infinity
+  C10g the alarm system only writes known signals, modes and light kinds, checked ids and limited numbers; no code
+       without the ComfyOS password
   C11 device lock, effects, room variants only for existing devices and rooms
 
     python tests/security/test_inputs.py [path-to-comfyos]
@@ -208,6 +210,48 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
         check(r["status"] == 422 and "Traceback" not in r["text"], f"C10f Heizplan {points[:40]!r} -> {r['status']}")
         check(rts.get(rkey) == routine_before, f"C10f heating schedule changed by {points[:40]!r}")
     print("C10f heating schedule: only HH:MM and 5–30 °C, NaN/infinity refused, the routine stays unchanged")
+
+    # C10g) The alarm system (0.44) writes to alarm.json: whatever is sent, only known signals, modes and light kinds,
+    #       checked device and room ids, limited numbers and counts; no mode by an invented name is armed, the code
+    #       is never set without the ComfyOS password; never a 500
+    from app import alarm, alarm_store as ams
+    data_before = {x.name for x in ams.ALARM_FILE.parent.iterdir()}
+    cfg_before = dict(settings_store.load_settings())
+    for body in ({"sensors": [{"device": evil_id, "signals": [XSS, "open", "__proto__"], "delay": True, "modes": [evil_id, "away"]}]},
+                 {"sensors": [{"device": "a\x00b", "signals": ["open"], "modes": ["away"]}, {"device": "x" * 5000}]},
+                 {"sensors": [{"device": f"d:{i}", "signals": ["on"], "modes": ["home"]} for i in range(500)]},
+                 {"modes": {evil_id: {"on": True}, "away": {"exit": 10 ** 12, "entry": -1}}},
+                 {"modes": {"night": {"schedule": {"on": True, "from": "../..", "to": XSS}}}},
+                 {"actions": {"lights": XSS, "rooms": [evil_id, "a\nb"], "devices": [evil_id] * 5, "volume": 10 ** 9}},
+                 {"actions": {"duration": float(10 ** 300)}}, {"auto": {"away": evil_id, "home": "ja"}},
+                 {"sensors": "viele", "modes": [], "actions": None}, {"state": {"phase": "alarm", "mode": "away"}}):
+        r = raw("PUT", "/api/alarm/config", headers=hdr_json, body=json.dumps(body).encode())
+        check(r["status"] in (200, 422) and "Traceback" not in r["text"], f"C10g Alarmanlage {str(body)[:40]!r} -> {r['status']}")
+    for m, p, body in (("POST", "/api/alarm/arm", {"mode": evil_id}), ("POST", "/api/alarm/arm", {"mode": "x" * 3000}),
+                       ("POST", "/api/alarm/arm", {"mode": ["away"]}), ("POST", "/api/alarm/disarm", {"pin": "x" * 3000}),
+                       ("POST", "/api/alarm/disarm", {"pin": {"$ne": ""}}), ("PUT", "/api/alarm/pin", {"pin": "1234"}),
+                       ("PUT", "/api/alarm/pin", {"password": "x" * 3000, "pin": "1234"}),
+                       ("PUT", "/api/alarm/pin", {"password": ["x"], "pin": evil_id})):
+        r = raw(m, p, headers=hdr_json, body=json.dumps(body).encode())
+        check(r["status"] in (404, 422) and "Traceback" not in r["text"], f"C10g {m} {p} {str(body)[:40]!r} -> {r['status']}")
+    stored = ams.get()
+    check(stored["state"]["phase"] == "off" and not ams.has_pin(), "C10g armed by an invented mode or a code set without the password")
+    check(len(stored["sensors"]) <= ams.MAX_SENSORS and set(stored["modes"]) == set(ams.MODES)
+          and all(ams.device_id_ok(x["device"]) and set(x["signals"]) <= set(ams.SIGNALS) and set(x["modes"]) <= set(ams.MODES)
+                  for x in stored["sensors"])
+          and all(0 <= v["exit"] <= ams.DELAY_MAX and 0 <= v["entry"] <= ams.DELAY_MAX
+                  and re.match(r"^\d\d:\d\d$", v["schedule"]["from"]) and re.match(r"^\d\d:\d\d$", v["schedule"]["to"])
+                  for v in stored["modes"].values())
+          and stored["actions"]["lights"] in ams.LIGHTS and 1 <= stored["actions"]["volume"] <= 100
+          and ams.DURATION[0] <= stored["actions"]["duration"] <= ams.DURATION[1]
+          and len(stored["actions"]["devices"]) <= ams.MAX_DEVICES and stored["auto"]["away"] in ("", *ams.MODES),
+          f"C10g alarm system saved unchecked: {str(stored)[:120]}")
+    check(dict(settings_store.load_settings()) == cfg_before, "C10g the alarm system changes the settings")
+    data_after = {x.name for x in ams.ALARM_FILE.parent.iterdir()}
+    check(data_after - data_before <= {"alarm.json", "devices.json", "power.json"}, f"C10g foreign files were created: {sorted(data_after - data_before)}")
+    alarm.restored()
+    print("C10g alarm system: only known signals, modes and light kinds, checked ids, numbers and counts limited, no "
+          "invented mode armed, no code without the password, no foreign files")
 
     # C11) Device lock, effects, room variants (0.15) write to devices.json/effects.json/scenes.json:
     #      only for devices/rooms that exist – path tricks never end up as a file and never as a key

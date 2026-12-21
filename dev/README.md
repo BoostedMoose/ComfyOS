@@ -262,6 +262,23 @@ The watchers "Wächter" (`alerts_store.py`, `alerts.py`, `api/alerts.py`):
 The sample file `tests/data/stores/alerts.json` belongs to `test_stores` (since 0.41.0 with the built-in watcher `sync` – a new
 built-in one is added on loading, so the sample carries it; the format is unchanged); the attack on the routes is `security/test_inputs` C10e.
 
+### core/test_alarm.py *(9 sections, since 0.44)*
+The alarm system "Alarmanlage" (`alarm_store.py`, `alarm.py`, `api/alarm.py`), with a clock of its own (`alarm.time`):
+1. Store: detectors once with known signals and modes, three modes, everything limited, stable; outdated file; settings only while disarmed
+2. Detectors: which signals a device offers and starts with
+3. Hits are changes: first look remembers, power from its lowest level, small moves add up, nothing without contact, a
+   device ComfyOS just switched is quiet – a contact never is
+4. Phases: exit delay, armed, entry delay, alarm, armed again, off; a window open while arming; what a plugin reports
+   counts at once; tamper; silent mode; an alarm by a flow; test alarm
+5. An alarm: one push, lamps and chosen devices on with the source of the alarm, everything back; blinking stops
+6. Automatic: at home/away, daily times, the flow hook, a restored backup is disarmed
+7. The code: only as salted hash, the fifth wrong one blocks, longer each time
+8. Routes: all seven only signed in, limits 4xx, code only with the ComfyOS password, 403/429 on disarming
+9. Backup file; the demo is seeded ready to arm, writes its own file, has no code, sends no push; the loop runs under supervision
+
+The sample file `tests/data/stores/alarm.json` belongs to `test_stores`. `test_stores.py --write` renumbers the ids in
+`alerts.json` and `memos.json` (they were written before later scenarios joined) – take over only the file you meant.
+
 ### core/test_live_audio.py *(4 sections, since 0.22.3)*
 The sound of a browser as a stream for speakers (`live_audio.py`, `api/audio.py`):
 1. Relay: WAV header, pieces in order to every listener, slow listeners skip ahead, invalid pieces and rates refused,
@@ -315,7 +332,7 @@ a search by hand records without a push, a failed search waits, the demo sees an
 Background tasks under supervision (`tasks.py`): long-running tasks restart after a crash, errors of one-off tasks
 are in the event log (only the kind), `cancel_all` cancels everything. Device query: one query per plugin at a time, whoever
 needs it fresher gets one of their own. Shutdown also saves with a full live stream; errors while saving and
-recording are reported. The long runners of the core are named exactly (seven since 0.36, with `wächter`).
+recording are reported. The long runners of the core are named exactly (nine since 0.44, with `alarmanlage`).
 
 ### core/test_style.py *(7 sections, since 0.20)*
 Building rules, checked statically: (1) every file, class, function and method has a description – core, tests, tools,
@@ -485,7 +502,7 @@ Raw requests go directly to the ASGI app (`support/attack.py`, an HTTP client wo
 | `test_secrets.py` | Do credentials leave the home network? | C3 bending Home Base/Hue to a foreign server · C5 obtaining a license by fraud · C6 secrets in answers (every reading route) |
 | `test_ssrf.py` | Can ComfyOS be used as a stepping stone? | 6 flow HTTP connects exactly the checked address · 7 webhook: same answer for unknown and wrong tokens, rate limit · A5 webhook token · C4 flow HTTP into the home network (spellings, schemes, DNS tricks, redirects) |
 | `test_fuzz.py` | Do all routes withstand broken input? | C7 about 2400 broken requests to **every** route: never 500, no stack trace, no internal path; afterwards all data files are valid JSON and nothing went to an unregistered target |
-| `test_inputs.py` | What happens with input that is too large or malicious? | 5 request too large, missing length, invalid values · C8 injected content · C10b tile arrangement only writes checked tile ids · C10c *(since 0.24)* the widget view only writes known widget types, checked ids and limited texts, never a foreign file · C10d *(since 0.35)* the pinboard only writes checked ids, layouts, colours and dates, limited texts and counts, path tricks 404, never a foreign file · C10e *(since 0.36)* the watchers only write known types and values, checked ids and device ids, limited texts and numbers, never a foreign file · C11 device lock, effects, room variants only for what exists |
+| `test_inputs.py` | What happens with input that is too large or malicious? | 5 request too large, missing length, invalid values · C8 injected content · C10b tile arrangement only writes checked tile ids · C10c *(since 0.24)* the widget view only writes known widget types, checked ids and limited texts, never a foreign file · C10d *(since 0.35)* the pinboard only writes checked ids, layouts, colours and dates, limited texts and counts, path tricks 404, never a foreign file · C10e *(since 0.36)* the watchers only write known types and values, checked ids and device ids, limited texts and numbers, never a foreign file · C10g *(since 0.44)* the alarm system only writes known signals, modes and light kinds, checked ids and limited numbers, arms no invented mode and sets no code without the ComfyOS password · C11 device lock, effects, room variants only for what exists |
 | `test_privacy.py` | Does something go out that should not? | see below |
 
 Every test collects all findings and prints them at the end (`N FINDINGS:`) instead of aborting at the first.

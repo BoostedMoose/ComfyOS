@@ -278,7 +278,7 @@
      after it (SYS_LATE, kept when the page is left). A later visit draws from both at once and asks anew behind it
      (since 0.33.4) – before, every visit showed a spinner and then built the page in five steps. */
   let sysData = null, sysGen = 0
-  const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'alertsCard', 'backupList']
+  const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'alertsCard', 'alarmCard', 'backupList']
   // Ask for everything the tab "Einstellungen" shows at once.
   const loadSys = () => Promise.all([HO.api('settings'), HO.api('network'), HO.api('update'),
     HO.api('sync/status'), HO.api('home'), HO.api('routines'), HO.api('serversetup').catch(() => ({ supported: false })),
@@ -356,6 +356,8 @@
 
       ${HO.alerts.cardHTML()}
 
+      ${HO.alarm.cardHTML()}
+
       <section class="card" id="egressCard"><div class="card-head"><div><div class="eyebrow">Datenschutz</div><h3>Externe Verbindungen</h3></div>${HO.icon('globe')}</div>
         <p class="small muted">Wird geladen …</p></section>
 
@@ -410,6 +412,7 @@
     loadEgress(page)
     loadPush(page)
     HO.alerts.mount(page)
+    HO.alarm.mount(page)
     loadBackups(page)
   }
 

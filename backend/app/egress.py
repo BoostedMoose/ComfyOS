@@ -69,10 +69,10 @@ REGISTRY: dict[str, Egress] = {e.id: e for e in (
            "wenn der Flow auslöst"),
     Egress("push", "Push-Nachrichten",
            ("fcm.googleapis.com", "*.push.apple.com", "updates.push.services.mozilla.com", "*.notify.windows.com"),
-           "Nachrichten von Flow, Pinnwand, Wächtern und Update-Suche aufs Handy oder den Rechner",
+           "Nachrichten von Flow, Pinnwand, Wächtern, Alarmanlage und Update-Suche aufs Handy oder den Rechner",
            "verschlüsselte Nachricht – für den Dienst unlesbar",
            "nur mit eingeschaltetem Push, wenn ein Flow sendet, jemand etwas an die Pinnwand schreibt, ein Wächter "
-           "einen Hinweis meldet oder die automatische Suche eine neue ComfyOS-Version findet"),
+           "einen Hinweis meldet, die Alarmanlage auslöst oder die automatische Suche eine neue ComfyOS-Version findet"),
     Egress("license_provider", "Lizenzprüfung", _LICENSE_HOST,
            "Lizenzschlüssel einlösen und prüfen",
            "Schlüssel und anonyme Geräte-Kennung – keine Nutzungsdaten",

@@ -53,6 +53,12 @@
   const LOAD_ICONS = [['light', 'Glühbirne'], ['switch', 'Stecker'], ['media', 'Lautsprecher'], ['flame', 'Flamme'],
     ['sparkle', 'Funkeln'], ['sun', 'Sonne'], ['bolt', 'Strom'], ['note', 'Notiz'], ['cart', 'Einkauf']]
   const HEX = /^#[0-9a-f]{6}$/i
+  // White tone of a light among the loads: the chosen one or the one of its kind.
+  const loadTone = l => LOAD_TONES[l.tone] ? l.tone : ((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).tone || 'warm')
+  // The colour a light among the loads shines in as [r, g, b]: its own colour (since 0.29.1) or its white tone.
+  const loadRgb = l => HEX.test(l.color || '') ? HO.hexToRgb(l.color) : HO.mirekToRgb(1e6 / LOAD_TONES[loadTone(l)][1])
+  // Brightness of a light of a load in per cent (100 is not stored).
+  const loadBrightness = l => clamp(Math.round(+l.brightness || 100), 10, 100)
   const MAX_LOADS = 80   // per floor (floorplan_store.MAX_LOADS)
   // Editor preferences in the browser (like the grid): the neighbouring floor shines through, points snap to its walls
   const readPref = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v !== '0' } catch (e) { return fallback } }
@@ -607,6 +613,13 @@
     // the device dialog says which loads hang on a device).
     loadsOf: plan => [].concat.apply([], floorsOf(plan).map(f => (f.loads || []).map(l =>
       Object.assign({}, l, { kind_label: (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label, floor_label: f.label })))),
+    // How a load shines while its device is on, as the plan draws it (since 0.44.0 also for the view "Spatial"):
+    // {rgb (its white tone or colour), brightness (per cent), effect (of its kind: a string of lights twinkles, candles
+    // flicker)} – null for a kind that gives no light.
+    loadLight(l) {
+      const kind = LOAD_KINDS[l && l.kind] || LOAD_KINDS.lamp
+      return l && kind.light ? { rgb: loadRgb(l), brightness: loadBrightness(l), effect: kind.effect || null } : null
+    },
     // The devices placed on any floor of a stored plan – alone, in a group or at a door, window or radiator – each once,
     // with the point where it shows and its floor (since 0.37: the pinboard puts a board beside one).
     placedOf(plan) {
@@ -1026,10 +1039,6 @@
         if (d) return !d.online ? 'off' : d.on === true ? 'on' : ''
         return l.board && !boardGone(l) ? 'memo' : 'passive'
       }
-      // White tone of a light among the loads: the chosen one or the one of its kind.
-      const loadTone = l => LOAD_TONES[l.tone] ? l.tone : ((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).tone || 'warm')
-      // The colour a light among the loads shines in as [r, g, b]: its own colour (since 0.29.1) or its white tone.
-      const loadRgb = l => HEX.test(l.color || '') ? HO.hexToRgb(l.color) : HO.mirekToRgb(1e6 / LOAD_TONES[loadTone(l)][1])
       // The symbol of its bubble: the chosen one (since 0.29.1) or the one of its kind.
       const loadIcon = l => (l.icon && HO.iconPaths[l.icon] ? l.icon : (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).icon)
       // Devices a load can hang on: everything ComfyOS switches on and off (plug, switching actuator, lamp), by name.
@@ -2559,8 +2568,6 @@
           ${box.stretch !== 1 ? `<div class="row wrap g8 mt10"><button class="btn sm" data-act="symratio" title="Breite und Höhe wieder im Verhältnis der Zeichnung">Seitenverhältnis zurücksetzen</button></div>` : ''}
           <p class="small muted m0 mt8">Auch direkt im Plan: Ecke des Rahmens = Größe, Mitte rechts = Breite, Mitte unten = Höhe, der Knopf über dem Rahmen dreht frei (rastet bei 45° ein, mit Umschalttaste in 15°-Schritten). Die Linien bleiben gleich stark, runde Enden bleiben rund.</p>`
       }
-      // Brightness of a light of a load in per cent (100 is not stored).
-      const loadBrightness = l => clamp(Math.round(+l.brightness || 100), 10, 100)
       // Panel of a load (since 0.29): name, kind, the device it hangs on, its board with "Trennen" (since 0.35.1), light
       // colour (white tone or – since 0.29.1 – an own colour) and brightness of a light, symbol (a bubble with a symbol of
       // its own since 0.29.1, or a plan symbol).

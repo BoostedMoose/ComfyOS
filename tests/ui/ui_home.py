@@ -340,7 +340,9 @@ def run(p, engine, name, reduced=False, **ctx_args):
     # … and the same switch as the button "Wetter" above the floor plan: on -> canvas there, off -> gone, saved
     btn = page.locator('[data-act="fpFx"]')
     if btn.count() != 1 or btn.get_attribute("aria-pressed") != "false":
-        problems.append(f"{name}: the button „Wetter“ is missing or shows the wrong state")
+        seen = page.evaluate("() => ({fx: HO.state.overview.floorplan.fx, preview: HO.state.fxPreview, view: localStorage.getItem('ho.homeView')})")
+        problems.append(f"{name}: the button „Wetter“ is missing or shows the wrong state (buttons: {btn.count()}, "
+                        f"pressed: {btn.first.get_attribute('aria-pressed') if btn.count() else None}, {seen})")
     else:
         btn.click()
         page.wait_for_selector("#fpHost canvas.fp-fx", timeout=4000)

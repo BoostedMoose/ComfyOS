@@ -302,7 +302,7 @@ existing class, never a copy under a new name.
 | Quiet | `.btn.ghost` | the way back or out: "Abbrechen", secondary action without weight |
 | Destructive | `.btn.danger` | deletes or disconnects; always behind `HO.confirm(…, {danger: true})` |
 | Small | `.btn.sm` | 32 px, 13 px – inside card heads and toolbars |
-| Icon button | `.btn-icon` (`.sm`, `.plain`, `.round`) | square 40/32 px; `.plain` without a frame (close, more); needs `aria-label` |
+| Icon button | `.btn-icon` (`.sm`, `.plain`, `.round`, `.bad`) | square 40/32 px; `.plain` without a frame (close, more); needs `aria-label`. `.bad` (since 0.44) is `.on` in `--bad`: only the alarm button of the top bar during entry delay and alarm |
 | Floating button | `.pv-btn` (`.sm`) | round, glass (2.5) – only on a canvas, only alone |
 | Link | `.link-btn`, `a` | inside a sentence; colour `--accent-text`, underlined |
 | Menu | `HO.menu`, `.menu-list` | several actions on one object: one row each, icon left, destructive last |
@@ -346,7 +346,8 @@ existing class, never a copy under a new name.
 | Pro mark | `.pro-tag` (`HO.proTag`) | marks what needs Pro; the server enforces |
 | State dot | `.statusdot` (`.ok`, `.warn`, `.bad`, `.spin`) | 8 px; always with a word or an `aria-label` |
 | Flag | `.t-flag`, `.fp-badge` | a problem on a device: battery, offline, error, alarm, lock |
-| Notice | `.notice` (`.warn`, `.accent`) | a hint that stays in the page: icon + text, 13 px |
+| Notice | `.notice` (`.warn`, `.accent`, `.bad`) | a hint that stays in the page: icon + text, 13 px. `.bad` (since 0.44) only for a running alarm; `.alarm-count` at its end is the countdown of a delay (22 px/700, tabular figures) |
+| Alarm widget | `button.wg-alarm` (`.ok`, `.warn`, `.bad`) | the widget "Alarmanlage" (since 0.44): one button that fills its tile – shield and state, below it mode or countdown; the tone colours the symbol, in an alarm the word too |
 | Toast | `HO.toast(msg, kind)` | the result of an action, 1 line; kinds `ok`, `info`, `warn`, `bad` (rules: section 5) |
 | Standing hint | `.toast.keep` (`HO.updateNote`) | since 0.40.2, the one hint that must show in every view of the home page (a new version): text, one action, a cross; stays until answered. Not for results – and no second use without a reason of the same weight |
 | Empty state | `.empty` | icon 34 px, one sentence, one action |

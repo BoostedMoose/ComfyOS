@@ -59,7 +59,7 @@ TYPES = frozenset({
     # data
     "weather", "value", "power", "heating",
     # actions
-    "presence", "lights", "house_scene", "scenes", "device", "flow", "media",
+    "presence", "lights", "house_scene", "scenes", "device", "flow", "media", "alarm",
     # pinboard (since 0.35)
     "memo",
     # decoration

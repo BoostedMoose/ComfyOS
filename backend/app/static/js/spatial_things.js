@@ -8,7 +8,9 @@
      shown as a plan symbol – but no lamp (its light and look belong to the lamps of the scene), no hub, nothing docked
      at a window, door or radiator.
    - An Objekt on a device shows its state above it: a filled dot while the device is on (with the power it draws), a
-     ring while it is off, a dashed ring without contact – never colour alone.
+     ring while it is off, a dashed ring without contact – never colour alone. A lamp, a string of lights or candles
+     among them shines while its device is on (since 0.44.0, spatial.js buildShines): the light is the scene's, the
+     top of its body takes its colour.
    - An Objekt that carries a board of the pinboard (`board`, linked in the editor or on the pinboard) shows a small
      note with the count of its open entries (filled while something is new). Tapping the note or the Objekt chooses
      it: the readout lists the open entries (private ones only with their title, as everywhere) and opens the board
@@ -17,7 +19,8 @@
    A thing in `M.things`: {id: 'thing:<load id>' | 'thing:dev:<device id>', source: 'load' | 'device', floor, level,
    zb (height of its floor against the floor shown), x, y, top (height of its top above its floor), key (plan symbol
    or null), kind (kind of an Objekt), name, device (id of the device it is or hangs on), board (id or null),
-   note (what the board holds right now, see `note`), prims (its bodies in plan units)}.
+   note (what the board holds right now, see `note`), prims (its bodies in plan units), glow (set by spatial.js on a
+   shining Objekt: the id of its light)}.
 
    HO.spatialThings.collect(M, storey)   the things of all floors of a model
    HO.spatialThings.refresh(M)           take the pinboard over anew (a new entry changes the count at once)
@@ -30,6 +33,7 @@
   const SYMBOL_CELLS = 2                         // a plan symbol of size 1 covers two cells (floorplan.js SYMBOL_CELLS)
   const ROUND = 14                               // corners of a disc
   const MARK_MAX = 3.1                           // highest mark above a floor: below half a storey (spatial.js STOREY 6.4)
+  const LIT_DEPTH = 0.3                          // a shining Objekt: the bodies whose top lies this close to its top take its light (the shade, the candles)
   /* The bodies of every plan symbol, in the units of its drawing (box of 48, centre 24/24, front towards the bottom
      edge; floorplan_symbols.js) and heights in cells (a wall is 3, a door 2.1): ['b', x0, y0, x1, y1, z0, z1] a block,
      ['c', cx, cy, r, z0, z1] a disc or column, ['l', x0, y0, z0, x1, y1, z1] a rod (a leg, a pole). */
@@ -179,8 +183,9 @@
       return [a[1] - o[1], b[1] - o[1]]
     }
     // One body: the sides that face the eye faintly filled, the top a little more, thin edges – the posts at its
-    // corners (on a round body only at its outline) and the foot of the sides one sees.
-    function body(p, z, hs, a, tone, g) {
+    // corners (on a round body only at its outline) and the foot of the sides one sees. `lit`: the colour its top
+    // takes from the light of a shining Objekt (since 0.44.0), or null.
+    function body(p, z, hs, a, tone, g, lit) {
       const z0 = z + p.z0 * hs, z1 = z + Math.max(p.z1 * hs, p.z0 * hs + 0.02), n = p.poly.length
       const B = p.poly.map(q => P(q[0], q[1], z0)), T = p.poly.map(q => P(q[0], q[1], z1))
       const vis = p.norm.map(v => v[0] * g[0] + v[1] * g[1] > 0)
@@ -197,6 +202,7 @@
       T.forEach((q, i) => { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]) })
       ctx.closePath()
       ctx.fillStyle = ink(tone, (env.low ? 0.045 : 0.07) * a); ctx.fill()
+      if (lit) { ctx.fillStyle = lit; ctx.fill() }
       ctx.strokeStyle = ink(tone, 0.36 * a); ctx.lineWidth = 1; ctx.stroke()
       ctx.beginPath()
       for (let i = 0; i < n; i++) {
@@ -250,7 +256,8 @@
       /* Draw the things of one floor, the far ones first. o = {floor (its id), z (height of its floor in the scene),
          hs (share of the heights: 1 on the floor shown, lower on the other floors while they are apart), alpha,
          chosen (id of the chosen thing), rows (the rows of the home by id), marks (state and note with their figures:
-         the floor shown)} */
+         the floor shown), lit (since 0.44.0: the colour of the light of a thing's `glow` right now, or null – the
+         tops of its uppermost bodies take it)} */
       draw(things, o) {
         const list = things.filter(t => t.floor === o.floor)
         if (!list.length || o.alpha < 0.01) return
@@ -261,12 +268,12 @@
         ctx.lineJoin = 'round'; ctx.lineCap = 'round'
         for (const t of list) {
           const chosen = t.id === o.chosen, tone = chosen ? 'accent-text' : 'text', a = o.alpha * (chosen ? 2.2 : 1)
-          const g = slope(t.x, t.y, o.z)
+          const g = slope(t.x, t.y, o.z), lit = o.lit && t.glow ? o.lit(t.glow) : null
           for (const p of t.prims) {
             if (p.line) {
               const u = P(p.line[0][0], p.line[0][1], o.z + p.line[0][2] * o.hs), v = P(p.line[1][0], p.line[1][1], o.z + p.line[1][2] * o.hs)
               ctx.beginPath(); ctx.moveTo(u[0], u[1]); ctx.lineTo(v[0], v[1]); ctx.strokeStyle = ink(tone, 0.3 * a); ctx.lineWidth = 1; ctx.stroke()
-            } else body(p, o.z, o.hs, a, tone, g)
+            } else body(p, o.z, o.hs, a, tone, g, lit && p.z1 >= t.top - LIT_DEPTH ? lit : null)
           }
           const d = o.marks && t.source === 'load' && t.device && o.rows[t.device]
           if (d) state(t, d, o.z, o.alpha)

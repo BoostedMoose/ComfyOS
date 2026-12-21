@@ -31,9 +31,9 @@ ComfyOS merkt sich den Zustand, auch über einen Neustart. Nichts wird verpasst,
 
 | | Basic | Pro |
 |---|---|---|
-| **Auslöser und Bedingungen** | Anwesenheit, Play-Knopf, Szene, Zeitpunkt (Uhrzeit oder Sonnenauf-/-untergang mit Versatz), Gerätesignal (Batterie, Fehler, Alarm), Gerätestatus, Taster | Webhook, Flow-Fehler, Intervall, Start von ComfyOS, Gerät online/offline, Keine Änderung seit, Variable prüfen |
+| **Auslöser und Bedingungen** | Anwesenheit, Alarmanlage, Play-Knopf, Szene, Zeitpunkt (Uhrzeit oder Sonnenauf-/-untergang mit Versatz), Gerätesignal (Batterie, Fehler, Alarm), Gerätestatus, Taster | Webhook, Flow-Fehler, Intervall, Start von ComfyOS, Gerät online/offline, Keine Änderung seit, Variable prüfen |
 | **Logik** | Wenn / Dann, Nicht | Zufall, Drosseln/Entprellen, Umschalter, Solange, Haltezeit |
-| **Aktionen** | Anwesenheit setzen, Szene, Gerät steuern, Wiedergabe, Heizroutine, Zeitschalter, Plugin-Aktion (z. B. KI fragen) | HTTP-Aufruf, Flow an/aus, Variable setzen, Inspektor, Gerät sperren, Benachrichtigung |
+| **Aktionen** | Anwesenheit setzen, Alarmanlage schalten, Szene, Gerät steuern, Wiedergabe, Heizroutine, Zeitschalter, Plugin-Aktion (z. B. KI fragen) | HTTP-Aufruf, Flow an/aus, Variable setzen, Inspektor, Gerät sperren, Benachrichtigung |
 
 Welche Eigenschaften „Gerätestatus“ anbietet, hängt von den gewählten Geräten ab: Bewegung, offen, Temperatur, an/aus, Helligkeit, Umgebungslicht in Lux, Wiedergabe und mehr. Auch Räume und Gerätegruppen lassen sich wählen.
 

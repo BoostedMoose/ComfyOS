@@ -31,7 +31,7 @@ from support import boot  # noqa: E402
 
 ROOT, tmp = boot.isolate("stores")
 
-from app import (alerts_store as als, device_store as ds, effects_store as es, floorplan_store as fps, flows_store as fs,  # noqa: E402
+from app import (alarm_store as ams, alerts_store as als, device_store as ds, effects_store as es, floorplan_store as fps, flows_store as fs,  # noqa: E402
                  home_store as hs, memos_store as ms, power_store as ps, routines_store as rs, scenes_store as ss,
                  settings_store as st, widgets_store as wst)
 from app.paths import FLOORPLAN_FILE, HOME_FILE, ROOMS_FILE, ROUTINES_FILE, ensure_dirs  # noqa: E402
@@ -78,6 +78,7 @@ STORES = {
     "widgets.json": (wst.WIDGETS_FILE, wst._load, lambda: wst._save(wst._load())),
     "memos.json": (ms.MEMOS_FILE, ms._load, lambda: ms._save(ms._load())),
     "alerts.json": (als.ALERTS_FILE, als._load, lambda: als._save(als._load())),
+    "alarm.json": (ams.ALARM_FILE, ams._load, lambda: ams._save(ams._load())),
 }
 
 
@@ -191,6 +192,30 @@ def scenario() -> None:
 
     memos_scenario()
     alerts_scenario()
+    alarm_scenario()
+
+
+def alarm_scenario() -> None:
+    """Alarm system (since 0.44): detectors of every kind, changed modes with a daily time, reactions, automatic
+    arming – and a state in the entry delay with a hit and an earlier alarm, with the clock of `scenario`."""
+    ams.save_config({
+        "sensors": [{"device": "dect:contact:1", "signals": ["open"], "delay": True, "modes": ["away", "home", "night"]},
+                    {"device": "dect:contact:2", "signals": ["open"], "delay": False, "modes": ["away", "night"]},
+                    {"device": "mqtt:bewegung-flur", "signals": ["motion"], "delay": False, "modes": ["away"]},
+                    {"device": "dect:plug:1", "signals": ["on", "power"], "delay": False, "modes": ["away"]},
+                    {"device": "huebridge:taster-1", "signals": ["button"], "delay": False, "modes": []}],
+        "modes": {"away": {"on": True, "exit": 45, "entry": 20},
+                  "home": {"on": False},
+                  "night": {"on": True, "exit": 0, "entry": 60, "silent": True,
+                            "schedule": {"on": True, "from": "23:30", "to": "06:15"}}},
+        "actions": {"push": True, "lights": "blink", "rooms": ["wohnen", "kueche"], "devices": ["dect:plug:2", "sonos:wohnen"],
+                    "volume": 75, "duration": 10, "tamper": True},
+        "auto": {"away": "away", "home": True}})
+    ams.change(lambda d: d.update(state={
+        "phase": "entry", "mode": "night", "by": "schedule", "since": T0, "until": T0 + 60, "test": False,
+        "open": ["Küche · Fenster"],
+        "triggers": [{"device": "dect:contact:1", "name": "Flur · Haustür", "signal": "open", "text": "wurde geöffnet", "at": T0}],
+        "last": {"at": T0 - 86400, "mode": "away", "name": "Flur · Bewegung", "text": "meldet Bewegung"}}))
 
 
 def alerts_scenario() -> None:

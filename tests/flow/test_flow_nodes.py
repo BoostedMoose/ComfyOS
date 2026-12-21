@@ -59,7 +59,7 @@ def hooks():
     """Connect the engine with the replacement functions of this test."""
     eng.hooks.update(devices=devices, publish=lambda m: None, push=lambda *a: calls.append(a),
                      **{k: hook for k in ("apply_device", "apply_lights", "apply_home", "apply_routine", "apply_scene", "stop_scene",
-                                          "set_lock", "switch_locked", "plugin_action")})
+                                          "set_lock", "switch_locked", "plugin_action", "alarm")})
 
 
 def N(id_, type_, **config):
@@ -185,7 +185,7 @@ async def run():
     every = set(fc.SPECS)
     assert seen_trigger | seen_cond | seen_signal == every, every - (seen_trigger | seen_cond | seen_signal)
     both = [t for t, sp in fc.SPECS.items() if len(fc.roles(sp)) == 2]
-    assert set(both) <= seen_trigger & seen_cond and len(both) == 13, both     # 13 since "Taster" (0.23)
+    assert set(both) <= seen_trigger & seen_cond and len(both) == 14, both     # 14 since "Alarmanlage" (0.44)
     print(f"1 {len(seen_trigger)} triggers, {len(seen_cond)} conditions, {len(seen_signal)} logic/actions:"
           "with defaults, sensible values and nonsense without a crash")
 
@@ -254,6 +254,41 @@ async def run():
     assert "Zeitüberschreitung" in eng.info(fid).get("last_error", ""), eng.info(fid)
     await settle()
     print("4 room switching without a reachable lamp, ending a scene on single lamps and a hanging HTTP call end with an error")
+
+    # 5) Alarm system (since 0.44): the condition follows state and mode, "Scharf" also holds in entry delay and alarm,
+    #    a test alarm never counts; the action hands mode, "disarm" or "trigger" to the core and passes its refusal on
+    from app import alarm_store
+
+    def holds(phase, armed_in="", /, test=False, **config):
+        """Does the condition "Alarmanlage" hold in this state of the alarm system (its phase and the mode it is armed in)?"""
+        alarm_store.change(lambda d: d.update(state={**alarm_store.idle_state(), "phase": phase, "mode": armed_in, "test": test}))
+        return flow_nodes._alarm(None, N("a", "alarm", **config))
+    assert holds("alarm", "away") and holds("alarm", "away", mode="away") and not holds("alarm", "away", mode="night")
+    assert not holds("armed", "away") and not holds("off") and not holds("alarm", test=True), "the default state is the alarm"
+    assert all(holds(phase, "home", state="armed") for phase in ("armed", "entry", "alarm")) and not holds("exit", "home", state="armed")
+    assert holds("entry", "home", state="entry") and not holds("armed", "home", state="entry")
+    assert holds("off", state="off") and holds("exit", "away", state="off") and holds("alarm", test=True, state="off")
+    assert not holds("armed", "night", state="off") and holds("armed", "night", state="quatsch") is False
+    alarm_store.change(lambda d: d.update(state=alarm_store.idle_state()))
+    fresh()
+    for do in ("night", "disarm", "trigger"):
+        fid = mk("Alarm", [N("p", "play"), N("s", "set_alarm", do=do)], [E("p", "out", "s", "in")])
+        await eng.fire_node(fid, "p")
+        assert calls[-1] == (do, "Alarm") and not eng.info(fid).get("last_error"), (calls[-1:], eng.info(fid))
+
+    async def refusing(action, name):
+        """An alarm system that cannot be armed."""
+        raise alarm_store.AlarmError("Im Modus „Nacht“ ist noch kein Melder eingerichtet.")
+    eng.hooks["alarm"] = refusing
+    fid = mk("Alarm zu", [N("p", "play"), N("s", "set_alarm", do="night")], [E("p", "out", "s", "in")])
+    await eng.fire_node(fid, "p")
+    assert "Alarmanlage: Im Modus „Nacht“" in eng.info(fid).get("last_error", ""), eng.info(fid)
+    fid = mk("Alarm Unsinn", [N("p", "play"), N("s", "set_alarm", do="quatsch")], [E("p", "out", "s", "in")])
+    await eng.fire_node(fid, "p")
+    assert "unbekannte Aktion" in eng.info(fid).get("last_error", ""), eng.info(fid)
+    await settle()
+    print("5 alarm system: the condition follows state and mode and ignores a test alarm; the action arms, disarms and "
+          "raises an alarm through the core and ends with its refusal as the error of the flow")
 
 
 asyncio.run(run())

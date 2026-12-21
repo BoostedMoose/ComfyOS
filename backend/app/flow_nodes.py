@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import httpx
 
-from . import device_store, egress, events, flow_catalog, flow_engine as fe, flows_store, home_store, scenes_store
+from . import alarm_store, device_store, egress, events, flow_catalog, flow_engine as fe, flows_store, home_store, scenes_store
 from .plugin_api import PluginError
 from .flow_engine import (
     ALL_DAYS, cfg, Ctx, days, dur_text, FlowError, fnum, HANDLERS, hm, LOOP_MAX_TIMES, LOOP_MIN_GAP, LOOP_WATCHDOG,
@@ -105,6 +105,34 @@ def _presence_poll(ctx, n):
     name = "Zuhause" if cfg(n, "state", "AWAY") == "PRESENT" else "Abwesend"
     return _edge(ctx, n, _presence(ctx, n),
                  lambda on: {"trigger": f"Anwesenheit: {name}" + ("" if on else " endet"), "device": "", "value": name})
+
+
+ALARM_STATES = {"alarm": "Alarm", "entry": "Eingangsverzögerung", "armed": "Scharf", "off": "Unscharf"}
+
+
+@node("alarm", "state")
+def _alarm(ctx, n):
+    """Condition "Alarmanlage" (since 0.44): is the alarm system in the chosen state right now – in the chosen mode,
+    if one is set? "Scharf" also holds during entry delay and alarm; a test alarm never counts."""
+    st = alarm_store.get()["state"]
+    want, mode = cfg(n, "state", "alarm"), cfg(n, "mode", "any")
+    if st["test"]:
+        return want == "off"
+    if want == "off":
+        return st["phase"] in ("off", "exit")
+    if mode in alarm_store.MODES and st["mode"] != mode:
+        return False
+    return st["phase"] in alarm_store.WATCHING if want == "armed" else st["phase"] == want
+
+
+@node("alarm", "poll")
+def _alarm_poll(ctx, n):
+    """Trigger "Alarmanlage": fires when the chosen state begins or ends."""
+    name = ALARM_STATES.get(cfg(n, "state", "alarm"), "Alarm")
+    last = alarm_store.get()["state"]["last"] or {}
+    return _edge(ctx, n, _alarm(ctx, n),
+                 lambda on: {"trigger": f"Alarmanlage: {name}" + ("" if on else " endet"),
+                             "device": str(last.get("name") or "") if name == "Alarm" else "", "value": name})
 
 
 for _t in ("play", "webhook", "flow_error", "startup", "button"):
@@ -773,6 +801,20 @@ async def _set_presence(ctx, n, port):
     state = cfg(n, "state", "AWAY")
     await _hook(ctx, "apply_home", state)
     ctx.log("Zuhause" if state == "PRESENT" else "Abwesend")
+    return ["out"]
+
+
+@node("set_alarm", "signal")
+async def _set_alarm(ctx, n, port):
+    """Node "Alarmanlage schalten" (since 0.44): arm in a mode, disarm or raise an alarm at once."""
+    do = cfg(n, "do", "away")
+    if do not in alarm_store.MODES and do not in ("disarm", "trigger"):
+        raise FlowError("Alarmanlage: unbekannte Aktion.")
+    try:
+        await _hook(ctx, "alarm", str(do), ctx.flow.name)
+    except alarm_store.AlarmError as exc:
+        raise FlowError(f"Alarmanlage: {exc}")
+    ctx.log({"disarm": "Alarmanlage unscharf", "trigger": "Alarm ausgelöst"}.get(do) or f"Alarmanlage scharf: {alarm_store.MODE_NAMES[do]}")
     return ["out"]
 
 

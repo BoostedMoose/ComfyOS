@@ -287,7 +287,7 @@ body.chromeless .preview-bar { display: none; }
 .btn-icon:active, .chip:active, .seg button:active, .nav button:active, .bottomnav button:active, .menu-list button:active,
 .status-pill:active, .conn-pill:active, .cp-glyph:active, .power-bar:active, .sc-card:active, .wg-cat:active, .cp-fact:active,
 .wg-switch2 button:active, .wg-scene:active, .lc-power:active, .memo-tile:active, .memo-check:active, .memo-main:active,
-.memo-note:active, .sc-sw:active, .wg-memo:active, .sp-row-main:active, .wg-status-text:active, button.stat:not([disabled]):active { transform: scale(.98); }
+.memo-note:active, .sc-sw:active, .wg-memo:active, .sp-row-main:active, .wg-status-text:active, .wg-alarm:active, button.stat:not([disabled]):active { transform: scale(.98); }
 .pv-btn:active, .fp-fxbtn:active, .fl-fire:active, .fp-floornav button:active, .sp-lg-btn:active { transform: scale(.95); }
 /* a grouped area inside a card or sheet */
 .panel { padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
@@ -336,6 +336,7 @@ input[type=time], input[type=date] { color-scheme: dark; }
 .notice.warn { border-color: var(--warn-line); background: var(--warn-soft); }
 .notice .ic { margin-top: 1px; }
 .notice.accent { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
+.notice.bad { border-color: var(--bad-line); background: var(--bad-soft); color: var(--text); }   /* an alarm (since 0.44) */
 .pro-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 11px;
   font-weight: 700; letter-spacing: .02em; background: var(--accent-soft); color: var(--accent-text); vertical-align: middle; }
 .pro-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -2111,6 +2112,16 @@ html.perf-low .sp-brief { backdrop-filter: none; -webkit-backdrop-filter: none; 
    and shows only as a thin stripe – never as the ground behind text. */
 .memo-c-s1 { --memo-c: var(--series-1); } .memo-c-s2 { --memo-c: var(--series-2); } .memo-c-s3 { --memo-c: var(--series-3); } .memo-c-s4 { --memo-c: var(--series-4); }
 .memo-c-s5 { --memo-c: var(--series-5); } .memo-c-s6 { --memo-c: var(--series-6); } .memo-c-s7 { --memo-c: var(--series-7); } .memo-c-s8 { --memo-c: var(--series-8); }
+/* Alarm system (since 0.44): the button of the top bar is `.on` while armed and `.bad` in entry delay and alarm; the
+   countdown of its dialog; the widget is one button that fills its tile */
+.btn-icon.bad { color: var(--bad); border-color: var(--bad-line); background: var(--bad-soft); }
+.alarm-count { flex: none; align-self: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wg-alarm { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.wg-alarm b { display: flex; align-items: center; font-size: 1.05em; }
+.wg-alarm b .ic { margin-right: 6px; }
+.wg-alarm .wg-sub { margin-top: 4px; }
+.wg-alarm.ok b .ic { color: var(--ok); } .wg-alarm.warn b .ic { color: var(--warn); } .wg-alarm.bad b { color: var(--bad); }
 /* the button in the top bar: the count of what is new as a number on it */
 .memo-btn { position: relative; }
 .memo-count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent-fill);

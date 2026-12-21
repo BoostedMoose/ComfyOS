@@ -1124,7 +1124,7 @@
       const ov = HO.state.overview
       if (!ov || !ov.devices) return
       if (m.type === 'reload') return refreshSoon()
-      if (m.type === 'alerts') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
+      if (m.type === 'alerts' || m.type === 'alarm') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
       // the view "Spatial" shows what travels: a report of a device, a press of a button, a step of a flow
       if (space && alive && (m.type === 'device' || m.type === 'button' || m.type === 'flow')) space.signal(m)
       if (m.type !== 'device' && m.type !== 'scenes' && m.type !== 'effects') return
@@ -1849,6 +1849,12 @@
       out.push({ id: 'alerts', icon: st.count ? 'warn' : 'bell', value: String(st.count), unit: st.count ? (st.count === 1 ? 'Hinweis' : 'Hinweise') : 'im Rahmen',
         label: 'Wächter', tone: st.count ? 'warn' : '', level: st.count ? 1 : 0, bar: st.count > 0, title: 'Hinweise der Wächter anzeigen' })
     }
+    // the alarm system (since 0.44): only once it is set up; in the capsule and among the satellites while it is armed
+    const am = HO.alarm && HO.alarm.stat()
+    if (am) {
+      out.push({ id: 'alarm', icon: am.icon, value: am.value, unit: am.phase === 'off' ? '' : am.note, label: 'Alarmanlage',
+        tone: am.tone === 'ok' ? 'lit' : am.tone ? 'warn' : '', level: am.phase === 'off' ? 0 : 1, bar: am.phase !== 'off', title: 'Alarmanlage öffnen' })
+    }
     // devices online as a plain count like in the classic view – since 0.41.0 no warning figure "Probleme" any more
     // (the watchers report what needs a look); never in the capsule or among the satellites
     const online = d.filter(x => x.online).length
@@ -2013,7 +2019,7 @@
     const away = (ov.home || {}).state === 'AWAY', d = ov.devices || []
     const behind = { lights: x => x.kind === 'light' && x.on && x.online, open: x => x.kind === 'contact' && x.open && x.online,
       power: x => measuring(x) && x.online && x.power_w >= 1, media: x => HO.playingNow(x),
-      alerts: x => HO.alerts.of(x.id).length > 0 }
+      alerts: x => HO.alerts.of(x.id).length > 0, alarm: x => HO.alarm.hitIds().indexOf(x.id) >= 0 }
     const ids = f => behind[f.id] ? d.filter(behind[f.id]).map(x => x.id) : []
     const boards = rgMemoBoards(ov), extra = f => f.id === 'memos' ? { boards: boards.list } : {}
     return [{ id: 'hub', icon: away ? 'away' : 'home', value: '', label: away ? 'Abwesend' : 'Zuhause', tone: away ? '' : 'lit',
@@ -2139,6 +2145,7 @@
     const named = (a, b) => HO.byName(a.name, b.name)
     if (id === 'memos') { location.hash = 'memos'; return }   // the pinboard is a page of its own
     if (id === 'alerts') return HO.alerts.sheet()
+    if (id === 'alarm') return HO.alarm.sheet()
     if (id === 'power') return powerSheet()
     if (id === 'scenes') return houseSheet()
     if (id === 'climate') return climateSheet()
@@ -2309,6 +2316,7 @@
         if (t.dataset.act === 'fpFull') return setHomeView('plan', page)
         if (t.dataset.act === 'memos') { location.hash = 'memos'; return }
         if (t.dataset.act === 'alerts') return HO.alerts.sheet()
+        if (t.dataset.act === 'alarm') return HO.alarm.sheet()
       }
     },
     // Leave the home page: end reloading and live stream, tear down floor plan and tile grid.

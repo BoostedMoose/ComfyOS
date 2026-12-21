@@ -26,6 +26,7 @@ from typing import Callable
 from fastapi import HTTPException
 
 from . import core, device_store, effects_store, events, floorplan_store, light_model, plugins, scenes_store, tasks
+from . import alarm     # after core: the alarm system uses core as a module too
 from .device_store import DeviceLocked
 
 LIGHT_KEYS = ("brightness", "kelvin", "mirek", "color", "xy", "gradient", "gradient_xy", "gradient_mode", "effect")
@@ -149,6 +150,7 @@ async def send_light(d: dict, state: dict, source: str = "command") -> dict:
         raise HTTPException(400, f"{d.get('name')} lässt sich nur ein- und ausschalten.")
     if info is None and "on" not in state:
         raise HTTPException(400, f"{d.get('name')} lässt sich nur ein- und ausschalten.")
+    alarm.commanded(d.get("id"))   # the alarm system must not take ComfyOS' own switching for an intruder
     new = await plugins.command(d, state, source)
     if new:
         shown = {k: new[k] for k in ("on", "brightness", "light") if k in new}
@@ -175,6 +177,7 @@ async def apply_device(d: dict, state: dict, source: str = "command") -> dict:
         events.log("command", f"{result.get('name', d['id'])}: {result.get('command')}" + (f" ({via})" if via else "") + tag)
         return result
     ctl = _control(d)
+    alarm.commanded(d.get("id"))
     new = await plugins.command(d, state, source) or {}
     shown = {k: v for k, v in new.items() if k in core.LIVE_FIELDS and k != "locked"}    # plugins report the new state
     if shown:

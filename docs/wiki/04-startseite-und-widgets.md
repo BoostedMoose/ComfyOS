@@ -60,7 +60,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 | Gruppe | Widgets |
 |---|---|
-| Übersicht | Uhr, Grundriss, Raum, Geräte und Wächter, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand |
+| Übersicht | Uhr, Grundriss, Raum, Geräte und Wächter, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand, Alarmanlage |
 | Daten | Wetter, Messwert (Zahl, Rundanzeige oder Balken), Stromverbrauch, Heizung |
 | Aktionen | Zuhause/Abwesend, Licht, Hausszene, Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe |
 | Gestaltung | Notiz, Überschrift |

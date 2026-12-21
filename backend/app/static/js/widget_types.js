@@ -428,6 +428,17 @@
     }
   })
 
+  /* ---------- Alarm system (since 0.44) */
+  W.register('alarm', {
+    title: 'Alarmanlage', icon: 'shield', group: 'action', desc: 'Zustand der Alarmanlage – antippen zum Scharf- und Unscharfschalten', size: [3, 2], min: [2, 1],
+    render(w, ctx) {     // HTML of the widget from the current state of the alarm system (contract: head of widgets.js)
+      const s = HO.alarm && HO.alarm.stat()
+      if (!s) return none('shield', 'Alarmanlage nicht eingerichtet')
+      return `<button type="button" class="wg-alarm ${s.tone}" data-act="alarm" title="Alarmanlage öffnen">
+        <b>${HO.icon(s.icon)}${HO.esc(s.value)}</b>${ctx.hz !== 'xs' && s.note ? `<span class="wg-sub">${HO.esc(s.note)}</span>` : ''}</button>`
+    }
+  })
+
   /* ---------- All lights / lights of a room */
   W.register('lights', {
     title: 'Licht', icon: 'light', group: 'action', desc: 'Alle Lichter im Haus oder in einem Raum schalten und dimmen', size: [3, 2], min: [2, 1], needs: ['on'],

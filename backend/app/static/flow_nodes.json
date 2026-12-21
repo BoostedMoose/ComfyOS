@@ -219,10 +219,33 @@
       "summary": "{hold_on} {hold_off}",
       "help": "Macht aus Bedingungen einen Auslöser: beginnt startet, sobald alle angeschlossenen Bedingungen so lange ununterbrochen erfüllt sind; endet, sobald sie es nicht mehr sind." },
 
+    { "type": "alarm", "category": "source", "label": "Alarmanlage", "icon": "shield",
+      "roles": {
+        "trigger": { "outputs": [{ "id": "out", "kind": "signal", "label": "beginnt" }, { "id": "end", "kind": "signal", "label": "endet" }] },
+        "condition": { "outputs": [{ "id": "val", "kind": "bool", "label": "ja/nein" }] }
+      },
+      "fields": [
+        { "key": "state", "widget": "select", "label": "Zustand", "default": "alarm",
+          "options": [["alarm", "Alarm"], ["entry", "Eingangsverzögerung"], ["armed", "Scharf"], ["off", "Unscharf"]] },
+        { "key": "mode", "widget": "select", "label": "Modus", "default": "any",
+          "options": [["any", "Jeder"], ["away", "Abwesend"], ["home", "Zuhause"], ["night", "Nacht"]] }
+      ],
+      "summary": "{state} · {mode}",
+      "help": "Auslöser: startet, wenn der Zustand der Alarmanlage beginnt (z. B. ein Alarm) oder endet. Bedingung: erfüllt, solange er gilt. „Scharf“ gilt auch während Eingangsverzögerung und Alarm; ein Probealarm zählt nicht." },
+
     { "type": "set_presence", "category": "action", "label": "Anwesenheit setzen", "icon": "home",
       "inputs": [{ "id": "in", "kind": "signal" }], "outputs": [{ "id": "out", "kind": "signal", "label": "danach" }],
       "fields": [{ "key": "state", "widget": "select", "label": "Auf", "default": "AWAY", "options": [["PRESENT", "Zuhause"], ["AWAY", "Abwesend"]] }],
       "summary": "→ {state}" },
+
+    { "type": "set_alarm", "category": "action", "label": "Alarmanlage schalten", "icon": "shield",
+      "inputs": [{ "id": "in", "kind": "signal" }], "outputs": [{ "id": "out", "kind": "signal", "label": "danach" }],
+      "fields": [
+        { "key": "do", "widget": "select", "label": "Aktion", "default": "away",
+          "options": [["away", "Scharf: Abwesend"], ["home", "Scharf: Zuhause"], ["night", "Scharf: Nacht"], ["disarm", "Unscharf"], ["trigger", "Alarm auslösen"]] }
+      ],
+      "summary": "→ {do}",
+      "help": "Schaltet die Alarmanlage scharf oder unscharf – ein Flow braucht dafür keinen Code. „Alarm auslösen“ startet den Alarm sofort, auch wenn die Anlage unscharf ist (z. B. für einen Paniktaster)." },
 
     { "type": "set_scene", "category": "action", "label": "Szene", "icon": "palette",
       "inputs": [{ "id": "in", "kind": "signal" }], "outputs": [{ "id": "out", "kind": "signal", "label": "danach" }],

@@ -34,6 +34,47 @@ when something was added.
   added; an aborted upload (too big, connection dropped, disk full) leaves no file behind.
 - Guards: `tests/core/test_update_watch.py`, `security/test_privacy` (no request without the switch), `test_tasks`.
 
+## Since 0.44
+
+### Alarm system "Alarmanlage" (`alarm_store.py`, engine `alarm.py`, routes `api/alarm.py`)
+
+- **Idea:** a home without security devices can still be watched – **every device can be a detector** ("Melder"): a contact,
+  motion, a smoke detector, but also a lamp or socket somebody switches by hand, a socket whose power rises, a button, a
+  speaker that starts to play, a blind that moves. Three fixed modes (`away`, `home`, `night`) say which detectors count.
+- **`data/alarm.json`** (format in the docstring of the store, `version: 1`): `sensors`, `modes` (delays, silent, daily
+  times), `actions`, `auto` and the `state` – kept in the file so that a restart leaves an armed home armed. Another
+  `version` is `outdated`: not read, nothing armed, replaced by the next change. The settings change only while disarmed (409).
+- **Phases:** `off → exit → armed → entry → alarm`; after `actions.duration` minutes an alarm ends and the system is armed
+  again; `disarm` leads to `off` from everywhere (`state.last` keeps the last alarm).
+- **Hits are changes, never states** (`_feed`): the first look after arming only remembers, so a window open while arming
+  is named (`state.open`) and does not count until it closed once; a restart starts from what it finds. Values come from a
+  round (`tick`, every `TICK` s while armed – `core.merged_devices` like an open page) and at once from what a plugin
+  reports by itself (`pushed`, `pressed`, called by `core._plugin_device_changed`/`_plugin_button_pressed`).
+- **What ComfyOS switched itself never counts:** `control.send_light` and `control.apply_device` call `alarm.commanded(id)`;
+  for `QUIET` s a change of on, power, playback or position at that device is no hit. **A new switching path must call it
+  too.** Contacts, motion and alarm signals always count.
+- **An alarm** (`_react`): one push (`push.send_all`, existing egress entry `push`), lamps on or blinking, chosen sockets and
+  speakers on – through `core.apply_device` with the source `alarm.SOURCE` (device lock, event log "(Alarmanlage)"). What
+  was on before is remembered and set back when the alarm ends (`_undo`). A mode with `silent` only sends the push.
+  `actions.tamper`: a detector that loses contact is a hit (not while its whole plugin is gone or the list is incomplete).
+- **Arming by itself:** `core.apply_home` → `alarm.home_changed` (`auto`), the daily times per mode (`_schedule`, once per
+  minute; it only disarms what it armed itself), the flow hook `core.flow_alarm` (needs no code). `run_test` is a test alarm
+  of `TEST_SECONDS`; `raise_alarm` an alarm at once, armed or not.
+- **The code** to disarm (4–8 digits, optional): only its PBKDF2 hash with salt in the secret store (`alarm:pin`), compared
+  with `hmac.compare_digest`; the fifth wrong one in a row blocks the keypad (60 s, doubling up to an hour, logged as
+  `security`). Setting or removing it asks for the ComfyOS password (`core.step_up`). It is in no backup; the demo has none.
+- **Engine:** `alarm.loop` (`tasks.spawn`, task `alarmanlage`) – every `TICK` s while armed, every `IDLE` s otherwise (only
+  the daily times, no device is asked). Every change of the state goes to the pages as `{"type": "alarm", "state": …}`
+  with `to_plugins=False`. Event log kind `alarm`.
+- **Routes (7):** `GET /api/alarm`, `GET /api/alarm/devices` (candidates with their signals), `PUT /api/alarm/config`,
+  `POST /api/alarm/arm`, `POST /api/alarm/disarm` (403 wrong code, 429 blocked; a test alarm ends without), `POST /api/alarm/test`,
+  `PUT /api/alarm/pin`.
+- **Backup and demo:** `alarm.json` is a backup file; a restore always ends disarmed (`alarm.restored`). The demo is seeded
+  ready to arm (`demo_world._alarm`), has its own memory per home, runs `tick` in `core.demo_live_loop`, writes
+  `data/demo/alarm.json`, never sends a push; `pin` is the one write it may not do.
+- **Basic**, no gate. Guards: `tests/core/test_alarm.py`, `test_stores` (sample file), `test_tasks`, `flow/test_flow_nodes`
+  (section 5), `security/test_inputs` (C10g).
+
 ## Since 0.36
 
 ### Watchers "Wächter" (`alerts_store.py`, engine `alerts.py`, routes `api/alerts.py`)

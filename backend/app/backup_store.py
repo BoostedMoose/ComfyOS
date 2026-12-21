@@ -33,7 +33,7 @@ _NAME_RE = re.compile(r"comfyos-backup-[A-Za-z0-9._-]{1,60}\.zip")
 
 _DATA_FILES = ("floorplan.json", "routines.json", "rooms.json", "home.json",
                "flows.json", "scenes.json", "egress.json", "devices.json", "effects.json", "power.json",
-               "widgets.json", "memos.json", "alerts.json")
+               "widgets.json", "memos.json", "alerts.json", "alarm.json")
 
 
 class BackupError(ValueError):
@@ -44,9 +44,10 @@ def _restored_data() -> None:
     """Make stores with a state in memory reload after a restore. The flow engine drops its variables and memory
     (they stem from before the restore): it writes nothing over the restored flows.json and reads it on its next
     reload."""
-    from . import flow_engine, power_store
+    from . import alarm, flow_engine, power_store
     power_store.forget()
     flow_engine.engine.forget()
+    alarm.restored()
 
 
 def _ts() -> str:

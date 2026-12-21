@@ -4,6 +4,30 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.44.0 – alarm system (`js/alarm.js`), shining loads in "Spatial"
+
+- **`HO.alarm`** (loads after `alerts.js`, `HO.alarm.start()` in the boot of `app.js`; backend: `backend.md` "Since 0.44"):
+  `st` (the state, kept current by the live message `alarm`), `stat()` (label, note, tone and symbol for every place that
+  shows it), `hitIds()`, `arm(mode)`, `disarm(pin)`, `sheet()`. Entry delay and alarm open the dialog by themselves.
+- **Where it shows:** the shield in the top bar (`#alarmBtn`, hidden until a detector is set up; `.on` while armed, `.bad`
+  in entry delay and alarm), the fact `alarm` of "Klassisch" and "Spatial" (`overview.panelFacts`, `data-act="alarm"`), the
+  widget "Alarmanlage" (`alarm`, `button.wg-alarm`) and the event log (kind `alarm`, symbol shield).
+- **Dialog** (`HO.alarm.sheet`): disarmed – one button per mode; otherwise the state as `.notice` with the countdown
+  (`.alarm-count`, counted against the server clock `state.now`), the detectors that were open, the hits, the code field
+  if one is set and "Unscharf schalten".
+- **Tile "Alarmanlage"** under System (`alarmCard`, `SYS_LATE`): the groups Melder, Modi, Im Alarm, Automatisch and Code,
+  each with its `HO.sheet`; "Probealarm". Everything is sent at once (`PUT /api/alarm/config`), only while disarmed.
+- **Shining loads in "Spatial":** a load of a kind that gives light (`HO.floorplan.loadLight(l)` → colour, brightness,
+  effect; lamp, string of lights, candles) shines while the device it hangs on is shown as on – as in the plan.
+  `buildShines` → `M.shines`; `carrierOn` follows the dot of a command like a lamp does (`litShown`); the glow uses the
+  lamps' path (`glowTo`, `storeyGlow`), the body is tinted (`thingLit`, draw option `lit` of `spatial_things.js`). Loads are
+  counted in no figure.
+- **A lamp with any long symbol is a line of light** (`lgFixture`, `long`): the form came from `LG_FORM` alone, so a strip
+  the operator drew as a stretched "Soundbar" was a pendant. Now a lamp whose symbol is none of the lamp symbols and at
+  least 0.15 cells longer than thick is a `bar` over the symbol's whole box, as `weather_fx.lampSource` casts it.
+- **Tests:** `core/test_alarm`; `ui_system` (tile), `ui_home`/`ui_panel` (button, fact), `ui_widgets`, `ui_flow` (36 nodes) – none
+  of the UI tests has a check of its own for the alarm system yet.
+
 ## Since 0.42.0 / 0.43.0 – "Spatial": things, lamps, weather, satellites, routing, the plan's dialogs
 
 Wishes of the operator throughout. Constants and timings are in the code, not repeated here.
@@ -569,8 +593,8 @@ Measured: `dev/perf.md`, "0.30.3". Rules that follow from it are at the end of t
   accent (`--wg-tint`: accent, ok/warn/bad, the eight series colours – no new colour values), size of the content (60–180 %,
   `--wg-z`), alignment, and place and size as numbers. Content also scales by itself with the room it has (`--wg-k`, size classes
   `data-sz`/`data-hz` = xs/s/m/l – set by `layout()`, since Safari 13 knows no container queries).
-- **Widget types (21, `widget_types.js`):** Übersicht – Uhr, Grundriss, Raum, Geräte und Wächter (until 0.41.0 "Geräte und Probleme"), Fenster und Türen, Anwesenheit,
-  Ereignisse, Verbindungen · Daten – Wetter, Messwert, Stromverbrauch, Heizung · Aktionen – Zuhause/Abwesend, Licht, Hausszene,
+- **Widget types (22, `widget_types.js`):** Übersicht – Uhr, Grundriss, Raum, Geräte und Wächter (until 0.41.0 "Geräte und Probleme"), Fenster und Türen, Anwesenheit,
+  Ereignisse, Verbindungen, Alarmanlage (since 0.44) · Daten – Wetter, Messwert, Stromverbrauch, Heizung · Aktionen – Zuhause/Abwesend, Licht, Hausszene,
   Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe · Gestaltung – Notiz, Überschrift. Contract and rules: heads of both files.
   A type has `render(widget, ctx)` (HTML, written through `HO.setHTML` only when it changes) or `mount(body, widget, ctx)` for
   content with a life of its own (clock: own timer; floor plan). The type names are the same as `widgets_store.TYPES`

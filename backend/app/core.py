@@ -18,7 +18,7 @@ from datetime import datetime
 
 from fastapi import HTTPException, Request, Response
 
-from . import (alerts, auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
+from . import (alarm, alerts, auth, demo, device_merge, device_store, events, floorplan_store, flow_catalog, flow_engine,
                heating_scheduler, heating_sync, history, home_store, license, plugins, power_store, push, room_assign,
                routines_store, scenes_store, tasks, update_watch, weather)
 from .plugin_api import Plugin, PluginError
@@ -240,9 +240,19 @@ def _plugin_device_changed(plugin_id: str, device_id: str, changes: dict) -> Non
     if "online" in changes:
         changes["online"] = bool(changes["online"])
     publish({"type": "device", "id": did, **changes})
+    _alarm_hears(lambda: alarm.pushed(did, changes))
     state = {k: changes[k] for k in FLOW_PUSH_KEYS if k in changes}
     if state:
         tasks.fire(_flow_push_device(did, state, plugin_id), "flow-meldung")
+
+
+def _alarm_hears(tell) -> None:
+    """Hand a message of a plugin to the alarm system (since 0.44) – at once, so that a short motion or a button press
+    is not missed between two rounds. An error there is reported and never disturbs the plugin."""
+    try:
+        tell()
+    except Exception as exc:
+        tasks.report(alarm.TASK, type(exc).__name__, "Meldung eines Plugins nicht ausgewertet")
 
 
 async def _flow_push_device(did: str, state: dict, plugin_id: str) -> None:
@@ -264,6 +274,7 @@ def _plugin_button_pressed(plugin_id: str, device_id: str, button: str, press: s
     name = next((b["name"] for b in row.get("buttons") or [] if b.get("id") == button), button)
     publish({"type": "button", "id": did, "button": button, "name": name, "press": press}, to_plugins=False)
     events.log("device", f"{row.get('name') or did}: {name} {flow_engine.PRESS_TEXT.get(press, press)} gedrückt")
+    _alarm_hears(lambda: alarm.pressed(did))
     tasks.fire(_flow_push_button(did, button, press, plugin_id), "flow-taster")
 
 
@@ -410,6 +421,8 @@ def source_tag(source: str, d: dict | None = None) -> str:
         return " (Flow)"
     if source == heating_scheduler.SOURCE:
         return " (Heizplan)"
+    if source == alarm.SOURCE:
+        return " (Alarmanlage)"
     if not source.startswith("plugin:"):
         return ""
     pid = source[len("plugin:"):]
@@ -569,8 +582,8 @@ async def demo_live_loop():
     """Live comparison of the demo (demo.py): like live_loop, but for the pages in the demo and with the demo home –
     so its sample values (motion, temperatures) move. Started with the first page in the demo, ends by itself when
     none is open any more. It runs as a task of its own in the demo; the real home never sees it. It also runs the
-    heating schedule (heating_scheduler), the watchers (alerts, since 0.36) and the dynamic scenes of the demo – as
-    long as a page of the demo is open."""
+    heating schedule (heating_scheduler), the watchers (alerts, since 0.36), the alarm system (alarm, since 0.44) and
+    the dynamic scenes of the demo – as long as a page of the demo is open."""
     demo.enter()
     prev: dict[str, dict] = {}
     idle = 0.0
@@ -596,6 +609,10 @@ async def demo_live_loop():
                 await alerts.tick()
             except Exception as exc:
                 tasks.report("demo-wächter", type(exc).__name__)
+        try:
+            await alarm.tick()     # delays and detectors of the demo's alarm system (LIVE_TICK = alarm.TICK)
+        except Exception as exc:
+            tasks.report("demo-alarmanlage", type(exc).__name__)
         try:
             await scene_step()     # dynamic scenes of the demo (scene_loop runs only for the real home); LIVE_TICK > SCENE_TICK
         except Exception as exc:
@@ -656,6 +673,7 @@ async def startup():
     tasks.spawn("dynamische-szenen", scene_loop)
     tasks.spawn(heating_scheduler.TASK, heating_scheduler.loop)
     tasks.spawn(alerts.TASK, alerts.loop)
+    tasks.spawn(alarm.TASK, alarm.loop)     # asks the devices only while the alarm system is armed
     tasks.spawn(update_watch.TASK, update_watch.loop)   # asks GitHub only if the user switched the daily search on
     flow_engine.engine.hooks.update(
         devices=flow_devices, publish=lambda m: publish(m),
@@ -664,7 +682,7 @@ async def startup():
         apply_scene=lambda sid, rooms, devs, group=None: apply_scene(sid, rooms, devs, group, source="flow"),
         stop_scene=lambda keys, restore=True: stop_scene(keys, restore, source="flow"),
         set_lock=flow_set_lock, switch_locked=lambda d, s: apply_device(d, s, LOCK_SOURCE), push=flow_push,
-        plugin_action=plugins.run_flow_action)
+        plugin_action=plugins.run_flow_action, alarm=flow_alarm)
     tasks.spawn("flow", flow_engine.engine.loop)
     code = auth.setup_code()
     print(f"\n  ComfyOS {app_version()} läuft.")
@@ -859,6 +877,7 @@ async def apply_home(state: str, source: str = "home") -> dict:
     if not demo.active():
         plugins.notify({"type": "home"})     # plugins never hear of the demo (as in publish)
     heating_scheduler.kick()     # thermostats ComfyOS runs itself get the values of the routine now in force
+    alarm.home_changed(data["state"])     # the alarm system may follow at home/away (since 0.44); never raises
     sync = await heating_sync.push_now(_push_wait(source))
     return {"home": home_store.get(), "sync": sync}
 
@@ -903,6 +922,17 @@ async def flow_set_lock(d: dict, locked: bool, flow_id: str) -> bool:
     else:
         d.pop("locked", None)
     return changed
+
+
+async def flow_alarm(action: str, flow_name: str) -> None:
+    """Flow node "Alarmanlage schalten" (since 0.44): arm in a mode, disarm (a flow needs no code – whoever built it
+    decided so) or raise an alarm at once. An AlarmError goes back to the flow as its text."""
+    if action == "disarm":
+        alarm.disarm("flow")
+    elif action == "trigger":
+        alarm.raise_alarm(f"Flow „{flow_name}“"[:alarm.store.MAX_TEXT])
+    else:
+        alarm.arm(action, "flow")
 
 
 def flow_push(title: str, text: str) -> None:

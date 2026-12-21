@@ -32,7 +32,7 @@ Eine frische Installation baut **keine einzige** Verbindung ins Internet auf. Nu
 | Amtliche Wetterwarnungen | Deutscher Wetterdienst | Koordinaten auf ca. 1 km gerundet | zusätzlich, solange die Warnungen an sind (mit dem Wetter an, abschaltbar) |
 | Updates | GitHub | installierte Version, IP-Adresse | auf Knopfdruck – einmal täglich nur, wenn du die automatische Suche einschaltest |
 | Node.js für Matter | nodejs.org | IP-Adresse | einmalig beim Einrichten von Matter |
-| Push-Benachrichtigungen | Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla, Microsoft) | verschlüsselte Nachricht, die der Dienst nicht lesen kann | wenn ein Flow eine Push-Nachricht sendet, jemand etwas an die Pinnwand schreibt, ein Wächter einen Hinweis meldet oder die automatische Suche eine neue ComfyOS-Version findet |
+| Push-Benachrichtigungen | Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla, Microsoft) | verschlüsselte Nachricht, die der Dienst nicht lesen kann | wenn ein Flow eine Push-Nachricht sendet, jemand etwas an die Pinnwand schreibt, ein Wächter einen Hinweis meldet, die Alarmanlage auslöst oder die automatische Suche eine neue ComfyOS-Version findet |
 | Flow: HTTP-Aufruf | von dir eingetragen | was du im Baustein einträgst | wenn der Flow auslöst |
 | Gerätekatalog beim Anlernen | Telekom | Katalog-Zugang der Home Base, gewähltes Gerät | nur im Anlern-Assistenten |
 | Magenta-Sync | Telekom | Telekom-Login, Heizpläne, Zuhause/Abwesend | nur wenn eingerichtet |
