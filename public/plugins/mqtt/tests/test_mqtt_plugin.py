@@ -937,6 +937,7 @@ async def check_plugin() -> None:
 
     # a state message arrives -> ComfyOS hears about it at once
     lamp_id, washer_id = devices["Stehlampe"].id, devices["Waschmaschine"].id
+    await wait_until(lambda: broker.is_subscribed("zigbee2mqtt/Stehlampe"))    # not retained: sent earlier, it would be lost
     broker.publish("zigbee2mqtt/Stehlampe", '{"state": "ON", "brightness": 127}')
     await wait_until(lambda: any(device_id == lamp_id for device_id, _ in context.changes))
     assert context.changes[-1] == (lamp_id, {"on": True, "brightness": 50})
@@ -972,6 +973,7 @@ async def check_plugin() -> None:
         "dev_cla": "window", "val_tpl": "{{ value_json.contact }}", "pl_on": False, "pl_off": True}), retain=True)
     await wait_until(lambda: context.reloads > reloads_before)
     assert "Fenster Küche" in [device.name for device in await plugin.devices()]
+    await wait_until(lambda: broker.is_subscribed("z/fenster"))
     broker.publish("z/fenster", '{"contact": false}')
     await wait_until(lambda: context.changes[-1] == ("mqtt:fenster-kueche", {"open": True}))
     reloads_before = context.reloads

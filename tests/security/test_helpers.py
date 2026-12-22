@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -81,6 +82,32 @@ def write_script(folder: Path, name: str = "helper.py") -> Path:
     return path
 
 
+def write_program(folder: Path) -> tuple[Path, list[str]]:
+    """Write the test helper program into a folder; returns the program to start and its arguments.
+
+    Windows cannot start a script through its first line. There the interpreter itself, copied into the folder, is the
+    program and the script its argument – a single process as elsewhere. The `._pth` file tells it where its library is."""
+    script = write_script(folder)
+    if sys.platform != "win32":
+        return script, []
+    base = Path(sys.base_prefix)
+    for file in (base / "python.exe", *base.glob("*.dll")):
+        shutil.copy2(file, folder / file.name)
+    (folder / f"python{sys.version_info[0]}{sys.version_info[1]}._pth").write_text(f"{base / 'Lib'}\n{base / 'DLLs'}\n", encoding="utf-8")
+    return folder / "python.exe", [str(script)]
+
+
+def link_folder(link: Path, target: Path) -> None:
+    """Link to a folder; Windows without the right for symlinks: a junction, which anyone may create."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+
+
 def refused(call) -> str:
     """Run a call that must fail at the limits; returns the text of the HelperError."""
     try:
@@ -97,6 +124,17 @@ async def next_message(stream, timeout: float = 10.0) -> dict:
 
 def alive(pid: int) -> bool:
     """Is the process with this number still running?"""
+    if sys.platform == "win32":              # os.kill(pid, 0) would send Ctrl+C there instead of only looking
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x00100000, False, pid)                    # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102     # WAIT_TIMEOUT: not ended yet
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
     try:
         os.kill(pid, 0)
     except OSError:
@@ -128,7 +166,8 @@ class Capture(logging.Handler):
 
 async def main() -> None:
     """All sections in one event loop."""
-    script = write_script(PLUGIN_DIR)
+    program, args = write_program(PLUGIN_DIR)
+    script = PLUGIN_DIR / "helper.py"
     roots = [PLUGIN_DIR, DATA_DIR]
 
     # ------------------------------------------------------------------ 1) Pfad
@@ -138,10 +177,16 @@ async def main() -> None:
     assert "außerhalb" in refused(lambda: helpers.checked_program(sys.executable, roots))
     assert "außerhalb" in refused(lambda: helpers.checked_program(PLUGIN_DIR, roots)), "the folder itself is not a program"
     link = PLUGIN_DIR / "link.py"
-    link.symlink_to(outside)                                      # lies in the folder but points outside
+    try:
+        link.symlink_to(outside)                                  # lies in the folder but points outside
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        link_folder(PLUGIN_DIR / "link", OUTSIDE)                 # no right for symlinks to files: through a linked folder
+        link = PLUGIN_DIR / "link" / "helper.py"
     assert "außerhalb" in refused(lambda: helpers.checked_program(link, roots))
     folder_link = DATA_DIR / "ordner"
-    folder_link.symlink_to(OUTSIDE, target_is_directory=True)
+    link_folder(folder_link, OUTSIDE)
     assert "außerhalb" in refused(lambda: helpers.checked_program(folder_link / "helper.py", roots))
     assert "fehlt" in refused(lambda: helpers.checked_program(PLUGIN_DIR / "gibtsnicht", roots))
     (PLUGIN_DIR / "unterordner").mkdir()
@@ -166,14 +211,16 @@ async def main() -> None:
     # ------------------------------------------------------------------ 3) Environment and working directory in the process
     capture = Capture()
     logging.getLogger("comfyos").addHandler(capture)
-    helper = helpers.start("probe", roots, DATA_DIR, script, [], {"EIGENE": "ja"})
-    assert "schon" in refused(lambda: helpers.start("probe", roots, DATA_DIR, script)), "second helper program of the same plugin"
+    helper = helpers.start("probe", roots, DATA_DIR, program, args, {"EIGENE": "ja"})
+    assert "schon" in refused(lambda: helpers.start("probe", roots, DATA_DIR, program, args)), "second helper program of the same plugin"
     stream = helper.messages()
     await wait_for(lambda: helper.running, "helper program running")
     await helper.send({"do": "env"})
     told = await next_message(stream)
     assert told["env"].get("HOME") == str(DATA_DIR) and told["env"].get("EIGENE") == "ja" and told["cwd"] == str(DATA_DIR.resolve()), told
     leaked = set(told["env"]) - {"HOME", "LANG", "EIGENE", "LC_CTYPE"}       # Python sets LC_CTYPE itself at the start
+    if sys.platform == "win32":
+        leaked -= {"SYSTEMROOT"}                                             # set by the core, see build_env
     assert not leaked and "GEHEIM_IM_CORE" not in told["env"] and "COMFYOS_HOME" not in told["env"] and "PATH" not in told["env"], leaked
     print("3 environment: only HOME, LANG and what was declared; the working directory is the data folder; nothing of the core arrives")
 
@@ -218,7 +265,7 @@ async def main() -> None:
     await wait_for(lambda: helper.starts == starts + 1 and helper.running, "restart after a crash")
     assert not alive(pid)
     try:
-        dead = helpers.Helper("x", script, [], {}, DATA_DIR)
+        dead = helpers.Helper("x", program, args, {}, DATA_DIR)
         await dead.send({"do": "echo"})
         raise AssertionError("sent to a helper program that is not running")
     except helpers.HelperError:
@@ -239,7 +286,7 @@ async def main() -> None:
     except StopAsyncIteration:
         pass
     await helper.stop()                                           # doppelt: harmlos
-    second = helpers.start("probe", roots, DATA_DIR, script)      # after stopping a new one may start
+    second = helpers.start("probe", roots, DATA_DIR, program, args)      # after stopping a new one may start
     await wait_for(lambda: second.running, "second helper program running")
     pid = second._process.pid
     await tasks.cancel_all()                                      # Herunterfahren
@@ -247,8 +294,8 @@ async def main() -> None:
     print("8 stopping and shutdown: process gone, messages() ends; stdin closed → the helper program ends by itself")
 
     # ------------------------------------------------------------------ 9) through a plugin: the manifest decides
-    def write_plugin(pid_: str, manifest: dict) -> None:
-        """Create a user-added plugin with the test helper program."""
+    def write_plugin(pid_: str, manifest: dict) -> tuple[Path, list[str]]:
+        """Create a user-added plugin with the test helper program; returns the program and its arguments."""
         folder = plugins.USER_DIR / pid_
         folder.mkdir(parents=True)
         base = {"id": pid_, "name": pid_.capitalize(), "version": "1.0.0", "api": plugin_api.API_VERSION, "api_revision": 3,
@@ -256,10 +303,10 @@ async def main() -> None:
         (folder / "manifest.json").write_text(json.dumps({**base, **manifest}), encoding="utf-8")
         (folder / "__init__.py").write_text(
             "from plugin_api import Plugin\n\n\nclass P(Plugin):\n    pass\n\n\ndef setup(context):\n    return P(context)\n", encoding="utf-8")
-        write_script(folder)
+        return write_program(folder)
 
     write_plugin("ohne", {})
-    write_plugin("mit", {"helper": {"desc": "Test-Beiprogramm"}})
+    program, args = write_plugin("mit", {"helper": {"desc": "Test-Beiprogramm"}})
     plugins.discover()
     for pid_ in ("ohne", "mit"):
         await plugins.set_enabled(pid_, True, approved=True)          # the route asked for the password
@@ -276,7 +323,7 @@ async def main() -> None:
             raise AssertionError(f"a foreign program was started: {bad}")
         except plugin_api.PluginError:
             pass
-    started = context.start_helper("helper.py", [], env={"VOM_PLUGIN": "1"})
+    started = context.start_helper(program.name, args, env={"VOM_PLUGIN": "1"})
     await wait_for(lambda: started.running, "helper program of the plugin running")
     await started.send({"do": "env"})
     told = await next_message(started.messages())

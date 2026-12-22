@@ -10,26 +10,27 @@ in the app stays German for now – API error texts, event log, interface string
 
 ## Starting the test suite
 
-**Backend tests run on the Pi, Playwright UI tests under Windows** (since 0.19.1). Playwright never runs on the
-Pi – Chromium and WebKit max out the dev board and take two to four times as long there. Both may run
-at the same time (two machines, every test with its own port and its own temp directories).
+**Development and all tests run under Windows** (since December 2026; before that the backend tests ran on the Pi). The
+commands are for Git Bash in the project folder and use one fixed test environment for backend and UI tests.
 
-**Backend (Pi)** – locally on the Pi (or by `ssh <user>@<pi>`), in `cd ~/Development/comfyos`:
+**Backend:**
 ```bash
-bash dev/test.sh                                  # all backend tests
-bash dev/test.sh --group security                 # one folder: core, flow, plugins, security, public (several with a comma)
-bash dev/test.sh --only test_weather,test_privacy # single tests by name
+PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py                                        # all backend tests
+PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --group security                       # one folder: core, flow, plugins, security, public (several with a comma)
+PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --only test_weather,test_privacy       # single tests by name
 ```
-The script sets `PYTHONIOENCODING=utf-8` and calls `~/.venvs/comfyos-test/bin/python tests/run_all.py` (another
-Python through `COMFYOS_TEST_PYTHON`). It rejects `--ui`, `--ui-only` and `ui_…`.
 
-**UI (Windows, Git Bash)** – in the project folder `P:\home\<user>\Development\comfyos`:
+**UI (Playwright):**
 ```bash
-cd /p/home/<user>/Development/comfyos
-PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --ui-only                   # all UI tests
-PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --only ui_system,ui_home   # single ones
+PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --ui-only                              # all UI tests
+PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py --only ui_system,ui_home               # single ones
 ```
-Do not use `--ui`: it would additionally run all backend tests under Windows.
+`--ui` runs the backend tests and the UI tests one after the other.
+
+**Counter-check on Linux** (optional): ComfyOS runs on the Pi in operation, and the release action runs the backend tests
+on Linux. On a Pi or another Linux machine `bash dev/test.sh` starts them, with the same `--group` and `--only`. It calls
+`~/.venvs/comfyos-test/bin/python` (another Python through `COMFYOS_TEST_PYTHON`) and rejects UI tests: Playwright never
+runs on the Pi – Chromium and WebKit max it out and take two to four times as long there.
 
 All tests run isolated in their own temp directories and need no running app. Every test is a process of its own
 and can also be started directly: `python tests/<folder>/<test>.py [path-to-comfyos]`.
@@ -37,22 +38,20 @@ and can also be started directly: `python tests/<folder>/<test>.py [path-to-comf
 **While UI tests are running, change no files under `backend/app/static` or `public/plugins/*/static`** – the
 browser reloads them in the middle of the run and the test sees a half state.
 
-**After a change to `backend/requirements.txt`** (since 0.17: `pywebpush` for push) – in both environments:
+**After a change to `backend/requirements.txt`** (since 0.17: `pywebpush` for push):
 ```bash
-~/.venvs/comfyos-test/bin/python -m pip install -r backend/requirements.txt                    # Pi
-~/.venvs/homeos-test/Scripts/python -m pip install -r backend/requirements.txt   # Windows
+~/.venvs/homeos-test/Scripts/python -m pip install -r backend/requirements.txt
 ```
 If `pywebpush` is missing, `test_push.py` only skips the section with the real encryption (with a note).
 
-**Rebuilding the venv** (only if broken):
+**Rebuilding the venv** (only if broken; Python 3.11 or newer):
 ```bash
-# Pi (backend tests, without Playwright)
-python3 -m venv ~/.venvs/comfyos-test
-~/.venvs/comfyos-test/bin/python -m pip install -r backend/requirements.txt pytest
-# Windows (UI tests)
 python -m venv ~/.venvs/homeos-test
 ~/.venvs/homeos-test/Scripts/python -m pip install -r backend/requirements.txt playwright pytest
 ~/.venvs/homeos-test/Scripts/python -m playwright install chromium webkit
+# only for the counter-check on Linux
+python3 -m venv ~/.venvs/comfyos-test
+~/.venvs/comfyos-test/bin/python -m pip install -r backend/requirements.txt pytest
 ```
 
 ---
@@ -60,7 +59,7 @@ python -m venv ~/.venvs/homeos-test
 ## Regenerating the app icons
 
 ```bash
-~/.venvs/homeos-test/Scripts/python dev/make_icons.py      # needs Playwright (Chromium) – under Windows
+~/.venvs/homeos-test/Scripts/python dev/make_icons.py      # needs Playwright (Chromium)
 ```
 Renders `apple-touch-icon.png` (180, borderless, opaque – iOS rounds itself), `icon-192/512.png`,
 `icon-maskable-512.png` and `favicon-32.png` from `favicon.svg` or `icon-maskable.svg` into
@@ -73,24 +72,24 @@ Renders `apple-touch-icon.png` (180, borderless, opaque – iOS rounds itself), 
 
 | File | What for |
 |---|---|
-| `dev/test.sh` | starts the backend tests on the Pi (see above) |
+| `dev/test.sh` | starts the backend tests on a Pi or another Linux machine, for the counter-check (see above) |
 | `dev/make_compat_css.py` | Generates `backend/app/static/compat.css` from `app.css`: distances in flex containers for browsers without flex `gap` (Safari up to 14.0, iPadOS 13). **Run it after every change to a `gap` in `app.css`** – `tests/core/test_compat.py` reports when that was forgotten (`--check` only checks). No build step: the file lives in the repo. |
 | `dev/measure.py` | Measurements for `dev/perf.md`: `backend` (Pi: response times, device queries, idle load) and `frontend` (Windows, Playwright: frame times while panning and zooming, idle load, also with a throttled CPU; since 0.28 also what one frame of the effects costs in the script, all of it and the inside layer – `HO.weatherFx.stats.drawMs`/`indoorMs`; since 0.30.3 the frames per second of the effects, the time from a click on a lamp switch until the new state is painted and the colour wheel dragged with the floor plan in view). `frontend-gpu` runs the same with the graphics card of the machine – the browser of the tests otherwise paints in software, a stand-in for weak devices. Rule: measure first, then change. With a second checkout as the path an older state can be measured. |
 | `dev/perf.md` | The measurements: baseline 0.19.3, state 0.20.0, experiments and limits |
 | `dev/test_inventory.py` | Check point inventory: records every output line of every test and compares two states – that way no check point is lost when tests are rebuilt |
 | `dev/make_icons.py` | app icons from the SVG templates (see above) |
-| `dev/build_matter.sh` | *(since 0.21, Pi, needs Node and npm)* Bundles the helper program of the Matter plugin to `public/plugins/matter/bridge/dist/bridge.mjs` (esbuild, one file with `matter.js`) and runs `npm audit`. The bundle is checked in – the run is only needed when `bridge.mjs`/`setup.mjs` is changed or `matter.js` is updated (`--update` resolves `package-lock.json` anew). `node_modules/` stays local (`.gitignore`). **The only build step in the project, and only for this plugin.** |
+| `dev/build_matter.sh` | *(since 0.21, needs Node and npm)* Bundles the helper program of the Matter plugin to `public/plugins/matter/bridge/dist/bridge.mjs` (esbuild, one file with `matter.js`) and runs `npm audit`. The bundle is checked in – the run is only needed when `bridge.mjs`/`setup.mjs` is changed or `matter.js` is updated (`--update` resolves `package-lock.json` anew). `node_modules/` stays local (`.gitignore`). **The only build step in the project, and only for this plugin.** |
 | `dev/safari_shots.py` | Pictures of "Spatial" on an iPhone-sized screen (since 0.47, Windows/Playwright): the view and the widget of the demo home with every lamp on, in WebKit and for comparison in Chromium, to `tests/shots/safari/`; prints the place of every satellite and the console errors. No test. |
 | `dev/fx_shots.py` | Check pictures of the weather effects (since 0.20.1, Windows/Playwright): photographs every weather situation on the floor plan of the sample home to `tests/shots/effects/` – all 14 previews, plus rain in three intensities (puddles), wind from 10 to 70 km/h (lines, leaves), rotated north (wind arrow), full screen during and after panning, heat map with scale 15–22 °C, system load with the share of ComfyOS (sample values), three pictures on the phone. `--only regen,wind` only takes pictures whose name contains one of the parts (the picture names are German). No test: nothing is checked, the pictures are for looking at. |
 | `dev/docs/` | Area documentation: `backend`, `plugins`, `floorplan`, `lights-scenes`, `flow`, `license`, `interface` – the details that used to be in `CLAUDE.md`. Read before working on an area. |
 
-**Comparison with an older version** (measurement or image comparison): put its state next to the repo on the Pi and
-pass it as the path – under Windows it is reachable through the same drive.
+**Comparison with an older version** (measurement or image comparison): put its state next to the repo and pass it as the
+path.
 ```bash
-git worktree add /tmp/comfyos-ref v0.19.3          # Pi
-python tests/ui/ui_visual.py P:/tmp/comfyos-ref --save-ref   # Windows: reference pictures of the old state, land in tests/shots/ref of this repo
-python dev/measure.py frontend P:/tmp/comfyos-ref            # Windows: measurements of the old state
-git worktree remove /tmp/comfyos-ref               # Pi, when done
+git worktree add ~/Development/comfyos-ref v0.19.3
+~/.venvs/homeos-test/Scripts/python tests/ui/ui_visual.py ~/Development/comfyos-ref --save-ref   # reference pictures of the old state, land in tests/shots/ref of this repo
+~/.venvs/homeos-test/Scripts/python dev/measure.py frontend ~/Development/comfyos-ref            # measurements of the old state
+git worktree remove ~/Development/comfyos-ref      # when done
 ```
 
 ---
@@ -101,7 +100,7 @@ Secrets are in `tools/build_secrets.env` (gitignored): `OWNER_TOKEN` and `OWNER_
 **This file belongs in the password manager.** The code (`backend/app/license_keys.py`) only contains
 the hash of the token and the public key. `tools/mint_gift.py` and the secrets are
 private: gitignored, not in the public repository and not in the release package. Start the tool with the Python of the ComfyOS environment (needs
-`cryptography`); on the Pi: `.venv/bin/python tools/mint_gift.py …`.
+`cryptography`); under Windows: `~/.venvs/homeos-test/Scripts/python tools/mint_gift.py …`, on the Pi: `.venv/bin/python tools/mint_gift.py …`.
 
 ```bash
 python tools/mint_gift.py --init                      # once: create secrets, write license_keys.py
@@ -115,7 +114,7 @@ python tools/mint_gift.py --verify anna.comfyos-license
 
 **Making your own Pi the owner** – one of these ways:
 1. Run `tools/mint_gift.py --owner` on the Pi as the ComfyOS user (writes
-   `~/.config/ComfyOS/license.json`), or
+   `~/.config/ComfyOS/license.json`; the tool and the secrets are not in the repo and have to be copied there for it), or
 2. paste `OWNER_TOKEN` from `build_secrets.env` under *System → Lizenz* and "Einlösen".
 
 ComfyOS shows the plan after one minute at the latest or after reloading the license card.
@@ -140,7 +139,7 @@ takes effect from the release that contains it.
 | `tests/flow/` | engine, nodes, ports |
 | `tests/plugins/` | loader and interface, interplay of the plugins with the core |
 | `tests/security/` | attacks by attack surface and privacy – **must always be green** |
-| `tests/ui/` | interface in the browser, per page (Playwright, only under Windows) |
+| `tests/ui/` | interface in the browser, per page (Playwright, never on the Pi) |
 | `tests/support/` | common scaffolding, no test (see below) |
 | `tests/data/stores/` | sample files of all data files for `test_stores` (mock data only; specifically excepted in `.gitignore`) |
 | `public/plugins/*/tests/` | tests of the shipped plugins – run without ComfyOS |
@@ -734,9 +733,9 @@ The DWD is a mock in all tests (`weather._warn_client`), like Open-Meteo (`weath
 
 ---
 
-## Playwright UI tests (`--ui-only`, under Windows)
+## Playwright UI tests (`--ui-only`)
 
-Only run on explicit request (slow, need Chromium + WebKit) and only under Windows – never on the Pi.
+Only run on explicit request (slow, need Chromium + WebKit) and never on the Pi.
 They start the app against the mock backends (on a free port per run, `support/ui.py`) and check the interface by
 browser. The tests are in `tests/ui/`, one per page; up to 0.19.3 they were called
 `ui_weather`, `ui_lights`, `ui_hue` and `ui_integrations` (table "Old → new").
@@ -796,8 +795,8 @@ PYTHONIOENCODING=utf-8 ~/.venvs/homeos-test/Scripts/python.exe tests/run_all.py 
 3. Update `README.md` (new features, strike what is outdated), a line in the release table of `Roadmap.md`
 4. Update `dev/README.md` and the area documentation in `dev/docs/` if tests, scripts or rules changed
 5. If a `gap` was changed in `app.css`: `python dev/make_compat_css.py`
-6. Pi: `bash dev/test.sh` → all backend tests green
-7. For UI changes, at the same time under Windows: `… tests/run_all.py --ui-only` → 0 console errors, check the screenshots;
+6. `… tests/run_all.py` → all backend tests green
+7. For UI changes also `… tests/run_all.py --ui-only` → 0 console errors, check the screenshots;
    `ui_visual` shows what changed in the look (intended changes: `--save-ref` afterwards)
 8. Copy the commit commands from the chat message and run them
 
@@ -820,9 +819,10 @@ at runtime: `"secret_" + "part2"` instead of `"secret_part2"`.
 **CRLF line endings** (`test_style` section 5) → a file written with Python under Windows. Write bytes: `path.write_bytes(text.encode("utf-8"))`. `.gitattributes` keeps all text files at LF.
 
 **`test_plugins` reports that the helper must be bundled in one file / `test_matter_node` fails after a
-change to `bridge.mjs`** → `bash dev/build_matter.sh` (Pi) and check in the new `bridge/dist/bridge.mjs`.
+change to `bridge.mjs`** → `bash dev/build_matter.sh` (needs Node and npm) and check in the new `bridge/dist/bridge.mjs`.
 
-**`test_matter_node` is skipped** → Node from version 24 is missing. Either install it on the Pi
-(`sudo n <NODE_VERSION from runtime.py>`) or `COMFYOS_TEST_NODE=<path to node> bash dev/test.sh --only test_matter_node`.
+**`test_matter_node` is skipped** → Node from version 24 is missing. Either install it or name
+its path: `COMFYOS_TEST_NODE=<path to node.exe>` in front of the call with `--only test_matter_node`. On the development Pi
+Node is installed: `bash dev/test.sh --only test_matter_node`.
 
-**Playwright browser missing** (Windows) → `~/.venvs/homeos-test/Scripts/python -m playwright install chromium webkit`
+**Playwright browser missing** → `~/.venvs/homeos-test/Scripts/python -m playwright install chromium webkit`

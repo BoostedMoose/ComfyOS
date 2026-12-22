@@ -6,7 +6,7 @@ ComfyOS soll für eine einzelne Person baubar und betreibbar bleiben. Daraus fol
 
 | Teil | Technik |
 |---|---|
-| Backend | Python 3.10+, FastAPI, httpx |
+| Backend | Python 3.11+, FastAPI, httpx |
 | Oberfläche | reines JavaScript (ES2017) und CSS, kein Framework, kein Build-Schritt |
 | Daten | JSON- und JSONL-Dateien unter `data/` und `logs/`, atomar geschrieben, keine Datenbank |
 | Live | ein Server-Sent-Events-Strom für die ganze App |

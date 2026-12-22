@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass
@@ -56,7 +57,8 @@ EGRESS_KEY = "hosts"                            # see manifest.json -> egress
 DEVICE_ID_PREFIX = "network:"                   # device id: network:<key of the target>
 MAX_TARGETS = 30
 MAX_NAME_LENGTH = 60
-PROBE_TIMEOUT_SECONDS = 2.0
+# Windows knocks on a closed port again and again and only reports it after about two seconds
+PROBE_TIMEOUT_SECONDS = 3.5 if sys.platform == "win32" else 2.0
 DEFAULT_INTERVAL_SECONDS = 30
 DEFAULT_AWAY_AFTER_MINUTES = 10
 DEFAULT_PORT = 80

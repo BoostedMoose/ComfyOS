@@ -11,19 +11,19 @@ echo.
 
 set "PYEXE="
 
-REM 1) Look for an already installed Python 3.10+
+REM 1) Look for an already installed Python 3.11+
 where py >nul 2>nul
 if not errorlevel 1 (
-  py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul
+  py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)" >nul 2>nul
   if not errorlevel 1 (
     for /f "delims=" %%P in ('py -3.12 -c "import sys; print(sys.executable)"') do set "PYEXE=%%P"
   )
   if not defined PYEXE (
-    py -3.11 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul
+    py -3.11 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)" >nul 2>nul
     if not errorlevel 1 for /f "delims=" %%P in ('py -3.11 -c "import sys; print(sys.executable)"') do set "PYEXE=%%P"
   )
   if not defined PYEXE (
-    py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul
+    py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)" >nul 2>nul
     if not errorlevel 1 for /f "delims=" %%P in ('py -3 -c "import sys; print(sys.executable)"') do set "PYEXE=%%P"
   )
 )
@@ -34,7 +34,7 @@ if not defined PYEXE (
   if not errorlevel 1 (
     for /f "delims=" %%P in ('python -c "import sys; print(sys.executable)" 2^>nul') do set "PYEXE=%%P"
     if defined PYEXE (
-      "%PYEXE%" -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul
+      "%PYEXE%" -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)" >nul 2>nul
       if errorlevel 1 set "PYEXE="
     )
   )
@@ -42,7 +42,7 @@ if not defined PYEXE (
 
 REM 3) If missing, install Python 3.12 for this Windows user using winget
 if not defined PYEXE (
-  echo Python 3.10 oder neuer wurde nicht gefunden.
+  echo Python 3.11 oder neuer wurde nicht gefunden.
   echo Ich versuche jetzt, Python 3.12 automatisch zu installieren.
   echo.
   where winget >nul 2>nul

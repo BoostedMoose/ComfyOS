@@ -74,6 +74,10 @@ class FakeBroker:
         """Return the payloads clients published to ``topic``, as text."""
         return [message.payload.decode("utf-8") for message in self.received if message.topic == topic]
 
+    def is_subscribed(self, topic: str) -> bool:
+        """Tell whether a client would receive a message to ``topic`` now (its SUBSCRIBE has been handled)."""
+        return any(protocol.topic_matches(topic_filter, topic) for session in self.sessions for topic_filter in session.topic_filters)
+
     # -- the broker itself --------------------------------------------------
 
     def _distribute(self, message: Message) -> None:

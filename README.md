@@ -98,7 +98,7 @@ Eigene Plugins sind ein Ordner mit einem Manifest und etwas Python. Wie das geht
 
 ## Installation
 
-ComfyOS braucht Python 3.10 oder neuer und einen Rechner, der im Heimnetz dauerhaft läuft. Das Paket `comfyos.zip` liegt immer beim [neuesten Release](https://github.com/BoostedMoose/ComfyOS/releases/latest).
+ComfyOS braucht Python 3.11 oder neuer und einen Rechner, der im Heimnetz dauerhaft läuft. Das Paket `comfyos.zip` liegt immer beim [neuesten Release](https://github.com/BoostedMoose/ComfyOS/releases/latest).
 
 ### Raspberry Pi (empfohlen)
 
@@ -147,7 +147,7 @@ Ja. ComfyOS spricht direkt mit der Home Base 2 (QIVICON) im Heimnetz, ein Teleko
 
 ### Welche Hardware brauche ich?
 
-Einen Raspberry Pi oder einen anderen Rechner mit Python 3.10 oder neuer, der dauerhaft im Heimnetz läuft; für Matter ein 64-Bit-System. Bedient wird im Browser auf dem Handy, dem PC oder einem Tablet, auch einem älteren iPad ab iPadOS 13.
+Einen Raspberry Pi oder einen anderen Rechner mit Python 3.11 oder neuer, der dauerhaft im Heimnetz läuft; für Matter ein 64-Bit-System. Bedient wird im Browser auf dem Handy, dem PC oder einem Tablet, auch einem älteren iPad ab iPadOS 13.
 
 ## Projektstand
 

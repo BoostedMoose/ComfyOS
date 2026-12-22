@@ -6,8 +6,8 @@ cd "$(dirname "$0")"
 PYTHON="${PYTHON:-python3}"
 HOST="${COMFYOS_HOST:-0.0.0.0}"
 PORT="${COMFYOS_PORT:-8000}"
-if ! command -v "$PYTHON" >/dev/null 2>&1; then
-  echo "Python 3.10 oder neuer wurde nicht gefunden. Bitte installieren und erneut starten."
+if ! "$PYTHON" -c "import sys; raise SystemExit(sys.version_info < (3, 11))" >/dev/null 2>&1; then
+  echo "Python 3.11 oder neuer wurde nicht gefunden. Bitte installieren und erneut starten."
   exit 1
 fi
 if [ ! -x ".venv/bin/python" ]; then

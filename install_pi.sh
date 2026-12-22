@@ -54,6 +54,10 @@ fi
 echo "==> Pakete (python3-venv, avahi-daemon für comfyos.local)"
 apt-get update -qq
 apt-get install -y -qq python3-venv python3-pip avahi-daemon >/dev/null
+if ! python3 -c "import sys; raise SystemExit(sys.version_info < (3, 11))"; then
+  echo "ComfyOS braucht Python 3.11 oder neuer, hier läuft $(python3 --version). Bitte zuerst das System aktualisieren."
+  exit 1
+fi
 
 echo "==> Hostname: $NAME"
 if [ "$(hostname)" != "$NAME" ]; then
