@@ -175,7 +175,8 @@ def store(page):
     press(page, "toggle")
     choose(page, BAR)
     page.evaluate(SLIDE.replace("=range]", "=tall-range]"), [150])
-    press(page, "ceil")
+    if not page.is_disabled(".sp-lg [data-sp-lg=ceil]"):      # a bar that grew into the ceiling has moved down by itself
+        press(page, "ceil")
     now = page.evaluate(PANEL)
     check(now["value"] == 0.9 and now["note"].endswith("an der Decke") and page.is_disabled(".sp-lg [data-sp-lg=ceil]"), f"5 an upright bar at the ceiling: {now}")
     page.click(".sp-lg [data-sp-lg=beam][data-id=''][data-up='1']")

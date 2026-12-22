@@ -18,12 +18,18 @@ text-generation-webui, Open WebUI, LiteLLM).
 - Limits: 6 model rounds and 10 changes per request, 30 requests in 10 minutes, 2000 characters per question.
   A flow request ends after 80 s (the core cancels flow actions after 90 s); what was switched until then is
   named in the error.
+- The system prompt holds only what stays the same (rules, rooms, devices with what they may set, scenes); the time
+  and the state of the devices go in front of the latest question. So the model server can reuse the start of the
+  prompt from one request to the next (since 1.2.0).
+- While it waits, the panel shows the steps (sent, reading, switching) and – from a local model – the answer as it is
+  written and its reasoning, if the model shows any (`GET ask/progress`, polled; since 1.2.0).
 
 ## Local model
 
 The tile asks for an address only. "Modelle suchen" looks for `/v1/models` (or `/api/models`) on that host, without a port on
 the usual ones. "Übernehmen und testen" checks answer, speed and tool calls and names cause and remedy of a failure. The tile
 also explains how to open each program for the home network. An answer may take 4 minutes (the model is loading).
+A question from the panel asks for a stream (`stream: true`); a server that refuses it is asked again without one.
 
 ## Privacy
 

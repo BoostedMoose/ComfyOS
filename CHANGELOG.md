@@ -2,6 +2,25 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.47.0 – 2026-12-22
+
+Ein neues Symbol für deine Lampen, und der KI-Assistent zeigt, woran er gerade arbeitet.
+
+### Neu
+
+- **Spots (3er, rund):** drei Strahler auf einer runden Deckenplatte, jeder schaut in eine andere Richtung. Im Grundriss und in „Spatial“ wirft jeder Spot seinen eigenen Lichtkegel; ziehst du das Symbol breiter, wird die Platte länglich und die Spots rücken auseinander. Licht nach oben stellt die Spots auf die Platte.
+- **KI-Assistent mit Live-Rückmeldung:** Während du wartest, zeigt das Fenster jeden Schritt („Frage gesendet“, „Schaltet: Licht Küche“ …). Bei einem lokalen Modell siehst du die Antwort, während sie entsteht, und seine Gedanken, falls das Modell welche zeigt.
+
+### Verbessert
+
+- **Pinnwand in „Spatial“:** Sie kreist jetzt immer als Symbol auf dem Tagesring, so wie sie in der klassischen Ansicht immer oben in der Kopfzeile steht.
+- **Schnellere Antworten mit einem lokalen Modell:** Der KI-Assistent schickt seine Anweisungen jetzt so, dass das Modell sie von einer Frage zur nächsten wiederverwenden kann. Uhrzeit und Gerätezustände stehen dafür bei der Frage selbst.
+
+### Behoben
+
+- **Weiße Flächen in „Spatial“ auf dem iPhone:** Das Licht der Lampen erschien dort als harte weiße Fläche statt als weicher Schein, in der Ansicht und im Widget.
+- **Symbole auf dem Tagesring** verdecken sich auf schmalen Bildschirmen nicht mehr gegenseitig.
+
 ## 0.46.0 – 2026-12-22
 
 Feinschliff für deine Lampen: schlankere Lichtleisten, Licht nach oben oder unten und Größe auch in der Höhe.

@@ -6,7 +6,9 @@
    The panel (manifest "panel", API revision 9) is the conversation: question, answer, and – in the mode
    "Erst fragen" – the proposed changes with "Abbrechen" and "Ausführen".
 
-   Own routes (routes.py): ask, confirm, discard, wake, test, local, local/search, rooms. The conversation only lives in this page
+   While it waits for an answer, the panel shows the steps, the answer as it is written and the model's reasoning, if it
+   shows any (since 0.47: ask/progress).
+   Own routes (routes.py): ask, ask/progress, confirm, discard, wake, test, local, local/search, rooms. The conversation only lives in this page
    (variable `talk`) and is never stored; reloading the page forgets it.
    Text from the model or the user is always written with HO.esc. */
 (function (HO) {
@@ -197,17 +199,37 @@
   }
 
   /* ---------- Panel: the conversation */
-  let waiting = ''                 // shown instead of an answer while the model is at work
+  const POLL = 700                 // ms between two looks at the progress of a running question (since 0.47)
+  // While the model is at work: { steps, text, thoughts, slow } – what ask/progress reports, shown instead of an answer.
+  let waiting = null
+  // A key nobody can guess, under which the panel follows its question (routes.py: ask/progress).
+  function progressKey() {
+    const bytes = new Uint8Array(16)
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes)
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
+    return Array.prototype.map.call(bytes, b => ('0' + b.toString(16)).slice(-2)).join('')
+  }
+  // Text with its paragraphs, each line escaped.
+  const paragraphs = text => text.split(/\n+/).map(HO.esc).join('<br>')
+  // The answer being written: its text so far (or "Denkt nach …"), the steps, the latest reasoning and – while nothing
+  // comes – why it may take long.
+  function waitingHTML(w) {
+    const muted = text => `<br><span class="muted">${HO.esc(text)}</span>`
+    return `<div class="notice accent mb8" aria-live="polite">${HO.icon('sparkle', 'sm')}<div class="small">${w.text ? paragraphs(w.text) : 'Denkt nach …'}${
+      w.steps.map(muted).join('')}${w.thoughts ? muted('Gedanken: …' + w.thoughts) : ''}${w.slow && !w.text
+      ? muted('Das dauert etwas. Ein lokales Modell wird bei der ersten Frage erst geladen, das kann ein paar Minuten dauern.') : ''}</div></div>`
+  }
   function logHTML() {
     if (!talk.length) {
       return `<div class="empty small muted">Frag etwas wie „Ist irgendwo noch Licht an?“, „Mach das Wohnzimmer gemütlich“
         oder „Wird es heute noch regnen?“.</div>`
     }
-    return talk.concat(waiting ? [{ role: 'assistant', text: waiting }] : []).map(entry => entry.role === 'user'
+    return talk.map(entry => entry.role === 'user'
       ? `<p class="small mb8"><b>Du:</b> ${HO.esc(entry.text)}</p>`
       : `<div class="notice accent mb8">${HO.icon('sparkle', 'sm')}<div class="small">${HO.esc(entry.text)}${(entry.lines || []).map(line =>
           `<br><span class="muted">${HO.esc(line)}</span>`).join('')}${entry.wake
-          ? '<div class="mt8"><button class="btn sm" type="button" data-ai-wake>Computer aufwecken</button></div>' : ''}</div></div>`).join('')
+          ? '<div class="mt8"><button class="btn sm" type="button" data-ai-wake>Computer aufwecken</button></div>' : ''}</div></div>`).join('') +
+      (waiting ? waitingHTML(waiting) : '')
   }
 
   function pendingHTML() {
@@ -241,21 +263,31 @@
       if (pendingOpen) { tools.api('discard', { method: 'POST', body: { id: pendingOpen.id } }).catch(() => {}); pendingOpen = null }
       talk.push({ role: 'user', text })
       input.value = ''
-      waiting = 'Denkt nach …'
+      const key = progressKey(), mine = { steps: [], text: '', thoughts: '', slow: false }
+      waiting = mine
       draw()
-      const timer = setTimeout(() => {
-        waiting = 'Das dauert etwas. Ein lokales Modell wird bei der ersten Frage erst geladen, das kann ein paar Minuten dauern.'
-        draw()
-      }, SLOW_AFTER)
+      const timer = setTimeout(() => { mine.slow = true; if (waiting === mine) draw() }, SLOW_AFTER)
+      // follow the progress until the answer is there (or the panel was closed)
+      let poll = 0
+      const look = async () => {
+        if (waiting !== mine || !document.body.contains(body)) return
+        try {
+          const p = await tools.api('ask/progress?id=' + key, { busy: false, timeout: 5000 })
+          if (waiting !== mine) return
+          if (p.running) { mine.steps = p.steps; mine.text = p.text; mine.thoughts = p.thoughts; draw() }
+        } catch (err) { /* a look that fails changes nothing: the answer itself still comes, or its error */ }
+        if (waiting === mine) poll = setTimeout(look, POLL)
+      }
+      poll = setTimeout(look, POLL)
       try {
-        const r = await tools.api('ask', { method: 'POST', body: { text, history } })
+        const r = await tools.api('ask', { method: 'POST', body: { text, history, progress: key } })
         talk.push({ role: 'assistant', text: r.answer, lines: resultLines(r), wake: !!r.wake })
         if (r.wake && !input.value) input.value = text          // to ask again once the computer is up
         pendingOpen = r.pending || null
         if ((r.done || []).length) HO.state.overview = null
       } catch (err) {
         talk.push({ role: 'assistant', text: err.message })
-      } finally { clearTimeout(timer); waiting = '' }
+      } finally { clearTimeout(timer); clearTimeout(poll); waiting = null }
       draw()
     })
     body.addEventListener('click', async e => {

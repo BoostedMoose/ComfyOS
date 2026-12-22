@@ -297,9 +297,16 @@
     s.lights.push({ slot: true, a: level ? [s.x0 + r, 24] : [24, y0 + r], b: level ? [s.x1 - r, 24] : [24, y1 - r], z, r, rise })
   }
   const LOOKS = [-0.42, 0.24, 0.55, -0.16, 0.36, -0.55]           // how far each head is turned to the side
+  // One spot at (x, y): a short cylinder on a joint that looks the way (c, d), its light in its mouth. It hangs below
+  // the height z0, or – shining upwards – stands on z1.
+  function spotHead(s, x, y, c, d, z0, z1, up) {
+    const z = v => up ? z1 + v : z0 - v, at = (u, v) => [x + c * u, y + d * u, z(v)], ends = [z(0), z(0.06)]
+    s.disc(x, y, 1.3, Math.min(ends[0], ends[1]), Math.max(ends[0], ends[1]), 'soft'); s.line([[x, y, z(0.06)], at(1.2, 0.12)])
+    s.tube(at(1.2, 0.08), at(7, 0.34), 3.1, 3.9, 'b')
+    s.light(at(6.8, 0)[0], at(6.8, 0)[1], z(0.33), 3)
+  }
   // Spots on a slim rail: at least `min` heads, more once they would stand too far apart; rows of rails in a deep box.
-  // Each head is a short cylinder on a joint and looks its own way; its light sits in its mouth. A head that shines upwards
-  // (`s.ups`) stands on the rail, which then hangs lower.
+  // Each head looks its own way. A head that shines upwards (`s.ups`) stands on the rail, which then hangs lower.
   function spots(s, min) {
     const e = 6, n = Math.max(min, Math.ceil((s.W - 2 * e) / 34) + 1), rows = Math.max(1, Math.floor(s.H / 26)), some = s.ups.indexOf('1') >= 0
     const rail = some ? 2.5 : 2.92
@@ -308,13 +315,23 @@
       const y = (a + b) / 2 - 3.9
       s.box(s.x0, y - 1.5, s.x1, y + 1.5, 1.2, rail, rail + 0.08)
       for (let i = 0; i < n; i++) {
-        const t = LOOKS[i % LOOKS.length], x = s.x0 + e + (s.W - 2 * e) * i / (n - 1), c = Math.sin(t), d = Math.cos(t), up = s.ups[s.lights.length % s.ups.length] === '1'
-        const z = v => up ? rail + 0.08 + v : rail - v, at = (u, v) => [x + c * u, y + d * u, z(v)], ends = [z(0), z(0.06)]
-        s.disc(x, y, 1.3, Math.min(ends[0], ends[1]), Math.max(ends[0], ends[1]), 'soft'); s.line([[x, y, z(0.06)], at(1.2, 0.12)])
-        s.tube(at(1.2, 0.08), at(7, 0.34), 3.1, 3.9, 'b')
-        s.light(at(6.8, 0)[0], at(6.8, 0)[1], z(0.33), 3)
+        const t = LOOKS[i % LOOKS.length], x = s.x0 + e + (s.W - 2 * e) * i / (n - 1), up = s.ups[s.lights.length % s.ups.length] === '1'
+        spotHead(s, x, y, Math.sin(t), Math.cos(t), rail, rail + 0.08, up)
       }
     })
+  }
+  // Three spots on a round plate at the ceiling, at thirds of a turn, each looking outwards – the first to the front.
+  // Stretched, the plate gets long and the heads move apart. A head that shines upwards stands on the plate, which then
+  // hangs lower.
+  function spotRing(s) {
+    const r = 9, out = 11.5, some = s.ups.indexOf('1') >= 0, plate = some ? 2.5 : 2.9, top = plate + 0.1
+    if (some) s.ref = s.ups.indexOf('0') < 0 ? plate : plate - 0.33
+    s.box(s.x0 + r, s.y0 + r, s.x1 - r, s.y1 - r, r, plate, top)
+    s.disc(24, 24, 2.4, top, top, 'soft')
+    for (let i = 0; i < 3; i++) {
+      const a = Math.PI / 2 + i / 3 * TAU, c = Math.cos(a), d = Math.sin(a), up = s.ups[i % s.ups.length] === '1'
+      spotHead(s, 24 + c * (s.W / 2 - out), 24 + d * (s.H / 2 - out), c, d, plate, top, up)
+    }
   }
 
   /* ---------- The symbols */
@@ -384,6 +401,7 @@
     } },
     'spot-2': { label: 'Spots (2er)', group: 'Licht', w: 36, h: 14, lamp: 'spots', grows: true, draw(s) { spots(s, 2) } },
     'spot-3': { label: 'Spots (3er)', group: 'Licht', w: 44, h: 13, lamp: 'spots', grows: true, draw(s) { spots(s, 3) } },
+    'spot-round-3': { label: 'Spots (3er, rund)', group: 'Licht', w: 36, h: 36, round: true, lamp: 'spots', grows: true, draw(s) { spotRing(s) } },
     // living
     sofa: { label: 'Sofa', group: 'Wohnen', w: 40, h: 20, draw(s) { seat(s, 4.2, 5) } },
     'corner-sofa': { label: 'Ecksofa', group: 'Wohnen', w: 40, h: 34, draw(s) {

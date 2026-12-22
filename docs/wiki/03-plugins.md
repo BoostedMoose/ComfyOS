@@ -108,6 +108,7 @@ Beantwortet Fragen zu deinem Zuhause und schaltet auf Wunsch – per Text im Kno
 - Geschaltet wird über ComfyOS: gesperrte Geräte bleiben gesperrt, jede Schaltung steht im Ereignisprotokoll.
 - Jeder Schlüssel geht nur an seinen Anbieter. Unterhaltungen werden nicht gespeichert. Die Kosten beim Anbieter trägst du.
 - In Flows (Baustein „Plugin-Aktion“) schaltet er nur, wenn „Darf in Flows schalten“ an ist.
+- Während du wartest, zeigt das Fenster jeden Schritt. Ein lokales Modell schreibt seine Antwort sichtbar mit, samt Gedanken, falls es welche zeigt.
 
 ### Eigenes Modell im Heimnetz
 

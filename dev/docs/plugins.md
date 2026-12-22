@@ -4,6 +4,19 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.47 – the assistant answers sooner and shows what it does (plugin 1.2.0)
+
+- **Stable system prompt:** rules, rooms, devices (without state, online flag and running scenes) and scenes only; the time
+  and `Snapshot.state_note` go in front of the latest question (`AssistantPlugin.situation`). A model server reuses the
+  start of the prompt across requests (measured on Core via AtlasOS: about 25 s for the first round with the old prompt,
+  2.5–6.5 s for the second, cached one). The shortest prompt (`outline`) replaces the state with `local.NO_STATE`.
+- **Progress:** `POST ask` takes a key chosen by the panel (`progress`, 16–40 characters); `GET ask/progress?id=` returns
+  steps, the answer so far and the reasoning, translated back to real names (`Progress`, memory only, gone with its
+  request). The panel polls every 700 ms. Flows and the connection test have no progress.
+- **Stream from a local model:** only while someone listens (`LocalChat.streams`): `stream: true` with the usage at the end;
+  `local.Pieces` puts the events together into an ordinary answer. A server that refuses or breaks the stream in the first
+  round is asked again without one before tools are dropped.
+
 ## Since the audit of 20.12.2026
 
 - **Hue plugin 1.3.0:**

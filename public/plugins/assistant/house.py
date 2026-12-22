@@ -169,13 +169,15 @@ class Snapshot:
         return entry
 
     # -- what the model reads ----------------------------------------------------
-    def device_line(self, entry: Entry, permissions: Permissions) -> dict[str, Any]:
-        """One device for the model: alias, name, kind, room, state and what it may set."""
+    def device_line(self, entry: Entry, permissions: Permissions, with_state: bool = True) -> dict[str, Any]:
+        """One device for the model: alias, name, kind, room, state and what it may set. Without its state (and whether
+        it is online) for the description of the home that stays the same from request to request."""
         view = entry.view
-        line: dict[str, Any] = {"id": entry.alias, "name": entry.shown_name, "kind": view.kind,
-                                "room": entry.room_alias, "state": {key: view.state[key] for key in READ_KEYS if key in view.state}}
-        if not view.online:
-            line["offline"] = True
+        line: dict[str, Any] = {"id": entry.alias, "name": entry.shown_name, "kind": view.kind, "room": entry.room_alias}
+        if with_state:
+            line["state"] = state_of(view)
+            if not view.online:
+                line["offline"] = True
         if view.locked:
             line["locked"] = True
         settable = writable_keys(view, permissions)
@@ -184,31 +186,39 @@ class Snapshot:
         return line
 
     def overview(self, permissions: Permissions) -> dict[str, Any]:
-        """Rooms, devices and scenes for the start of a conversation."""
+        """Rooms, devices and scenes for the start of a conversation – without what changes all the time (state, online,
+        running scenes: ``state_note``), so that the start of the prompt stays the same and the model server can reuse it."""
         devices = list(self.devices.values())[:MAX_DEVICES_IN_PROMPT]
         out: dict[str, Any] = {"rooms": [{"id": entry.alias, "name": entry.shown_name} for entry in self.rooms.values()],
-                               "devices": [self.device_line(entry, permissions) for entry in devices]}
+                               "devices": [self.device_line(entry, permissions, with_state=False) for entry in devices]}
         if len(self.devices) > len(devices):
             out["more_devices"] = len(self.devices) - len(devices)
         if self.scenes:
-            out["scenes"] = [{"id": entry.alias, "name": entry.shown_name, "running": bool(entry.scene and entry.scene.active)}
-                             for entry in self.scenes.values()]
+            out["scenes"] = [{"id": entry.alias, "name": entry.shown_name} for entry in self.scenes.values()]
         return out
 
     def lines(self, permissions: Permissions) -> str:
         """The overview for a small model: one short line per room, device and scene instead of JSON."""
         out = ["Rooms: " + "; ".join(f"{entry.alias} = {plain(entry.shown_name)}" for entry in self.rooms.values()),
-               "Devices, one per line: id | name | kind | room | state | can_set"]
+               "Devices, one per line: id | name | kind | room | can_set (| locked)"]
         devices = list(self.devices.values())[:MAX_DEVICES_IN_PROMPT]
         for entry in devices:
-            line = self.device_line(entry, permissions)
-            state = ", ".join([f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in line["state"].items()]
-                              + [mark for mark in ("offline", "locked") if line.get(mark)])
-            out.append(" | ".join((entry.alias, plain(entry.shown_name), entry.view.kind, entry.room_alias or "-", state or "-",
-                                   ",".join(line.get("can_set", [])) or "-")))
+            line = self.device_line(entry, permissions, with_state=False)
+            out.append(" | ".join((entry.alias, plain(entry.shown_name), entry.view.kind, entry.room_alias or "-",
+                                   ",".join(line.get("can_set", [])) or "-") + ((" | locked",) if line.get("locked") else ())))
         if len(self.devices) > len(devices):
             out.append(f"{len(self.devices) - len(devices)} more devices: ask get_devices for a room.")
         return "\n".join(out + self._scene_lines())
+
+    def state_note(self) -> str:
+        """What changes all the time, in one line for the user's latest message: the state of every device listed (offline
+        ones marked) and the scenes that run."""
+        parts = []
+        for entry in list(self.devices.values())[:MAX_DEVICES_IN_PROMPT]:
+            values = [f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in state_of(entry.view).items()]
+            parts.append(f"{entry.alias} " + (", ".join(values + ([] if entry.view.online else ["offline"])) or "-"))
+        running = [entry.alias for entry in self.scenes.values() if entry.scene and entry.scene.active]
+        return "State: " + ("; ".join(parts) or "no devices") + (f". Running scenes: {', '.join(running)}" if running else "")
 
     def outline(self) -> str:
         """Only rooms and scenes – for a context window that does not even hold the lines."""
@@ -219,9 +229,13 @@ class Snapshot:
 
     def _scene_lines(self) -> list[str]:
         """The scenes in one line, or nothing."""
-        scenes = [f"{entry.alias} = {plain(entry.shown_name)}{' (running)' if entry.scene and entry.scene.active else ''}"
-                  for entry in self.scenes.values()]
+        scenes = [f"{entry.alias} = {plain(entry.shown_name)}" for entry in self.scenes.values()]
         return ["Scenes: " + "; ".join(scenes)] if scenes else []
+
+
+def state_of(view: DeviceView) -> dict[str, Any]:
+    """The values of a device the model reads."""
+    return {key: view.state[key] for key in READ_KEYS if key in view.state}
 
 
 def plain(name: str) -> str:

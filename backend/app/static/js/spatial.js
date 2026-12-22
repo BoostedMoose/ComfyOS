@@ -11,6 +11,10 @@
 (function (HO) {
   'use strict'
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  // Safari and every browser on an iPhone or iPad (all WebKit): fades are canvas gradients there, as up to 0.44 – the
+  // small images of 0.45 (fadeCanvas, made for Firefox) came out as solid white areas on an iPhone (since 0.47).
+  const SAT_APART = 46        // pixels two satellites keep between their middles (a tap target and a little air)
+  const WEBKIT = /AppleWebKit\//.test(navigator.userAgent || '') && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent || '')
   const TAU = Math.PI * 2
   const H = 3            // height of a wall in grid cells
   const ZF = 0.06        // height of the data lines: they lie on the floor
@@ -1998,7 +2002,7 @@
       plane(x, y, z)
       const k = fade.far * 2 / LG_FADE
       ctx.translate(x - fade.far, y - fade.far); ctx.scale(k, k)
-      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = fade.pat; ctx.fill()
+      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = fade.grad || fade.pat; ctx.fill()
       flatView(); ctx.globalAlpha = fresh
     }
     /* What stands in the way of light right now (as castNow of the floor plan): the walls without the doors that are
@@ -2036,7 +2040,7 @@
     function fadeCanvas(w, h) {
       const cv = document.createElement('canvas')
       cv.width = w; cv.height = h
-      return { cv, g: cv.getContext('2d', { willReadFrequently: true }) }
+      return { cv, g: WEBKIT ? cv.getContext('2d') : cv.getContext('2d', { willReadFrequently: true }) }
     }
     const halos = {}, ramps = {}
     // A round halo in the colour c that runs out evenly to its rim, 64 pixels wide (its strength comes from globalAlpha).
@@ -2059,7 +2063,7 @@
     function rampFill(c, a, from, to, pts) {
       const dx = to[0] - from[0], dy = to[1] - from[1], L = dx * dx + dy * dy, reach = RAMP_PAD / RAMP - 0.1
       if (L < 1) return
-      if (pts.some(p => { const t = ((p[0] - from[0]) * dx + (p[1] - from[1]) * dy) / L; return t < -reach || t > 1 + reach })) {
+      if (WEBKIT || pts.some(p => { const t = ((p[0] - from[0]) * dx + (p[1] - from[1]) * dy) / L; return t < -reach || t > 1 + reach })) {
         const g = ctx.createLinearGradient(from[0], from[1], to[0], to[1])
         g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.fill()
         return
@@ -2083,10 +2087,14 @@
     // disc of a ceiling light, the shade of a floor lamp – as the floor plan casts them; since 0.43.0).
     // {pat, far (its reach in cells)}, drawn into the canvas of `was` if there is one.
     function lgGrad(dz, c, s, seed, was) {
-      const far = (LC.REACH + seed) * s, o = was || fadeCanvas(LG_FADE, LG_FADE), h = LG_FADE / 2, g = o.g.createRadialGradient(h, h, 0, h, h, h)
+      const far = (LC.REACH + seed) * s, h = LG_FADE / 2
+      // (WebKit: the gradient itself, in the frame of the image – `shed` lays both the same way)
+      const o = was || (WEBKIT ? {} : fadeCanvas(LG_FADE, LG_FADE)), g = (WEBKIT ? ctx : o.g).createRadialGradient(h, h, 0, h, h, h)
       for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - seed * s) / s))) }
+      o.far = far
+      if (WEBKIT) { o.grad = g; return o }
       o.g.clearRect(0, 0, LG_FADE, LG_FADE); o.g.fillStyle = g; o.g.fillRect(0, 0, LG_FADE, LG_FADE)
-      o.pat = ctx.createPattern(o.cv, 'no-repeat'); o.far = far
+      o.pat = ctx.createPattern(o.cv, 'no-repeat')
       return o
     }
     // How far the layer `layer` of the air is from a lamp: 0 = the floor (its light as the plan casts it), 1 … 3 on the way
@@ -3313,12 +3321,23 @@
       if (!n) return
       if (!REDUCED && !satHold && !selFact() && !boomGoal) spin += dt / 1000 * TAU / 240
       // (above the caption of a satellite, since 0.42.0 – not named `lift`: that is the height the eye follows, read by P)
-      const top = typeof opts.pad === 'function' ? opts.pad().top : 60, clear = ovRaise(dt)
+      const top = typeof opts.pad === 'function' ? opts.pad().top : 60, clear = ovRaise(dt), at = []
       for (let i = 0; i < n; i++) {
-        const b = sats.children[i], a = spin + i / n * TAU, q = P(M.cx + Math.cos(a) * M.ring, M.cy + Math.sin(a) * M.ring, 0)
-        const x = clamp(q[0], 34, W - 34), y = clamp(q[1], top + 26, Ht - 30 - clear)
-        satAt[b.dataset.spFact] = [x, y]
-        b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`
+        const a = spin + i / n * TAU, q = P(M.cx + Math.cos(a) * M.ring, M.cy + Math.sin(a) * M.ring, 0)
+        at.push([clamp(q[0], 34, W - 34), clamp(q[1], top + 26, Ht - 30 - clear), i])
+      }
+      // on a narrow screen several stay at the same edge: there they stand below each other instead of on each other
+      // (since 0.47) – pushed down from the upper one, and back up from the lower edge where that is too far
+      const order = at.slice().sort((p, q) => p[1] - q[1]), near = (p, q) => Math.abs(p[0] - q[0]) < SAT_APART + 16
+      for (let i = 1; i < order.length; i++) for (let j = 0; j < i; j++) if (near(order[i], order[j]) && order[i][1] - order[j][1] < SAT_APART) order[i][1] = order[j][1] + SAT_APART
+      for (let i = order.length - 1; i >= 0; i--) {
+        order[i][1] = Math.min(order[i][1], Ht - 30 - clear)
+        for (let j = order.length - 1; j > i; j--) if (near(order[i], order[j]) && order[j][1] - order[i][1] < SAT_APART) order[i][1] = order[j][1] - SAT_APART
+      }
+      for (const p of at) {
+        const b = sats.children[p[2]]
+        satAt[b.dataset.spFact] = [p[0], p[1]]
+        b.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px) translate(-50%, -50%)`
       }
     }
     // A duration of the stylesheet in milliseconds (the tokens --t-move, --t-value), with a fallback.

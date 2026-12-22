@@ -43,6 +43,11 @@ LARGE_HOME = 6000                 # characters of the home as JSON from which a 
 TEST_DEADLINE = 280.0             # s for both questions of the test of a local model
 TEST_TOKENS = 1024                # answer limit of the test – reasoning counts against it
 SLOW_ANSWER = 20.0                # s from which the test explains that the first answer takes longer
+READ_STEPS = {"get_devices": "Liest die Geräte", "get_weather": "Liest das Wetter", "get_home_state": "Liest Zuhause/Abwesend"}
+MAX_STEPS = 24                    # steps of one request the panel shows
+MAX_SHOWN = 8000                  # characters of the answer and of the reasoning kept while they are written
+SHOWN_THOUGHTS = 600              # characters of the reasoning the panel shows (the latest)
+MAX_WATCHED = 8                   # requests whose progress is kept at the same time
 TEST_TOOL = {"name": "report_ready", "description": "Harmless test: report that you can use tools. Changes nothing.",
              "schema": {"type": "object", "required": ["word"], "properties": {"word": {"type": "string", "description": "The word: ready"}}}}
 
@@ -57,8 +62,8 @@ Rules:
 - If a tool says something is not possible (locked, not allowed, unknown), tell the user plainly. Do not try another way.
 - {mode_rule}
 - Do not ask for or guess the address or location of the home; you only know the weather.
+- The time and the current state of the devices stand at the start of the user's latest message; get_devices reads them again.
 
-Now: {now}.
 Home (ids are only valid in this conversation):
 {home}"""
 MODE_RULES = {"ask": "Switching requests are only proposed; the user confirms them afterwards in the app. Say briefly what "
@@ -96,6 +101,46 @@ class Answer:
                 "pending": {"id": self.pending_id, "actions": self.pending} if self.pending_id else None}
 
 
+@dataclass
+class Progress:
+    """What the panel shows while a request runs (since 0.47): the steps so far, the answer while it is written and the
+    reasoning, if the model shows it. Lives in memory only as long as its request."""
+
+    steps: list[str] = field(default_factory=list)
+    text: str = ""
+    thoughts: str = ""
+    snap: house.Snapshot | None = None           # translates aliases back to the real names
+    created: float = field(default_factory=time.monotonic)
+
+    def step(self, text: str) -> None:
+        """Note a step (at most MAX_STEPS are kept)."""
+        if len(self.steps) < MAX_STEPS:
+            self.steps.append(text)
+
+    def hear(self, kind: str, piece: str) -> None:
+        """A piece of the answer or of the reasoning, as the model writes it."""
+        if kind == "thoughts":
+            self.thoughts = (self.thoughts + piece)[-MAX_SHOWN:]
+        elif len(self.text) < MAX_SHOWN:
+            self.text += piece
+
+    def next_round(self) -> None:
+        """What the model writes after a tool is a new paragraph."""
+        if self.text.strip():
+            self.text = self.text.rstrip() + "\n\n"
+
+    def public(self) -> dict[str, Any]:
+        """The progress for the panel: real names, the reasoning in tags moved out of the text, a tool call the model
+        writes as text never shown."""
+        text, inline = local.split_thoughts(self.text)
+        if text.lstrip().startswith("{") or "<tool_call>" in text:
+            text = ""
+        thoughts = " ".join(" ".join(part.split()) for part in (self.thoughts, inline) if part.strip())
+        if self.snap is not None:
+            text, thoughts = self.snap.from_model(text), self.snap.from_model(thoughts)
+        return {"steps": list(self.steps), "text": text[:providers.MAX_ANSWER], "thoughts": thoughts[-SHOWN_THOUGHTS:]}
+
+
 class ComputerOff(PluginError):
     """The computer of the local model is off; ``can_wake`` says whether ComfyOS may wake it now."""
 
@@ -118,6 +163,7 @@ class AssistantPlugin(Plugin):
         self.last_problem = ""
         self.lock = asyncio.Lock()                # one request at a time – also keeps the rate count honest
         self.search_lock = asyncio.Lock()
+        self.watched: dict[str, Progress] = {}    # progress of running requests by the key the panel chose
 
     async def start(self) -> None:
         """A key of the local model stored before 0.45 belongs to the address it was used with."""
@@ -318,17 +364,22 @@ class AssistantPlugin(Plugin):
         return [self.system_prompt(home, permissions, in_flow) for home in homes]
 
     def system_prompt(self, home: str, permissions: house.Permissions, in_flow: bool) -> str:
-        """Instructions, the time and the home – everything the model knows before its first tool call."""
-        now = datetime.now()
+        """Instructions and the home – what stays the same from request to request, so that the model server can reuse
+        it (since 0.47: the time and the state are in the question, ``situation``)."""
         mode = "flow" if in_flow else self.context.settings.get("mode", "ask")
         if not permissions.switching:
             mode = "read" if not in_flow else "flow"
-        return SYSTEM_PROMPT.format(mode_rule=MODE_RULES.get(mode, MODE_RULES["ask"]),
-                                    now=f"{WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.%Y %H:%M')}",
-                                    home=home)
+        return SYSTEM_PROMPT.format(mode_rule=MODE_RULES.get(mode, MODE_RULES["ask"]), home=home)
 
-    async def ask(self, question: str, history: list[tuple[str, str]], in_flow: bool = False) -> Answer:
-        """Run one request from question to answer. Raises PluginError with a text for the user."""
+    @staticmethod
+    def situation(snap: house.Snapshot) -> str:
+        """What changes all the time, put in front of the question: the time and the state of the devices."""
+        now = datetime.now()
+        return f"(Now: {WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.%Y %H:%M')})\n({snap.state_note()})\n\n"
+
+    async def ask(self, question: str, history: list[tuple[str, str]], in_flow: bool = False, watch: str = "") -> Answer:
+        """Run one request from question to answer. ``watch``: the key under which the panel follows its progress
+        (``progress_of``). Raises PluginError with a text for the user."""
         question = str(question or "").strip()[:MAX_QUESTION]
         if not question:
             raise PluginError("Bitte eine Frage eingeben.")
@@ -336,8 +387,20 @@ class AssistantPlugin(Plugin):
             raise PluginError("Der KI-Assistent ist noch nicht eingerichtet (System → Plugins → KI-Assistent).")
         model = self.model()
         base = self.local_base() if self.provider == "local" else ""
+        progress = self._watch(watch) if watch and not in_flow else None
+        try:
+            return await self._ask(question, history, in_flow, model, base, progress)
+        finally:
+            if progress is not None:
+                self.watched.pop(watch, None)
+
+    async def _ask(self, question: str, history: list[tuple[str, str]], in_flow: bool, model: str, base: str,
+                   progress: Progress | None) -> Answer:
+        """``ask`` once the request is checked."""
         # A flow must be done before the core gives up on it (90 s) – waiting for the panel's request counts too.
         deadline = time.monotonic() + FLOW_DEADLINE if in_flow else None
+        if progress is not None and self.lock.locked():
+            progress.step("Wartet auf eine andere Frage")
         try:
             await asyncio.wait_for(self.lock.acquire(), FLOW_DEADLINE if in_flow else None)
         except asyncio.TimeoutError:
@@ -348,8 +411,12 @@ class AssistantPlugin(Plugin):
             permissions = house.Permissions.from_settings(self.context.settings, in_flow)
             direct = in_flow or self.context.settings.get("mode", "ask") == "direct"
             snap = await self.snapshot(permissions)
-            talk = [(role, snap.to_model(text)) for role, text in history[-MAX_HISTORY:]] + [("user", snap.to_model(question))]
+            # the time and the state go with the question: the system prompt stays the same and the server can reuse it
+            talk = [(role, snap.to_model(text)) for role, text in history[-MAX_HISTORY:]] + \
+                   [("user", self.situation(snap) + snap.to_model(question))]
             timeout = local.LOCAL_TIMEOUT if base else providers.CLOUD_TIMEOUT
+            if progress is not None:
+                progress.snap = snap
             try:
                 async with self.context.http(self.provider, timeout=timeout) as client:
                     prompts, tools = self.system_prompts(snap, permissions, in_flow), house.tool_specs(permissions, snap)
@@ -358,7 +425,9 @@ class AssistantPlugin(Plugin):
                     else:
                         chat = providers.open_chat(self.provider, client, model, self.key(), prompts[0], talk, tools)
                     chat.deadline = deadline
-                    answer = await self._loop(chat, snap, permissions, direct)
+                    if progress is not None:
+                        chat.listen = progress.hear
+                    answer = await self._loop(chat, snap, permissions, direct, progress)
             except PluginError as error:
                 if isinstance(error, local.ModelProblem):
                     error = await self._explain_silence(error)
@@ -369,11 +438,35 @@ class AssistantPlugin(Plugin):
         finally:
             self.lock.release()
 
-    async def _loop(self, chat: providers.Chat, snap: house.Snapshot, permissions: house.Permissions, direct: bool) -> Answer:
-        """The rounds between model and tools."""
+    def _watch(self, key: str) -> Progress:
+        """Start the progress of a request under the key the panel chose; the oldest give way when too many run."""
+        while len(self.watched) >= MAX_WATCHED:
+            del self.watched[min(self.watched, key=lambda name: self.watched[name].created)]
+        progress = self.watched[key] = Progress()
+        return progress
+
+    def progress_of(self, key: str) -> dict[str, Any]:
+        """The progress of a running request for the panel; ``running`` False once it is over (or never was)."""
+        progress = self.watched.get(key)
+        return {"running": True, **progress.public()} if progress else {"running": False, "steps": [], "text": "", "thoughts": ""}
+
+    def model_name(self) -> str:
+        """The model as the panel names it: the provider, or the name of the local model (its last part, short)."""
+        if self.provider != "local":
+            return providers.PROVIDER_NAMES[self.provider]
+        name = self.local_model().replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".gguf")[:40] or "Modell"
+        return name[:1].upper() + name[1:]
+
+    async def _loop(self, chat: providers.Chat, snap: house.Snapshot, permissions: house.Permissions, direct: bool,
+                    progress: Progress | None = None) -> Answer:
+        """The rounds between model and tools; ``progress`` hears the steps."""
         answer = Answer(text="")
         planned: list[house.Action] = []
-        for _ in range(MAX_ROUNDS):
+        name = self.model_name()
+        for number in range(MAX_ROUNDS):
+            if progress is not None:
+                progress.next_round()
+                progress.step(f"Frage an {name} gesendet" if not number else f"Ergebnis an {name} zurückgegeben")
             try:
                 reply = await chat.ask()
             except PluginError as error:
@@ -389,7 +482,7 @@ class AssistantPlugin(Plugin):
                 if reply.stop == "length":
                     answer.notes.append("Die Antwort wurde gekürzt.")
                 break
-            results = [await self._run_tool(call, snap, permissions, direct, planned, answer) for call in reply.calls]
+            results = [await self._run_tool(call, snap, permissions, direct, planned, answer, progress) for call in reply.calls]
             chat.add_results(reply, results)
         else:
             answer.text = "Ich bin nicht zu einem Ergebnis gekommen – bitte die Frage einfacher stellen."
@@ -403,12 +496,18 @@ class AssistantPlugin(Plugin):
         return answer
 
     async def _run_tool(self, call: providers.ToolCall, snap: house.Snapshot, permissions: house.Permissions, direct: bool,
-                        planned: list[house.Action], answer: Answer) -> providers.ToolResult:
+                        planned: list[house.Action], answer: Answer, progress: Progress | None = None) -> providers.ToolResult:
         """Run one tool call. Every problem becomes an error result the model can read – never an exception."""
         def result(content: Any, is_error: bool = False) -> providers.ToolResult:
             text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
             return providers.ToolResult(call.call_id, call.name, text[:MAX_TOOL_RESULT], is_error)
 
+        def step(text: str) -> None:
+            """Tell the panel what happens now."""
+            if progress is not None and text:
+                progress.step(text)
+
+        step(READ_STEPS.get(call.name, ""))
         try:
             if call.arguments.get("_unreadable"):
                 raise ValueError("The arguments were not valid JSON.")
@@ -444,9 +543,12 @@ class AssistantPlugin(Plugin):
             action = house.plan_action(call.name, call.arguments, snap, permissions)
             if not direct:
                 planned.append(action)
+                step(f"Schlägt vor: {action.text}")
                 return result({"status": "proposed", "note": "Waits for the user's confirmation."})
+            step(f"Schaltet: {action.text}")
             problem = await self.execute(action, snap)
             if problem:
+                step(f"Nicht geklappt: {action.text} – {problem}")
                 answer.failed.append(f"{action.text} – {problem}")
                 return result({"status": "failed", "reason": snap.to_model(problem)}, is_error=True)
             answer.done.append(action.text)

@@ -2096,9 +2096,14 @@
       alerts: x => HO.alerts.of(x.id).length > 0, alarm: x => HO.alarm.hitIds().indexOf(x.id) >= 0 }
     const ids = f => behind[f.id] ? d.filter(behind[f.id]).map(x => x.id) : []
     const boards = rgMemoBoards(ov), extra = f => f.id === 'memos' ? { boards: boards.list } : {}
+    const shown = panelFacts(ov).filter(f => f.bar || (f.id === 'memos' && boards.pinned))
+    // the pinboard always has a satellite, as it always has its button in the top bar this view hides (since 0.47);
+    // with nothing new it only leads to the page
+    const memo = shown.some(f => f.id === 'memos') ? [] : [{ id: 'memos', icon: 'note', value: '', label: 'Pinnwand', tone: '', title: 'Pinnwand öffnen', ids: [] }]
     return [{ id: 'hub', icon: away ? 'away' : 'home', value: '', label: away ? 'Abwesend' : 'Zuhause', tone: away ? '' : 'lit',
-      title: (away ? 'Abwesend' : 'Zuhause') + ' – Schaltzentrale öffnen', ids: [] }].concat(panelFacts(ov).filter(f => f.bar || (f.id === 'memos' && boards.pinned)).map(f => Object.assign({ id: f.id, icon: f.icon,
+      title: (away ? 'Abwesend' : 'Zuhause') + ' – Schaltzentrale öffnen', ids: [] }].concat(shown.map(f => Object.assign({ id: f.id, icon: f.icon,
       value: f.value, unit: f.unit, label: f.label, tone: f.tone, title: f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''), ids: ids(f) }, extra(f))),
+      memo,
       // a new version of ComfyOS: a satellite that is only there while one waits
       ov.update && ov.update.version ? [{ id: 'update', icon: 'download', value: '', label: 'Update verfügbar', tone: 'lit',
         title: 'ComfyOS ' + ov.update.version + ' ist da – zum Update', ids: [] }] : [],

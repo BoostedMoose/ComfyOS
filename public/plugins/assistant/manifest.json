@@ -2,7 +2,7 @@
   "id": "assistant",
   "name": "KI-Assistent",
   "description": "Sprich mit deinem Zuhause: Claude, ChatGPT, Mistral oder ein lokales Modell beantwortet Fragen und schaltet – nur über die Schaltwege von ComfyOS, nur was du hier erlaubst, nie mit Adresse oder genauem Standort.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api": 1,
   "api_revision": 9,
   "entry": "__init__:setup",

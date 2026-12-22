@@ -25,7 +25,7 @@ import httpx
 
 from plugin_api import PluginError
 
-from .providers import MAX_ANSWER, OpenAIChat, Reply, ToolCall, ToolResult, read_limited
+from .providers import MAX_ANSWER, MAX_RESPONSE, AnswerTooLarge, OpenAIChat, Reply, ToolCall, ToolResult, read_limited
 
 LOCAL_TIMEOUT = 240.0              # s for one answer: the first one waits until the model is loaded; browsers give up at 300 s
 SEARCH_TIMEOUT = httpx.Timeout(6.0, connect=3.0)
@@ -54,6 +54,8 @@ THOUGHTS = re.compile(r"<(think|thinking|thought|reasoning)>.*?</\1>|\[THINK\].*
 THOUGHTS_END = re.compile(r"</(?:think|thinking|thought|reasoning)>|\[/THINK\]", re.IGNORECASE)
 THOUGHTS_START = re.compile(r"<(?:think|thinking|thought|reasoning)>|\[THINK\]", re.IGNORECASE)
 TEXT_CALL = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+STATE_LINE = re.compile(r"^\(State: .*\)$", re.MULTILINE)      # the state in the latest message (assistant.situation)
+NO_STATE = "(State: not listed here – call get_devices.)"
 
 NO_TOOLS_RULE = ("\n\nImportant: in this conversation you have no tools. You can answer from the data above, but you cannot switch or "
                  "change anything. If asked to, say plainly that this model cannot switch. Never claim to have switched something.")
@@ -305,6 +307,120 @@ def arguments_of(raw: Any) -> dict[str, Any]:
     return {} if raw is None else raw if isinstance(raw, dict) else {"_unreadable": True}
 
 
+def split_thoughts(text: str) -> tuple[str, str]:
+    """An answer being written, split into what it says so far and its reasoning so far – a block still open counts as
+    reasoning to its end."""
+    thoughts = [match.group(0) for match in THOUGHTS.finditer(text)]
+    text = THOUGHTS.sub("", text)
+    ends = THOUGHTS_END.split(text)
+    if len(ends) > 1:                            # the server put the opening tag into the prompt: only the end is there
+        thoughts.extend(ends[:-1])
+        text = ends[-1]
+    start = THOUGHTS_START.search(text)
+    if start:
+        thoughts.append(text[start.end():])
+        text = text[:start.start()]
+    clean = " ".join(THOUGHTS_END.sub(" ", THOUGHTS_START.sub(" ", part)) for part in thoughts)
+    return text.strip(), " ".join(clean.split())
+
+
+class Pieces:
+    """The events of a streamed answer ("data: {…}" lines), put together into one answer of the chat format. ``listen``
+    hears the text and the reasoning while they come."""
+
+    def __init__(self, listen: Any) -> None:
+        """``listen(kind, piece)`` with kind "text" or "thoughts"."""
+        self.listen = listen
+        self.text: list[str] = []
+        self.calls: dict[int, dict[str, Any]] = {}
+        self.finish: Any = None
+        self.usage: dict[str, Any] | None = None
+        self.error: dict[str, Any] | None = None
+
+    def add(self, line: str) -> None:
+        """One line of the stream; comments, empty lines and the end mark change nothing."""
+        if not line.startswith("data:"):
+            return
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            return
+        try:
+            chunk = json.loads(data)
+        except (ValueError, RecursionError):
+            return                               # a line the server garbled: the rest still counts
+        if not isinstance(chunk, dict):
+            return
+        if isinstance(chunk.get("error"), (dict, str)):
+            self.error = {"error": chunk["error"]}
+            return
+        if isinstance(chunk.get("usage"), dict):
+            self.usage = chunk["usage"]
+        choices = chunk.get("choices")
+        for choice in choices if isinstance(choices, list) else []:
+            delta = choice.get("delta") if isinstance(choice, dict) and isinstance(choice.get("delta"), dict) else {}
+            if isinstance(delta.get("content"), str) and delta["content"]:
+                self.text.append(delta["content"])
+                self.listen("text", delta["content"])
+            thought = next((delta[key] for key in ("reasoning_content", "reasoning") if isinstance(delta.get(key), str) and delta[key]), "")
+            if thought:
+                self.listen("thoughts", thought)
+            calls = delta.get("tool_calls")
+            for call in calls if isinstance(calls, list) else []:
+                if isinstance(call, dict):
+                    self._call(call)
+            if isinstance(choice, dict) and choice.get("finish_reason"):
+                self.finish = choice["finish_reason"]
+
+    def _call(self, call: dict[str, Any]) -> None:
+        """A piece of a tool call: the first one names it, the others add to its arguments."""
+        index = call["index"] if isinstance(call.get("index"), int) else len(self.calls)
+        slot = self.calls.setdefault(index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        if isinstance(call.get("id"), str) and call["id"]:
+            slot["id"] = call["id"]
+        function = call.get("function") if isinstance(call.get("function"), dict) else {}
+        name = function.get("name")
+        if isinstance(name, str) and name and name != slot["function"]["name"]:     # some servers repeat the whole name
+            slot["function"]["name"] += name
+        arguments = function.get("arguments")
+        if isinstance(arguments, str):
+            slot["function"]["arguments"] += arguments
+        elif isinstance(arguments, dict):
+            slot["function"]["arguments"] = json.dumps(arguments)
+
+    def answer(self) -> dict[str, Any]:
+        """The whole answer as a server sends it without streaming."""
+        message: dict[str, Any] = {"role": "assistant", "content": "".join(self.text)}
+        if self.calls:
+            message["tool_calls"] = [self.calls[index] for index in sorted(self.calls)]
+        return {"choices": [{"index": 0, "message": message, "finish_reason": self.finish}], **({"usage": self.usage} if self.usage else {})}
+
+
+async def read_stream(client: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any], timeout: Any,
+                      listen: Any) -> tuple[int, bytes | dict[str, Any]]:
+    """Send a request that asks for a stream. A stream of events comes back put together as one answer, heard by
+    ``listen`` on the way; anything else (an error, a server that does not stream) as it is. An error in the middle of the
+    stream counts as a failure of the server."""
+    async with client.stream("POST", url, headers=headers, json=body, timeout=timeout) as response:
+        size = 0
+        if response.status_code >= 300 or "text/event-stream" not in response.headers.get("content-type", "").lower():
+            parts = []
+            async for part in response.aiter_bytes():
+                size += len(part)
+                if size > MAX_RESPONSE:
+                    raise AnswerTooLarge("answer too large")
+                parts.append(part)
+            return response.status_code, b"".join(parts)
+        pieces = Pieces(listen)
+        async for line in response.aiter_lines():
+            size += len(line) + 1
+            if size > MAX_RESPONSE:
+                raise AnswerTooLarge("answer too large")
+            pieces.add(line)
+        if pieces.error is not None:
+            return 500, json.dumps(pieces.error).encode()
+        return response.status_code, pieces.answer()
+
+
 def calls_in_text(text: str, names: set[str]) -> list[ToolCall]:
     """Tool calls a model wrote as text. Only if the message is nothing else – one JSON object or <tool_call> blocks – and
     every call names an offered tool; anything else stays text. They are checked like every other call afterwards."""
@@ -337,6 +453,7 @@ class LocalChat(OpenAIChat):
         self.shorter = list(shorter or [])
         self.tools_refused = False
         self.is_first_round = True
+        self.stream = True                       # stream while someone listens, until the server refuses it
         self._calls_made = 0
 
     # -- errors -----------------------------------------------------------------
@@ -353,6 +470,24 @@ class LocalChat(OpenAIChat):
         return ModelProblem("unreadable", place_of(self.url))
 
     # -- one round --------------------------------------------------------------
+    def streams(self) -> bool:
+        """Is the answer asked for as a stream? Only while someone listens (the panel), never in the test or a flow."""
+        return self.stream and self.listen is not None
+
+    def body(self) -> dict[str, Any]:
+        """The request for one round, as a stream with its usage at the end when someone listens."""
+        body = super().body()
+        if self.streams():
+            body.update(stream=True, stream_options={"include_usage": True})
+        return body
+
+    async def _send(self, url: str, headers: dict[str, str], body: dict[str, Any],
+                    timeout: httpx.Timeout | None) -> tuple[int, bytes | dict[str, Any]]:
+        """One request; as a stream when someone listens."""
+        if not self.streams():
+            return await super()._send(url, headers, body, timeout)
+        return await read_stream(self.client, url, headers, body, timeout, self.listen)
+
     async def ask(self) -> Reply:
         """One round. What this server cannot do is left out and tried again: tools, a system message, a long prompt."""
         for _ in range(6):                       # each of the ways out below exists only once or twice
@@ -379,6 +514,9 @@ class LocalChat(OpenAIChat):
             return True
         if not self.is_first_round:
             return False
+        if kind in ("rejected", "failed", "unreadable") and self.streams():
+            self.stream = False                  # a server that cannot stream answers in one piece – try that first
+            return True
         if kind == "system" and self.messages[0]["role"] == "system" and len(self.messages) > 1:
             system = self.messages.pop(0)["content"]
             self.messages[0] = {"role": "user", "content": f"{system}\n\n{self.messages[0]['content']}"}
@@ -396,6 +534,10 @@ class LocalChat(OpenAIChat):
         system = self.shorter.pop(0)
         self.messages[0] = {"role": "system", "content": system + (NO_TOOLS_RULE if self.tools_refused else "")}
         self.max_tokens = min(self.max_tokens, SHORT_OUTPUT_TOKENS)
+        if not self.shorter:                     # the shortest lists no devices: their state would not fit either
+            latest = next((message for message in reversed(self.messages) if message["role"] == "user"), None)
+            if latest is not None:
+                latest["content"] = STATE_LINE.sub(lambda match: NO_STATE, latest["content"], count=1)
 
     def _is_cut_off(self, data: dict[str, Any]) -> bool:
         """Did the context window run full? Ollama then drops the start of the prompt without a word: it reports about as

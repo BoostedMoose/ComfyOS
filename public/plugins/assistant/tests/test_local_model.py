@@ -4,7 +4,8 @@
 
 Covered: addresses, the search on one host (usual ports only, key only on request), causes and remedies, the test
 with a harmless tool, servers without tools or without a system role, hidden reasoning, odd tool calls, a context
-window that is too small, the key that belongs to one host, the computer that is off, and the endpoints of the tile.
+window that is too small, the key that belongs to one host, the computer that is off, the endpoints of the tile, a system
+prompt that stays the same, and answers as a stream with the progress the panel follows.
 """
 import asyncio
 import json
@@ -236,13 +237,16 @@ print("5 no tools, no system role, reasoning, arguments as an object, missing id
 
 # ------------------------------------------------------------------ 6) Context window
 script = Script(message("Ok."))
-run(make(script, lamps(60))[0].ask("Hallo", []))
+run(make(script, lamps(80))[0].ask("Hallo", []))       # (without the states 60 lamps still fit as JSON)
 prompt = script.bodies[0]["messages"][0]["content"]
-assert "G1 | Lampe am Fenster 0 | light | R1 | on=false, brightness=30 | on" in prompt and '"devices"' not in prompt, prompt[-600:]
+assert "G1 | Lampe am Fenster 0 | light | R1 | on\n" in prompt and '"devices"' not in prompt and "brightness=" not in prompt, prompt[-600:]
+assert "(State: G1 on=false, brightness=30; " in script.bodies[0]["messages"][-1]["content"], "the state goes with the question"
 script = Script(error(400, "the request exceeds the available context size, try increasing it"), message("Ok."))
-answer = run(make(script, lamps(60))[0].ask("Hallo", []))
+answer = run(make(script, lamps(80))[0].ask("Hallo", []))
 assert answer.notes == [local.NOTE_CONTEXT] and "get_devices" in script.bodies[1]["messages"][0]["content"]
 assert "Lampe am Fenster" not in script.bodies[1]["messages"][0]["content"] and script.bodies[1]["max_tokens"] == local.SHORT_OUTPUT_TOKENS
+assert local.NO_STATE in script.bodies[1]["messages"][-1]["content"] and "brightness=" not in json.dumps(script.bodies[1]), \
+    "the shortest prompt still carries the state of every device"
 script = Script(message("Falsch.", usage={"prompt_tokens": 2040, "completion_tokens": 5}), message("Ok.", usage={"prompt_tokens": 900, "completion_tokens": 5}))
 answer = run(make(script, lamps(140))[0].ask("Hallo", []))
 assert answer.text == "Ok." and answer.notes == [local.NOTE_CONTEXT], "a prompt cut without a word was not noticed"
@@ -321,4 +325,71 @@ for change in ({"address": "x" * 301}, {"key": "a\nb"}, {"key": "ä"}, {"model":
     assert client.put("/local", json={**body, **change}).status_code == 422, change
 assert client.put("/local", json={**body, "computer": "hue:0"}).status_code == 400
 assert client.put("/local", json={**body, "address": "http://203.0.113.5:80/v1"}).status_code == 400
-print("9 endpoints: set-up without the key, search, choice; inputs are limited")
+assert client.get("/ask/progress", params={"id": "k" * 16}).json() == {"running": False, "steps": [], "text": "", "thoughts": ""}
+for key in ("short", "k" * 41, "k" * 15 + "/", ""):
+    assert client.get("/ask/progress", params={"id": key}).status_code == 422, key
+assert client.post("/ask", json={"text": "Hallo", "progress": "a b" * 8}).status_code == 422
+print("9 endpoints: set-up without the key, search, choice, progress; inputs are limited")
+
+
+# ------------------------------------------------------------------ 10) A prompt that stays the same, the answer as a stream
+def stream(*chunks) -> httpx.Response:
+    """An answer as a stream of events: a dict is one chunk, a str a line as it is (a comment)."""
+    lines = [chunk if isinstance(chunk, str) else "data: " + json.dumps(chunk) for chunk in chunks] + ["data: [DONE]"]
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=("\n\n".join(lines) + "\n\n").encode())
+
+
+def delta(finish: str = "", **values) -> dict:
+    """One chunk of a streamed answer."""
+    return {"choices": [{"index": 0, "delta": values, "finish_reason": finish or None}]}
+
+
+script = Script(message("Ok."))
+plugin, context = make(script)
+run(plugin.ask("Hallo", []))
+context.device_views[0].state["on"] = True
+run(plugin.ask("Hallo", []))
+first, second = (body["messages"][0]["content"] for body in script.bodies)
+assert first == second and "Now:" not in first and '"state"' not in first, "the system prompt changes with the time or a lamp"
+question = script.bodies[1]["messages"][-1]["content"]
+assert question.startswith("(Now: ") and "(State: G1 on=true, brightness=30; G2 on=false, brightness=30)" in question and question.endswith("\n\nHallo"), question
+assert "stream" not in script.bodies[1], "streamed although nobody listens"
+
+KEY_OF_PANEL = "k" * 16
+seen = []
+
+
+def watching(request: httpx.Request) -> httpx.Response:
+    """The server; before each answer the panel looks at the progress."""
+    seen.append(plugin.progress_of(KEY_OF_PANEL))
+    return script(request)
+
+
+script = Script(stream(delta(role="assistant", content=""), delta(content="Moment, "), delta(reasoning_content="G1 ist aus"), ": still working",
+                       delta(tool_calls=[{"index": 0, "id": "c1", "type": "function", "function": {"name": "set_device", "arguments": '{"device": '}}]),
+                       delta(tool_calls=[{"index": 0, "function": {"arguments": '"G1", "on": true}'}}]), delta("tool_calls"),
+                       {"choices": [], "usage": {"prompt_tokens": 900, "completion_tokens": 9}}),
+                stream(delta(content="<think>kurz</think>Die Lampe "), delta(content="ist an."), delta("stop")))
+plugin, context = make(watching)
+answer = run(plugin.ask("Mach die Lampe am Fenster 0 an", [], watch=KEY_OF_PANEL))
+assert answer.text == "Die Lampe ist an." and context.commands == [("hue:0", {"on": True})], (answer.text, context.commands)
+assert script.bodies[0]["stream"] is True and script.bodies[0]["stream_options"] == {"include_usage": True}
+assert seen[0]["running"] and seen[0]["steps"] == ["Frage an Qwen3:8b gesendet"] and seen[0]["text"] == "", seen[0]
+assert seen[1]["steps"] == ["Frage an Qwen3:8b gesendet", "Schaltet: Lampe am Fenster 0: an", "Ergebnis an Qwen3:8b zurückgegeben"], seen[1]
+assert seen[1]["text"] == "Moment," and seen[1]["thoughts"] == "Lampe am Fenster 0 ist aus", seen[1]
+assert plugin.progress_of(KEY_OF_PANEL)["running"] is False and not plugin.watched, "the progress outlived its request"
+progress = assistant.Progress(text="Gut.<think>Ich prüfe G1")
+assert progress.public()["text"] == "Gut." and progress.public()["thoughts"] == "Ich prüfe G1"
+assert assistant.Progress(text='{"name": "set_device"').public()["text"] == "", "a tool call written as text was shown"
+
+for refusal in (error(400, "stream is not supported"), stream(delta(content="Mo"), {"error": {"message": "broken", "type": "server_error"}})):
+    script = Script(refusal, message("Ok."))
+    plugin, context = make(script)
+    assert run(plugin.ask("Hallo", [], watch=KEY_OF_PANEL)).text == "Ok."
+    assert script.bodies[0]["stream"] and "stream" not in script.bodies[1] and "tools" in script.bodies[1], "a server that cannot stream lost its tools"
+script = Script(message("Ok."))
+assert run(make(script)[0].ask("Hallo", [], watch=KEY_OF_PANEL)).text == "Ok.", "a server that ignores the stream"
+script = Script(message("Ok."))
+run(make(script)[0].test())
+assert script.bodies and all("stream" not in body for body in script.bodies), "the test of the connection streams"
+print("10 the system prompt stays the same, time and state go with the question; streamed answers, progress, servers without a stream")

@@ -1,6 +1,6 @@
 """Endpoints of the assistant, mounted under ``/api/plugins/assistant/``.
 
-They serve the panel in the top bar (ask, confirm, discard, wake the computer of the local model) and the
+They serve the panel in the top bar (ask and follow its progress, confirm, discard, wake the computer of the local model) and the
 tile under System (set up the local model, test the connection, choose the rooms the assistant may see). Every route requires a signed-in user – the
 core enforces that for all plugin routes. Nothing of a conversation is stored.
 """
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from plugin_api import PluginError
@@ -31,6 +31,8 @@ class AskRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=2000)
     history: list[Message] = Field(default_factory=list, max_length=12)
+    # the key under which the panel follows the progress (``GET /ask/progress``, since 0.47); empty = nobody follows
+    progress: str = Field(default="", max_length=40, pattern=r"^([A-Za-z0-9_-]{16,40})?$")
 
 
 class PendingRequest(BaseModel):
@@ -68,12 +70,19 @@ def build_router(plugin: "AssistantPlugin") -> APIRouter:
     async def ask(request: AskRequest) -> dict[str, Any]:
         """Ask the assistant; switching happens at once or waits for ``/confirm`` – as set under System."""
         try:
-            answer = await plugin.ask(request.text, [(message.role, message.text) for message in request.history])
+            answer = await plugin.ask(request.text, [(message.role, message.text) for message in request.history],
+                                      watch=request.progress)
         except PluginError as error:
             if getattr(error, "can_wake", False):            # the computer of the local model is off: offer to wake it
                 return {"answer": str(error), "wake": True}
             raise HTTPException(400, str(error))
         return answer.public()
+
+    @router.get("/ask/progress")
+    async def progress(key: str = Query(alias="id", min_length=16, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")) -> dict[str, Any]:
+        """What a running request has done so far: steps, the answer as it is written, the reasoning if the model shows
+        it. The panel asks every moment while it waits."""
+        return plugin.progress_of(key)
 
     @router.post("/confirm")
     async def confirm(request: PendingRequest) -> dict[str, Any]:

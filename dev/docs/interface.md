@@ -4,6 +4,20 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.47 – the pinboard on the ring of the day
+
+- **What the hidden top bar holds** stands in "Spatial" as well: "Aktualisieren" in the view bar, the AI assistant
+  (`HO.plugins.panels`) and now always the pinboard as satellites (`spatialFacts`: without anything new or pinned a plain
+  satellite that opens the page).
+- **WebKit draws fades as gradients** (`WEBKIT` in `spatial.js`: Safari and every browser on iOS): `lgGrad` keeps the
+  gradient instead of an image, `rampFill` always takes its gradient branch, `fadeCanvas` is a plain canvas – the way
+  of 0.44. The images of 0.45 came out as solid white areas on an iPhone 16 Pro; WebKit on Windows does not show it,
+  so the fix is unconfirmed until seen on the device.
+- **Satellites never cover each other** (`placeSats`, `SAT_APART`): those held at the same edge of a narrow screen stand
+  below each other.
+- **`dev/safari_shots.py`** photographs the view and the widget on an iPhone-sized screen in WebKit and Chromium and
+  prints where every satellite stands (report: white areas on the iPhone, satellites missing).
+
 ## Since 0.46 – vertical size and the way of the light in "Spatial"
 
 - **"Höhen einstellen"** also sets `tall` and `up` (draft `st.forms` beside `st.heights`; `floorplan.md`). `spatialThings.place`

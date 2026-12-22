@@ -15,7 +15,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -118,6 +118,8 @@ class Chat:
         self.tools = tools
         self.deadline: float | None = None       # time.monotonic() by which every request must be answered (flows)
         self.notes: list[str] = []               # what the user should know about the answer
+        # hears the answer while it is written: listen("text" | "thoughts", piece) – only a local model streams
+        self.listen: Callable[[str, str], None] | None = None
         self.messages: list[dict[str, Any]] = []
         self.add_history(history)
 
@@ -165,11 +167,13 @@ class Chat:
         timeout = httpx.Timeout(limit, connect=min(self.client.timeout.connect or limit, limit)) if limit else None
         try:
             # the timeout of the client counts from byte to byte; a server that trickles must not hold the request
-            status, content = await asyncio.wait_for(read_limited(self.client, "POST", url, headers, json=body, timeout=timeout), limit)
+            status, content = await asyncio.wait_for(self._send(url, headers, body, timeout), limit)
         except (httpx.HTTPError, asyncio.TimeoutError) as error:
             raise self.network_error(error) from None
         if status >= 300:
             raise self.status_error(status, content)
+        if isinstance(content, dict):
+            return content
         try:
             data = json.loads(content)
         except (ValueError, RecursionError):
@@ -177,6 +181,11 @@ class Chat:
         if not isinstance(data, dict):
             raise self.unreadable()
         return data
+
+    async def _send(self, url: str, headers: dict[str, str], body: dict[str, Any],
+                    timeout: httpx.Timeout | None) -> tuple[int, bytes | dict[str, Any]]:
+        """Status and body of one request; a subclass that streams returns the answer already put together."""
+        return await read_limited(self.client, "POST", url, headers, json=body, timeout=timeout)
 
 
 def merged(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
