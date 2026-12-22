@@ -107,7 +107,7 @@ PIXELS_JS = """() => {
   const s = HO.weatherFx.stats, wind = document.querySelector('#fpHost .fp-wind:not(.hidden)')
   return { inside, drawn, frames: s.frames, wisps: s.wisps, cells: s.cells, solid: s.solid, leaves: s.leaves, puddles: s.puddles,
     ripples: s.ripples, rays: s.rays, blocked: s.blocked, frost: s.frost, windows: s.windows, beams: s.beams, moon: s.moon,
-    sound: s.sound, haze: s.haze, lamps: s.lamps, symbols: s.symbols, wind: wind ? wind.getAttribute('title') : null }
+    sound: s.sound, haze: s.haze, lamps: s.lamps, wind: wind ? wind.getAttribute('title') : null }
 }"""
 # Calls the image of the effects must never make (since 0.32.3; dev/perf.md, "0.32.3"): Firefox draws a stroke that punches out
 # (destination-out) in software and fetches the whole canvas from the graphics card for it, and it computes a radial

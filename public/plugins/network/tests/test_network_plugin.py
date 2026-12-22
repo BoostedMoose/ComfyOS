@@ -4,16 +4,19 @@
 
 Covered: user input (name, address, port), which answers count as "present", the waiting time
 before "away", the unknown state after a start or after adding a target, addresses outside the home network,
-the endpoints of the tile and the stored targets.
+the endpoints of the tile and the stored targets; Wake on LAN: MAC spellings, the magic packet, on/off/starting
+with their times, what is refused, looking up the MAC address.
 """
 import asyncio
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "public" / "sdk"))
 sys.path.insert(0, str(ROOT / "public" / "plugins"))
 
+from fastapi import HTTPException  # noqa: E402
 from plugin_api import PluginError  # noqa: E402
 from testing import FakeContext, memory_stream_pair  # noqa: E402
 
@@ -183,5 +186,231 @@ async def check_plugin() -> None:
 asyncio.run(check_plugin())
 print("2 presence: open and refused count as present, away only after the waiting time, unknown after a start, "
       "nothing outside the home network, endpoints, stored targets, limit")
+
+
+
+# ---------------------------------------------------------------------------
+# 3) computers: Wake on LAN
+# ---------------------------------------------------------------------------
+MAC = "02:00:5E:10:00:0A"
+wake = network.wake
+
+
+def refused(call: object, word: str) -> None:
+    """Expect that a call raises PluginError with this word in its message."""
+    try:
+        call()
+    except PluginError as error:
+        assert word in str(error), (word, str(error))
+        return
+    raise AssertionError(f"not refused: {word}")
+
+
+for spelling in (MAC, MAC.lower(), MAC.replace(":", "-"), MAC.replace(":", ""), f"  {MAC} "):
+    assert wake.normalized_mac(spelling) == MAC, spelling
+for bad_mac in ("", "02:00:5E:10:00", MAC + ":0B", "02:00-5E:10:00:0A", "02:00:5E:10:00:0G", "0200.5E10.000A", MAC + "\n0", "٠٢:00:5E:10:00:0A"):
+    refused(lambda: wake.normalized_mac(bad_mac), "MAC-Adresse")
+for shared_mac in ("FF:FF:FF:FF:FF:FF", "00:00:00:00:00:00", "01:00:5E:00:00:01"):
+    refused(lambda: wake.normalized_mac(shared_mac), "keinem einzelnen")
+packet = wake.magic_packet(MAC)
+assert packet == bytes([255] * 6) + bytes([2, 0, 0x5E, 0x10, 0, 0x0A]) * 16 and len(packet) == 102
+
+
+async def check_computers() -> None:
+    """Wake a computer against a fake network and follow its state; nothing but the magic packet is sent."""
+    network.WAKE_PAUSE_SECONDS = 0
+    context = FakeContext("network", stream_handler=fake_network, udp=True)
+    plugin = network.setup(context)
+    clock = FakeClock()
+    plugin.clock = clock
+    answers["192.0.2.60"] = "silent"
+    body = {"name": "PC", "host": "192.0.2.60", "port": 445, "wake": True, "mac": "02-00-5e-10-00-0a"}
+    request = route_model(plugin)
+    created = await call_route(plugin, "POST", "/targets", request=request(**body))
+    computer = plugin.targets[0]
+    device_id = network.device_id_of(computer)
+    assert created["mac"] == MAC and created["answered"] is False and context.settings.get("targets")[0]["mac"] == MAC
+
+    # silent: unknown at first, off after a few attempts – online all the time, never a problem
+    device = (await plugin.devices())[0]
+    assert device.kind == "computer" and "on" not in device.state and device.capabilities[0].writable
+    context.changes.clear()
+    for _ in range(network.OFF_AFTER_MISSES):
+        await plugin.check_unsettled()
+    assert context.changes == [(device_id, {"on": False, "wake": None})], context.changes
+    device = (await plugin.devices())[0]
+    assert device.online is True and device.status_detail is None and device.problems == [] and "present" not in device.state
+    assert plugin.status()["message"] == "0 von 1 Computern an"
+    attempts.clear()
+    await plugin.check_unsettled()
+    assert attempts == [], "a computer that is off is only asked at the normal pace"
+
+    # switching off is refused, and nothing is sent
+    for state in ({"on": False}, {"brightness": 10}, {}, {"on": 1}):
+        try:
+            await plugin.command(device_id, state, "test")
+            raise AssertionError(f"accepted {state}")
+        except PluginError as error:
+            assert "nur aufwecken" in str(error)
+    assert context.datagrams == []
+
+    # waking: the packet goes out several times, only as a broadcast; "starting" until the first answer
+    assert await plugin.command(device_id, {"on": True}, "test") == {"on": False, "wake": "starting"}
+    channel = context.datagrams[0]
+    assert channel.broadcast and channel.closed and channel.sent == [(packet, ("255.255.255.255", 9))] * network.WAKE_PACKETS
+    context.changes.clear()
+    clock.advance(30)
+    await plugin.check_unsettled()
+    assert context.changes == [] and attempts == [("192.0.2.60", 445)], "a starting computer is asked more often"
+    answers["192.0.2.60"] = "refused"
+    await plugin.check_unsettled()
+    assert context.changes == [(device_id, {"on": True, "wake": None})]
+    assert await plugin.command(device_id, {"on": True}, "test") == {"on": True, "wake": None}, "already on: nothing starts"
+
+    # one missed answer does not switch it off, several do
+    answers["192.0.2.60"] = "silent"
+    context.changes.clear()
+    await plugin.check_all()
+    assert plugin.state_of(computer).is_present is True and context.changes == []
+    await plugin.check_unsettled()
+    await plugin.check_unsettled()
+    assert context.changes == [(device_id, {"on": False, "wake": None})]
+
+    # it never answers: said once, and forgotten after a while
+    context.changes.clear()
+    context.events.clear()
+    await plugin.command(device_id, {"on": True}, "test")
+    clock.advance(network.WAKE_TIMEOUT_SECONDS - 1)
+    await plugin.check_all()
+    assert context.changes == []
+    clock.advance(1)
+    await plugin.check_all()
+    await plugin.check_all()
+    assert context.changes == [(device_id, {"on": False, "wake": "failed"})] and len(context.events) == 1
+    assert "nicht geantwortet" in str(context.events[0])
+    clock.advance(network.WAKE_FAILED_SECONDS)
+    await plugin.check_all()
+    assert context.changes[-1] == (device_id, {"on": False, "wake": None})
+
+    # an entry changes its meaning: presence without a MAC address, a computer with one; the device id stays
+    plain = await call_route(plugin, "PUT", "/targets/{key}", key=computer.key, request=request(**{**body, "wake": False}))
+    assert plain["mac"] == "" and (await plugin.devices())[0].kind == "presence" and plain["device_id"] == device_id
+    try:
+        await plugin.command(device_id, {"on": True}, "test")
+        raise AssertionError("woke a presence device")
+    except PluginError:
+        pass
+
+    # an empty MAC address is looked up in the neighbour table once the computer was contacted
+    with tempfile.TemporaryDirectory() as folder:
+        plugin.neighbour_table = Path(folder) / "arp"
+        head = "IP address       HW type     Flags       HW address            Mask     Device\n"
+        plugin.neighbour_table.write_text(head + "192.0.2.60  0x1  0x0  00:00:00:00:00:00  *  eth0\n", encoding="ascii")
+        blank = request(**{**body, "mac": " "})
+        await expect_status(400, call_route(plugin, "PUT", "/targets/{key}", key=computer.key, request=blank))
+        assert plugin.targets[0].mac == "", "a failed lookup changes nothing"
+        plugin.neighbour_table.write_text(head + f"192.0.2.6  0x1  0x2  02:00:00:00:00:01  *  eth0\n192.0.2.60  0x1  0x2  {MAC.lower()}  *  eth0\n",
+                                          encoding="ascii")
+        found = await call_route(plugin, "PUT", "/targets/{key}", key=computer.key, request=blank)
+        assert found["mac"] == MAC and (await plugin.devices())[0].kind == "computer"
+        plugin.neighbour_table = Path(folder) / "missing"                       # Windows and macOS have no such file
+        await expect_status(400, call_route(plugin, "POST", "/targets", request=blank))
+    await expect_status(400, call_route(plugin, "POST", "/targets", request=request(**{**body, "host": "8.8.8.8"})))
+    await expect_status(400, call_route(plugin, "POST", "/targets", request=request(**{**body, "mac": "keine"})))
+    await expect_status(404, call_route(plugin, "PUT", "/targets/{key}", key="gibtsnicht", request=request(**body)))
+    assert len(plugin.targets) == 1 and not any(host == "8.8.8.8" for host, _ in attempts)
+
+    # entries from before Wake on LAN stay presences; a stored MAC address that is invalid drops the entry
+    context.settings.set("targets", [{"key": "aaaa1111", "name": "Alt", "host": "192.0.2.61", "port": 80},
+                                     {"key": "bbbb1111", "name": "Kaputt", "host": "192.0.2.62", "port": 80, "mac": "FF:FF:FF:FF:FF:FF"}])
+    await plugin.start()
+    assert [(target.name, target.is_computer) for target in plugin.targets] == [("Alt", False)]
+    await plugin.stop()
+
+
+async def check_overlaps() -> None:
+    """Several wake-ups at once, and entries that change or vanish while something is under way."""
+    network.WAKE_PAUSE_SECONDS = 0.001
+    release = asyncio.Event()
+
+    async def slow_network(host: str, port: int) -> tuple:
+        """A host that answers only once ``release`` is set; every other one stays silent."""
+        if host != "192.0.2.70":
+            raise asyncio.TimeoutError()
+        await release.wait()
+        return memory_stream_pair()[0]
+
+    context = FakeContext("network", stream_handler=slow_network, udp=True)
+    plugin = network.setup(context)
+    clock = FakeClock()
+    plugin.clock = clock
+    values = {"name": "PC", "host": "192.0.2.71", "port": 445, "mac": MAC}
+    many = [plugin.add_target({**values, "mac": f"02:00:5E:10:01:{number:02X}"}) for number in range(6)]
+
+    # one socket at a time, and the same computer is woken once however many people ask
+    results = await asyncio.gather(*(plugin.command(network.device_id_of(target), {"on": True}, "test") for target in many + many))
+    assert all(result == {"wake": "starting"} for result in results) and len(context.datagrams) == len(many), len(context.datagrams)
+    clock.advance(network.WAKE_REPEAT_SECONDS)
+    await plugin.command(network.device_id_of(many[0]), {"on": True}, "test")
+    assert len(context.datagrams) == len(many) + 1, "a later wake-up sends again"
+
+    # a corrected MAC address starts afresh; a new name does not
+    plugin.change_target(many[0].key, {**values, "name": "Neu", "mac": many[0].mac})
+    assert plugin.state_of(many[0]).wake == "starting"
+    plugin.change_target(many[0].key, {**values, "mac": MAC})
+    assert plugin.state_of(many[0]).wake is None
+
+    # an answer that arrives after the address changed or the entry was deleted says nothing about the new entry
+    for change in (lambda key: plugin.change_target(key, values), plugin.remove_target):
+        release.clear()
+        phone = plugin.add_target({"name": "Handy", "host": "192.0.2.70", "port": 80})
+        context.changes.clear()
+        attempt = asyncio.create_task(plugin.check(phone))
+        await asyncio.sleep(0)
+        change(phone.key)
+        release.set()
+        assert await attempt is True and context.changes == [], context.changes
+        assert phone.key not in plugin._states or plugin.state_of(phone).is_present is None
+
+    # deleted while the packets go out: no state is left behind
+    clock.advance(network.WAKE_REPEAT_SECONDS)
+    waking = asyncio.create_task(plugin.command(network.device_id_of(many[1]), {"on": True}, "test"))
+    await asyncio.sleep(0)
+    plugin.remove_target(many[1].key)
+    try:
+        await waking
+        raise AssertionError("woke an entry that is gone")
+    except PluginError as error:
+        assert "gelöscht" in str(error)
+    assert many[1].key not in plugin._states and all(channel.closed for channel in context.datagrams)
+
+    # a foreign address is named as the reason, not the MAC address that cannot be found
+    try:
+        await plugin.find_mac("8.8.8.8", 445)
+        raise AssertionError("looked up a foreign address")
+    except PluginError as error:
+        assert "nicht im Heimnetz" in str(error)
+
+
+def route_model(plugin: network.NetworkPlugin) -> type:
+    """Return the request model of the tile's form."""
+    route = next(route for route in plugin.routes().routes if route.path == "/targets" and "POST" in route.methods)
+    return route.body_field.field_info.annotation
+
+
+async def expect_status(status: int, call: object) -> None:
+    """Expect that an endpoint answers with this HTTP error."""
+    try:
+        await call
+    except HTTPException as error:
+        assert error.status_code == status, (status, error.detail)
+        return
+    raise AssertionError(f"no error {status}")
+
+
+asyncio.run(check_computers())
+asyncio.run(check_overlaps())
+print("3 computers: MAC spellings, magic packet only as a broadcast, off is no fault, starting/failed with their times, "
+      "never switched off, MAC lookup, old entries")
 
 print("ALL NETWORK PLUGIN TESTS OK")

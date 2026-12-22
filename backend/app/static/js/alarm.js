@@ -5,7 +5,7 @@
      "Spatial" and the widget "Alarmanlage" show.
    - HO.alarm.sheet(): the dialog to arm and disarm – modes while disarmed; countdown, hits and the field for the code
      while armed. It opens by itself on every open page when the entry delay or an alarm begins.
-   - the tile "Alarmanlage" under System → Einstellungen (cardHTML, mount): detectors ("Melder"), the three modes, what
+   - the tile "Alarmanlage" under System → Alarm & Wächter (cardHTML, mount): detectors ("Melder"), the three modes, what
      an alarm does, arming with Zuhause/Abwesend, the code and the test alarm. Every change sends all settings at once;
      while the system is armed nothing can be changed. */
 (function (HO) {
@@ -187,7 +187,7 @@
     tick()
   }
 
-  /* ---------- tile "Alarmanlage" (System → Einstellungen) */
+  /* ---------- tile "Alarmanlage" (System → Alarm & Wächter) */
   A.cardHTML = () => `<section class="card" id="alarmCard"><div class="card-head"><div><div class="eyebrow">Sicherheit</div><h3>Alarmanlage</h3></div>${HO.icon('shield')}</div>
       <p class="small muted">Wird geladen …</p></section>`
   const open = {}      // groups of the tile, closed until opened
@@ -278,7 +278,6 @@
     }
     card.innerHTML = head + '<div data-am-body></div>'
     redrawCard()
-    if (/(^|&)show=alarm(&|$)/.test(HO.hashParams || '')) card.scrollIntoView({ block: 'start' })
     if (card.__amBound) return
     card.__amBound = true
     card.addEventListener('click', async e => {

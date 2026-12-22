@@ -53,6 +53,8 @@ def _command_text(state: dict, new: dict | None = None, kind: str | None = None)
         return str(state.get("cover") or ("down" if state.get("on") else "up")).upper()
     if kind == "media":
         return _media_text(state)
+    if kind == "computer":
+        return "Aufwecken"
     if state.get("on") is False or state.get("brightness") == 0:
         return "OFF"
     parts = []
@@ -167,6 +169,8 @@ async def apply_device(d: dict, state: dict, source: str = "command") -> dict:
     if not d.get("control"):
         # device without a switchable capability (sensor, contact, presence)
         raise HTTPException(400, f"{d.get('name')} lässt sich nicht schalten.")
+    if d.get("kind") == "computer" and state.get("on") is False:
+        raise HTTPException(400, f"{d.get('name')} lässt sich nur aufwecken – ausschalten geht nur am Computer selbst.")
     tag = core.source_tag(source, d)
     via = _via(d)
     extras = _extra_caps(d, state)

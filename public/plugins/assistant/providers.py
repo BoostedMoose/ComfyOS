@@ -1,5 +1,5 @@
 """The two ways of talking to a language model: the Messages format of Anthropic (Claude) and the chat format of
-OpenAI, which Mistral and local servers (Ollama, LM Studio, llama.cpp) speak too.
+OpenAI, which Mistral speaks too. Local servers do as well, each with its own habits: ``local.py``.
 
 Both run the same loop: send the conversation and the tools, run the tool calls the model asks for, send their
 results back – until the model answers in text. The requests go only through ``context.http(<egress key>)``, so
@@ -10,12 +10,12 @@ answered – that text is foreign.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -39,8 +39,8 @@ REASONING_MODELS = re.compile(r"^(gpt-5|o\d|claude-(opus|sonnet|haiku|fable|myth
 def output_tokens(model: str) -> int:
     """The answer limit to ask for: the high one only for models whose hidden reasoning counts against it."""
     return REASONING_OUTPUT_TOKENS if REASONING_MODELS.match(str(model or "").lower()) else MAX_OUTPUT_TOKENS
-LOCAL_TIMEOUT = 120.0              # a model on a small machine in the home network takes its time
 MAX_ANSWER = 4000                  # characters of a text answer that are kept
+MAX_RESPONSE = 4 * 1024 * 1024     # bytes of an answer that are read at all
 
 
 @dataclass
@@ -71,23 +71,6 @@ class ToolResult:
     is_error: bool = False
 
 
-def local_base(url: str) -> str:
-    """Base address of the local model from the setting: "http://host:port" without a trailing "/v1". Raises
-    PluginError for anything that is not an http(s) address."""
-    raw = str(url or "").strip().rstrip("/")
-    if raw.endswith("/v1"):
-        raw = raw[:-3]
-    problem = PluginError("Die Adresse des lokalen Modells muss wie http://192.168.178.20:11434 aussehen.")
-    try:
-        parts = urlsplit(raw)
-        parts.port                    # raises ValueError for a port that is no number or out of range
-    except ValueError:
-        raise problem from None       # e.g. an unclosed IPv6 bracket – the user gets the hint, not an internal error
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
-        raise problem
-    return raw
-
-
 def http_error(status: int, provider: str) -> PluginError:
     """German text for an HTTP status of a model service."""
     name = PROVIDER_NAMES.get(provider, provider)
@@ -100,6 +83,23 @@ def http_error(status: int, provider: str) -> PluginError:
     if status in (400, 422):
         return PluginError(f"{name}: Die Anfrage wurde nicht angenommen (Antwort {status}).")
     return PluginError(f"{name} ist gerade nicht erreichbar (Antwort {status}).")
+
+
+class AnswerTooLarge(httpx.HTTPError):
+    """The service sent more than ``MAX_RESPONSE``."""
+
+
+async def read_limited(client: httpx.AsyncClient, method: str, url: str, headers: dict[str, str],
+                       **options: Any) -> tuple[int, bytes]:
+    """Send a request and return status and body. Raises httpx.HTTPError, also for a body that is too large."""
+    async with client.stream(method, url, headers=headers, **options) as response:
+        parts, size = [], 0
+        async for part in response.aiter_bytes():
+            size += len(part)
+            if size > MAX_RESPONSE:
+                raise AnswerTooLarge("answer too large")
+            parts.append(part)
+        return response.status_code, b"".join(parts)
 
 
 class Chat:
@@ -117,6 +117,7 @@ class Chat:
         self.system = system
         self.tools = tools
         self.deadline: float | None = None       # time.monotonic() by which every request must be answered (flows)
+        self.notes: list[str] = []               # what the user should know about the answer
         self.messages: list[dict[str, Any]] = []
         self.add_history(history)
 
@@ -132,29 +133,49 @@ class Chat:
         """Append the reply with its tool calls and the results of those calls."""
         raise NotImplementedError
 
+    def note(self, text: str) -> None:
+        """Remember a remark for the user (once)."""
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def network_error(self, error: Exception) -> PluginError:
+        """The error for the user when no answer came."""
+        name = PROVIDER_NAMES[self.provider]
+        if isinstance(error, (httpx.TimeoutException, asyncio.TimeoutError)):
+            return PluginError(f"{name} hat nicht rechtzeitig geantwortet.")
+        return PluginError(f"{name} ist nicht erreichbar ({type(error).__name__}).")
+
+    def status_error(self, status: int, body: bytes) -> PluginError:
+        """The error for the user when the service answered with an error; its text is never shown."""
+        return http_error(status, self.provider)
+
+    def unreadable(self) -> PluginError:
+        """The error for the user when the answer is no JSON object."""
+        return PluginError(f"{PROVIDER_NAMES[self.provider]}: Die Antwort war unlesbar.")
+
     async def _post(self, url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
         """Send one request; translate network and HTTP errors into PluginError. With a deadline the request only gets
         the time that is left (never more than the client's own timeout)."""
-        options: dict[str, Any] = {}
+        limit = self.client.timeout.read
         if self.deadline is not None:
             left = self.deadline - time.monotonic()
             if left <= 0:
-                raise PluginError(f"{PROVIDER_NAMES[self.provider]} hat nicht rechtzeitig geantwortet.")
-            options["timeout"] = min(left, self.client.timeout.read or left)
+                raise self.network_error(httpx.ReadTimeout("no time left"))
+            limit = min(left, limit or left)
+        timeout = httpx.Timeout(limit, connect=min(self.client.timeout.connect or limit, limit)) if limit else None
         try:
-            response = await self.client.post(url, json=body, headers=headers, **options)
-        except httpx.TimeoutException:
-            raise PluginError(f"{PROVIDER_NAMES[self.provider]} hat nicht rechtzeitig geantwortet.")
-        except httpx.HTTPError as error:
-            raise PluginError(f"{PROVIDER_NAMES[self.provider]} ist nicht erreichbar ({type(error).__name__}).")
-        if response.status_code >= 400:
-            raise http_error(response.status_code, self.provider)
+            # the timeout of the client counts from byte to byte; a server that trickles must not hold the request
+            status, content = await asyncio.wait_for(read_limited(self.client, "POST", url, headers, json=body, timeout=timeout), limit)
+        except (httpx.HTTPError, asyncio.TimeoutError) as error:
+            raise self.network_error(error) from None
+        if status >= 300:
+            raise self.status_error(status, content)
         try:
-            data = response.json()
-        except ValueError:
-            raise PluginError(f"{PROVIDER_NAMES[self.provider]}: Die Antwort war unlesbar.")
+            data = json.loads(content)
+        except (ValueError, RecursionError):
+            raise self.unreadable() from None
         if not isinstance(data, dict):
-            raise PluginError(f"{PROVIDER_NAMES[self.provider]}: Die Antwort war unlesbar.")
+            raise self.unreadable()
         return data
 
 
@@ -207,31 +228,37 @@ class AnthropicChat(Chat):
 
 
 class OpenAIChat(Chat):
-    """ChatGPT, Mistral and local servers through the chat format of OpenAI (``POST …/v1/chat/completions``)."""
+    """ChatGPT and Mistral through the chat format of OpenAI (``POST …/v1/chat/completions``); base of ``LocalChat``."""
 
     def __init__(self, client: httpx.AsyncClient, model: str, key: str, system: str, history: list[tuple[str, str]],
                  tools: list[dict[str, Any]], provider: str, url: str) -> None:
-        """``provider`` is "openai", "mistral" or "local"; ``url`` the full address of the chat endpoint."""
+        """``provider`` is "openai", "mistral" or "local"; ``url`` is the full address of the chat endpoint."""
         self.provider = provider
         self.url = url
+        self.max_tokens = output_tokens(model) if provider == "openai" else MAX_OUTPUT_TOKENS
         super().__init__(client, model, key, system, history, tools)
 
     def add_history(self, history: list[tuple[str, str]]) -> None:
         """System message first, then the conversation."""
         self.messages = [{"role": "system", "content": self.system}] + [{"role": role, "content": text} for role, text in merged(history)]
 
-    async def ask(self) -> Reply:
-        """One round."""
+    def body(self) -> dict[str, Any]:
+        """The request for one round."""
         body: dict[str, Any] = {"model": self.model, "messages": self.messages}
-        if self.provider == "openai":
-            body["max_completion_tokens"] = output_tokens(self.model)
-        else:
-            body["max_tokens"] = MAX_OUTPUT_TOKENS
+        body["max_completion_tokens" if self.provider == "openai" else "max_tokens"] = self.max_tokens
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": tool["name"], "description": tool["description"],
                                                                "parameters": tool["schema"]}} for tool in self.tools]
             body["tool_choice"] = "auto"
-        data = await self._post(self.url, body, {"Authorization": f"Bearer {self.key}"} if self.key else {})
+        return body
+
+    def headers(self) -> dict[str, str]:
+        """The key, if there is one."""
+        return {"Authorization": f"Bearer {self.key}"} if self.key else {}
+
+    async def ask(self) -> Reply:
+        """One round."""
+        data = await self._post(self.url, self.body(), self.headers())
         choices = data.get("choices") if isinstance(data.get("choices"), list) else []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") if isinstance(first.get("message"), dict) else {}
@@ -240,7 +267,7 @@ class OpenAIChat(Chat):
         tool_calls = message.get("tool_calls")
         for call in tool_calls if isinstance(tool_calls, list) else []:
             if not isinstance(call, dict):
-                continue                  # a home-grown server may send anything; only well-formed calls count
+                continue                  # only well-formed calls count
             function = call.get("function") if isinstance(call.get("function"), dict) else {}
             try:
                 arguments = json.loads(function.get("arguments") or "{}")
@@ -266,14 +293,12 @@ class OpenAIChat(Chat):
 
 
 def open_chat(provider: str, client: httpx.AsyncClient, model: str, key: str, system: str,
-              history: list[tuple[str, str]], tools: list[dict[str, Any]], local_url: str = "") -> Chat:
-    """The right conversation for the chosen provider."""
+              history: list[tuple[str, str]], tools: list[dict[str, Any]]) -> Chat:
+    """The right conversation for a cloud provider (the local model: ``local.LocalChat``)."""
     if provider == "anthropic":
         return AnthropicChat(client, model, key, system, history, tools)
     if provider == "openai":
         return OpenAIChat(client, model, key, system, history, tools, provider, OPENAI_URL)
     if provider == "mistral":
         return OpenAIChat(client, model, key, system, history, tools, provider, MISTRAL_URL)
-    if provider == "local":
-        return OpenAIChat(client, model, key, system, history, tools, provider, local_base(local_url) + "/v1/chat/completions")
     raise PluginError("Unbekannter Modell-Anbieter.")

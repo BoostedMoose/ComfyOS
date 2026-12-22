@@ -145,7 +145,7 @@ def run(p, engine, name, mobile=False, **ctx_args):
     sash_y = page.evaluate("+(document.querySelector('.fp-open.window .sash') || {getAttribute: () => NaN}).getAttribute('y2')")
     check(sash_y > 2.2, f"the window sash does not point into the room (y2={sash_y})")
     pos = page.evaluate(f"""(() => {{ const c = q => {{ const r = document.querySelector(q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }};
-        return [c('.fp-dev.dock-ind[data-id="{C}"] .bg'), c('.fp-dev.dock-ind[data-id="{T}"] .bg'), c('.fp-open.window .cut')] }})()""")
+        return [c('.fp-dev.dock-ind[data-id="{C}"] .bg'), c('.fp-dev.dock-ind[data-id="{T}"] .bg'), c('.fp-open.window .win')] }})()""")
     (cx, cy), (tx, ty), (wx, wy) = pos
     check(abs(cx - wx) < 2 and cy < wy - 2 and ty > wy,
           f"outer wall: contact dot not centred outside in front of the window / thermostat not in the room: {pos}")

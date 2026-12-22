@@ -192,19 +192,44 @@
         } }] })
   }
 
-  /* System page in two tabs (since 0.19.3): "Einstellungen" (#settings) and "Plugins" (#settings?tab=plugins).
-     Both have the same head (tabs, columns, arranging) and each its own tile arrangement (tileGrid with the
-     key "system" or "plugins"). The tab is part of the address – back button and links (connection pill,
+  /* System page in tabs (since 0.19.3): "Einstellungen" (#settings), "Plugins", "Alarm & Wächter" (since 0.45) and
+     "Grundriss" (#settings?tab=…). The first two have columns and arranging, each its own tile arrangement (tileGrid
+     with the key "system" or "plugins"). The tab is part of the address – back button and links (connection pill,
      "Zu den Plugins") thereby work as with a page of its own. */
-  const sysTab = () => /(^|&)tab=plugins(&|$)/.test(HO.hashParams || '') ? 'plugins' : /(^|&)tab=plan(&|$)/.test(HO.hashParams || '') ? 'plan' : 'system'
-  const TAB_HASH = { system: 'settings', plugins: 'settings?tab=plugins', plan: 'settings?tab=plan' }
-  // Head of the System page: tabs Einstellungen/Plugins/Grundriss and – for the tabs made of tiles – column choice,
-  // "Automatisch" and "Anordnen".
+  const TAB_HASH = { system: 'settings', plugins: 'settings?tab=plugins', alarm: 'settings?tab=alarm', plan: 'settings?tab=plan' }
+  // [key, label, icon, label on the phone]
+  const TABS = [['system', 'Einstellungen', 'settings'], ['plugins', 'Plugins', 'layers'], ['alarm', 'Alarm & Wächter', 'shield', 'Alarm'], ['plan', 'Grundriss', 'map']]
+  // "show=<name>" in the address leads to one tile: its tab and its id (settings?show=alarm is older than the tab)
+  const SHOW = { update: ['system', 'updateCard'], alarm: ['alarm', 'alarmCard'], alerts: ['alarm', 'alertsCard'] }
+  // Value of a parameter of the address, '' without it.
+  const param = key => { const m = new RegExp('(^|&)' + key + '=([a-z]+)(&|$)').exec(HO.hashParams || ''); return m ? m[2] : '' }
+  // The tile the address asks for, or null.
+  const wantedTile = () => { const k = param('show'); return Object.prototype.hasOwnProperty.call(SHOW, k) ? SHOW[k] : null }
+  // The tab the address names; without one the tab of the tile it asks for.
+  const sysTab = () => {
+    const tab = param('tab'), tile = wantedTile()
+    return Object.prototype.hasOwnProperty.call(TAB_HASH, tab) ? tab : tile ? tile[0] : 'system'
+  }
+  // Bring the tile the address asks for below the top bar, unless its head is in sight – once: "show" then leaves the address, otherwise every redraw (accent
+  // colour, password, refresh) would jump back to it.
+  function showTile(page) {
+    const tile = wantedTile()
+    if (!tile || !page.isConnected) return
+    const card = page.querySelector('#' + tile[1]), tab = sysTab()
+    if (card) {
+      const bar = document.querySelector('.topbar'), edge = bar ? bar.getBoundingClientRect().bottom : 0, top = card.getBoundingClientRect().top
+      if (top < edge || top > window.innerHeight / 2) window.scrollTo(0, window.pageYOffset + top - edge - 12)
+    }
+    HO.hashParams = (tab === 'system' ? [] : ['tab=' + tab]).concat((HO.hashParams || '').split('&').filter(p => p && !/^(show|tab)=/.test(p))).join('&')
+    history.replaceState(null, '', '#settings' + (HO.hashParams ? '?' + HO.hashParams : ''))
+  }
+  // Head of the System page: the tabs and – for the tabs with a tile grid – column choice, "Automatisch" and "Anordnen".
   function headHTML(tab) {
     return `<div class="section-head sys-head">
-        <div class="seg sys-tabs" role="tablist">${[['system', 'Einstellungen', 'settings'], ['plugins', 'Plugins', 'layers'], ['plan', 'Grundriss', 'map']].map(([k, l, ic]) =>
-          `<button type="button" role="tab" data-systab="${k}" class="${k === tab ? 'active' : ''}" aria-selected="${k === tab}">${HO.icon(ic, 'sm')}${l}</button>`).join('')}</div>
-        ${tab === 'plan' ? '' : `<div class="row">${HO.cols.segHTML(tab, HO.cols.chosen(tab, 2))}
+        <div class="seg sys-tabs" role="tablist">${TABS.map(([k, l, ic, short]) =>
+          `<button type="button" role="tab" data-systab="${k}" class="${k === tab ? 'active' : ''}" aria-selected="${k === tab}"${short ? ` aria-label="${HO.esc(l)}"` : ''}>${HO.icon(ic, 'sm')}${
+            short ? `<span class="tab-long">${HO.esc(l)}</span><span class="tab-short">${short}</span>` : l}</button>`).join('')}</div>
+        ${tab === 'plan' || tab === 'alarm' ? '' : `<div class="row">${HO.cols.segHTML(tab, HO.cols.chosen(tab, 2))}
           <button class="btn sm" data-act="arrangeAuto" hidden title="Eigene Anordnung für diese Spaltenzahl vergessen">${HO.icon('refresh', 'sm')} Automatisch</button>
           <button class="btn sm" data-act="arrange" aria-pressed="false" title="Kacheln frei anordnen – je Spaltenzahl merkt sich ComfyOS eine eigene Anordnung">${HO.icon('move', 'sm')} Anordnen</button></div>`}</div>`
   }
@@ -264,12 +289,21 @@
     } catch (e) { host.innerHTML = `<p class="muted m0">Der Grundriss lässt sich gerade nicht laden: ${HO.esc(e.message)}</p>` }
   }
 
-  // Load and draw the tab "Einstellungen": all tiles of the System page, then the tile grid and the content that
-  // loads later.
+  // Tab "Alarm & Wächter" (since 0.45; before, two tiles under "Einstellungen"): both tiles side by side, on the phone
+  // below each other. They load and redraw themselves (alarm.js, alerts.js), also in the demo home.
+  function renderAlarm(page) {
+    if (grid) { grid.destroy(); grid = null }
+    page.innerHTML = headHTML('alarm') + `<div class="grid cols-2 sys-watch">${HO.alarm.cardHTML()}${HO.alerts.cardHTML()}</div>`
+    fillLate(page)
+    Promise.all([HO.alarm.mount(page), HO.alerts.mount(page)]).then(() => showTile(page))
+  }
+
+  // Draw the tab the address names; for "Einstellungen" all its tiles, then the tile grid and the content that loads later.
   async function render(page) {
     closePlan()
     if (sysTab() === 'plan') return renderPlan(page)
     if (sysTab() === 'plugins') return renderPlugins(page)
+    if (sysTab() === 'alarm') return renderAlarm(page)
     if (HO.demo && HO.demo.active) return renderDemo(page)
     sysData = await loadSys()
     drawSys(page, sysData)
@@ -279,6 +313,10 @@
      (since 0.33.4) – before, every visit showed a spinner and then built the page in five steps. */
   let sysData = null, sysGen = 0
   const sysLate = {}, SYS_LATE = ['sysInfo', 'sessList', 'egressCard', 'pushCard', 'alertsCard', 'alarmCard', 'backupList']
+  // The tiles that load later show what they showed last until their fresh content arrives.
+  function fillLate(page) {
+    for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
+  }
   // Ask for everything the tab "Einstellungen" shows at once.
   const loadSys = () => Promise.all([HO.api('settings'), HO.api('network'), HO.api('update'),
     HO.api('sync/status'), HO.api('home'), HO.api('routines'), HO.api('serversetup').catch(() => ({ supported: false })),
@@ -348,15 +386,11 @@
         <p class="small muted">Mit dieser Ansicht öffnet die Startseite auf diesem Gerät – ein Wand-Tablet kann so immer mit derselben beginnen.</p>
         <div class="chips m0 mt12" role="group" aria-label="Startansicht">
           ${[{ id: '', label: 'Zuletzt genutzt' }].concat(HO.home.views()).map(v => `<button type="button" class="chip ${HO.home.startView() === v.id ? 'active' : ''}"
-            data-start="${v.id}" aria-pressed="${HO.home.startView() === v.id}">${v.label}${v.pro ? HO.proTag(v.pro) : ''}</button>`).join('')}
+            data-start="${v.id}" aria-pressed="${HO.home.startView() === v.id}">${v.label}</button>`).join('')}
         </div></section>
 
       <section class="card" id="pushCard"><div class="card-head"><div><div class="eyebrow">Dieses Gerät</div><h3>Benachrichtigungen</h3></div>${HO.icon('bell')}</div>
         <p class="small muted">Wird geladen …</p></section>
-
-      ${HO.alerts.cardHTML()}
-
-      ${HO.alarm.cardHTML()}
 
       <section class="card" id="egressCard"><div class="card-head"><div><div class="eyebrow">Datenschutz</div><h3>Externe Verbindungen</h3></div>${HO.icon('globe')}</div>
         <p class="small muted">Wird geladen …</p></section>
@@ -396,23 +430,14 @@
       </section>
       ${demoCardHTML()}</div>
       <div class="row diag-link jc-center mt16"><a class="btn sm ghost no-ul" href="#diag">${HO.icon('gauge', 'sm')} Diagnose dieses Geräts</a></div>`
-    // the tiles that load later show what they showed last until their fresh content arrives
-    for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && sysLate[id]) el.innerHTML = sysLate[id] }
+    fillLate(page)
     mountGrid(page, s, 'system')
-    // from the hint of a new version on the home page or its push: straight to the tile "Update" – once; the parameter
-    // then leaves the address, otherwise every redraw (accent colour, password, refresh) jumped back to the tile
-    if (page.isConnected && /(^|&)show=update(&|$)/.test(HO.hashParams || '')) {
-      const card = page.querySelector('#updateCard'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' })
-      HO.hashParams = HO.hashParams.split('&').filter(p => p && p !== 'show=update').join('&')
-      history.replaceState(null, '', '#settings' + (HO.hashParams ? '?' + HO.hashParams : ''))
-    }
+    showTile(page)     // from the hint of a new version on the home page or its push: straight to the tile "Update"
     if (srv.job_running) pollSrv(page)
     loadSysInfo(page)
     loadSessions(page)
     loadEgress(page)
     loadPush(page)
-    HO.alerts.mount(page)
-    HO.alarm.mount(page)
     loadBackups(page)
   }
 
@@ -508,7 +533,7 @@
           HO.toast('Benachrichtigungen auf diesem Gerät ausgeschaltet')
         }
       } catch (err) { HO.toast(err.message || 'Benachrichtigungen konnten nicht eingeschaltet werden.', 'bad', 6000) }
-      draw(); loadEgress(page); HO.alerts.mount(page)
+      draw(); loadEgress(page)
     })
     el.addEventListener('click', async e => {
       const del = e.target.closest('[data-push-del]'), test = e.target.closest('[data-push-test]')
@@ -680,9 +705,9 @@
   }
 
   let grid = null     // Kachel-Raster des offenen Reiters (HO.tileGrid)
-  // Remember what the tiles that load later show right now (see sysLate) – only on the tab "Einstellungen".
+  // Remember what the tiles that load later show right now (see sysLate).
   function keepLate(page) {
-    if (!page || !page.querySelector('#sysInfo')) return
+    if (!page) return
     for (const id of SYS_LATE) { const el = page.querySelector('#' + id); if (el && el.innerHTML) sysLate[id] = el.innerHTML }
   }
 
@@ -799,8 +824,6 @@
         if (ab) { try { const r = await HO.api('settings/accent', { method: 'PUT', body: { color: ab.dataset.accent } }); HO.applyAccent(r.accent_color || ''); rerender() } catch (err) { HO.toast(err.message, 'bad', 5000) } return }
         const sv = e.target.closest('[data-start]')
         if (sv) {
-          const view = HO.home.views().find(v => v.id === sv.dataset.start)
-          if (view && view.pro && !HO.can(view.pro)) return HO.upsell({ title: 'Ansicht ' + view.label, message: `Die Ansicht „${view.label}“ gehört zu ComfyOS Pro.` })
           HO.home.setStartView(sv.dataset.start)
           return rerender()
         }

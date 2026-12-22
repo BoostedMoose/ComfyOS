@@ -50,8 +50,8 @@ egress._lan_transport = httpx.MockTransport(_net)
 # ------------------------------------------------------------------ 1) Manifest
 good = plugins.read_manifest(PUBLIC / "plugins" / "hue")
 assert good.id == "hue" and good.api == plugin_api.API_VERSION and good.id_prefixes == ["huebridge:"] and good.secrets == ["app_key"]
-assert good.egress == [{"key": "bridge", "desc": "Hue Bridge im Heimnetz", "scope": "lan", "hosts": [], "udp": False, "data": "",
-                        "trigger": ""}]
+assert good.egress == [{"key": "bridge", "desc": "Hue Bridge im Heimnetz", "scope": "lan", "hosts": [], "udp": False, "broadcast": False,
+                        "data": "", "trigger": ""}]
 BASE = {"id": "probe", "name": "Probe", "version": "1.0.0", "api": plugin_api.API_VERSION, "entry": "__init__:setup",
         "id_prefixes": ["probe:"]}
 
@@ -90,6 +90,8 @@ for change, word in (({"id": None}, "id"), ({"id": "Probe!"}, "id"), ({"id": "an
                      ({"egress": [{"key": "x", "desc": "d", "hosts": ["http://evil.example.com/pfad"]}]}, "egress"),
                      ({"egress": [{"key": "x", "desc": "d", "hosts": ["api.example.com"], "udp": True}]}, "udp"),
                      ({"egress": [{"key": "x", "desc": "d", "scope": "lan", "udp": "ja"}]}, "udp"),
+                     ({"egress": [{"key": "x", "desc": "d", "scope": "lan", "broadcast": True}]}, "broadcast"),
+                     ({"egress": [{"key": "x", "desc": "d", "scope": "lan", "udp": True, "broadcast": 1}]}, "broadcast"),
                      ({"settings": [{"key": "a", "widget": "html", "label": "A"}]}, "settings"),
                      ({"settings": [{"key": "a", "widget": "select", "label": "A"}]}, "options"),
                      ({"secrets": ["../x"]}, "secrets"), ({"static": "../../etc/"}, "static"), ({"requires": ["os; rm -rf /"]}, "requires"),
@@ -116,6 +118,10 @@ sonos_manifest = plugins.read_manifest(PUBLIC / "plugins" / "sonos")
 assert sonos_manifest.api_revision == 8 and sonos_manifest.id_prefixes == ["sonosroom:"] and not sonos_manifest.secrets
 assert [(e["key"], e["scope"], e["udp"]) for e in sonos_manifest.egress] == [("speakers", "lan", True)]
 assert manifest_error({"egress": [{"key": "x", "desc": "d", "scope": "lan", "udp": True}]}) == ""
+# Revision 11: a broadcast needs a declaration of its own; only the network plugin (Wake on LAN) has one
+broadcasting = {p.name for p in (PUBLIC / "plugins").iterdir() if (p / "manifest.json").is_file() and p.name != "_template"
+                and any(e["broadcast"] for e in plugins.read_manifest(p).egress)}
+assert broadcasting == {"network"}, broadcasting
 # Revision 9: weather by permission, a button in the top bar ("panel" needs "static"), the AI assistant
 assert manifest_error({"access": ["weather"], "static": "static/", "panel": {"label": "Probe", "icon": "sparkle"}}) == ""
 for change, word in (({"panel": {"label": "P"}}, "static"), ({"static": "static/", "panel": "Probe"}, "panel"),
@@ -126,7 +132,7 @@ for change, word in (({"panel": {"label": "P"}}, "static"), ({"static": "static/
 ai_manifest = plugins.read_manifest(PUBLIC / "plugins" / "assistant")
 assert ai_manifest.api_revision == 9 and ai_manifest.access == ["devices", "rooms", "scenes", "home", "weather"]
 assert ai_manifest.panel == {"label": "KI-Assistent", "icon": "sparkle"}
-assert ai_manifest.secrets == ["anthropic_key", "openai_key", "mistral_key", "local_key"]
+assert ai_manifest.secrets == ["anthropic_key", "openai_key", "mistral_key", "local_key", "local_key_host"]
 assert [(e["key"], e["scope"], e["hosts"]) for e in ai_manifest.egress] == [
     ("anthropic", "internet", ["api.anthropic.com"]), ("openai", "internet", ["api.openai.com"]),
     ("mistral", "internet", ["api.mistral.ai"]), ("local", "lan", [])], "each provider only at its own host, the local model only at home"
@@ -474,7 +480,7 @@ def setup(context):
 
     # "port closed" is an answer (the device is there), silence is not – the network plugin distinguishes by that
     assert client.portal.call(stream_error, "refused") == "ConnectionRefused" and client.portal.call(stream_error, "silent") == "DeviceUnreachable"
-    assert nctx.api_revision == plugin_api.API_REVISION == 10
+    assert nctx.api_revision == plugin_api.API_REVISION == 11
     enable("netz", False)
     assert {c["id"]: c for c in ok(client.get("/api/system/egress"))["connections"]}["plugin.netz.cloud"]["state"] == "off"
     print("8 egress: LAN target only into the home network, internet target only to declared hosts and in the register – for HTTP and"
@@ -861,7 +867,7 @@ for must in ("public/plugins/hue/manifest.json", "public/plugins/hue/__init__.py
              "public/plugins/fritzbox/tr064.py", "public/plugins/fritzbox/routes.py",
              "public/plugins/fritzbox/static/settings.js", "backend/app/demo.py", "backend/app/demo_world.py",
              "public/plugins/assistant/manifest.json", "public/plugins/assistant/__init__.py", "public/plugins/assistant/house.py",
-             "public/plugins/assistant/providers.py", "public/plugins/assistant/routes.py",
+             "public/plugins/assistant/providers.py", "public/plugins/assistant/local.py", "public/plugins/assistant/routes.py",
              "public/plugins/assistant/static/settings.js"):
     assert must in files, f"missing in the release package: {must}"
 assert not [f for f in files if "node_modules" in f], "node_modules in the release package"

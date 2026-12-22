@@ -87,6 +87,16 @@ with TestClient(main.app) as client:
     shown = get("/api/devices", VISITOR)
     assert shown and all(d["id"].startswith(demo_world.ID_PREFIX) for d in shown), [d["id"] for d in shown][:5]
     assert len(shown) == len(demo_world._START)
+    # the sample plan stands exactly as written: every device once, on a known id, the group "Spots" as its fixture
+    plan = floorplan_store.clean(demo_world.PLAN)
+    ids = {d["id"] for d in shown}
+    placed = [d for f in floorplan_store.floors(plan) for d in [*f["devices"], *(m for g in f["groups"] for m in g["members"])]]
+    assert len(placed) == len(set(placed)) and {d for d in placed if not d.startswith("hub:")} <= ids, placed
+    spots = next(g for g in plan["groups"] if g["name"] == "Spots")
+    assert (spots["icon"], spots["size"], spots["stretch"], len(spots["members"])) == ("spot-3", 0.9, 1.3, 2), spots
+    symbols = (ROOT / "backend/app/static/js/floorplan_symbols.js").read_text(encoding="utf-8")
+    keys = {x["furniture"] for f in floorplan_store.floors(plan) for x in [*f["loads"], *f["devices"].values()] if x.get("furniture")}
+    assert all(f"{key}: {{" in symbols or f"'{key}': {{" in symbols for key in keys | {spots["icon"]}), keys
     taster = next(d for d in shown if d["id"] == "demo:taster")
     assert taster["kind"] == "button" and [b["name"] for b in taster["buttons"]] == ["An", "Heller", "Dunkler", "Aus"]
     motion = next(d for d in shown if d["id"] == "demo:bewegung")
@@ -113,6 +123,19 @@ with TestClient(main.app) as client:
     switched = client.post("/api/devices/demo:decke/command", json={"state": {"on": False}}, headers=VISITOR)
     assert switched.status_code == 200, switched.text
     assert next(d for d in get("/api/devices", VISITOR) if d["id"] == "demo:decke")["on"] is False
+    # the computer wakes in memory: no packet, "starting" first, on a little later, never off
+    from app import egress as egress_module
+    egress_module._broadcast_factory = lambda: (_ for _ in ()).throw(AssertionError("the demo opened a broadcast socket"))
+
+    def demo_computer() -> dict:
+        """The computer of the demo as the interface sees it."""
+        return next(d for d in get("/api/devices", VISITOR) if d["id"] == "demo:rechner")
+    assert (demo_computer()["kind"], demo_computer()["on"]) == ("computer", False)
+    woken = client.post("/api/devices/demo:rechner/command", json={"state": {"on": True}}, headers=VISITOR)
+    assert woken.status_code == 200 and (demo_computer()["on"], demo_computer()["wake"]) == (False, "starting"), woken.text
+    demo_world._state["rechner"]["woken_at"] -= demo_world.COMPUTER_STARTS_IN
+    assert (demo_computer()["on"], demo_computer()["wake"]) == (True, None)
+    assert client.post("/api/devices/demo:rechner/command", json={"state": {"on": False}}, headers=VISITOR).status_code == 400
     plan = get("/api/floorplan", VISITOR)
     assert client.put("/api/floorplan", json={**plan, "home_name": "Meine Demo"}, headers=VISITOR).status_code == 200
     assert client.put("/api/settings/accent", json={"color": "#ff0000"}, headers=VISITOR).status_code == 200
@@ -142,7 +165,9 @@ with TestClient(main.app) as client:
                                ("PUT", "/api/security/hosts", {"hosts": []}), ("POST", "/api/license", {"key": "x"}),
                                ("GET", "/api/logs/export", None), ("POST", "/api/power/reset", None),
                                ("PUT", "/api/plugins/fritzbox/settings", {"values": {}}),
-                               ("POST", "/api/plugins/assistant/ask", {"text": "Licht an"})):
+                               ("POST", "/api/plugins/assistant/ask", {"text": "Licht an"}),
+                               ("POST", "/api/plugins/assistant/local/search", {"address": "192.0.2.20"}),
+                               ("POST", "/api/plugins/assistant/wake", None)):
         refused = client.request(method, path, json=body, headers=VISITOR)
         assert refused.status_code == 403 and refused.json()["detail"] == demo.REFUSED, (method, path, refused.status_code)
     assert demo.allowed("POST", "/api/scenes/abendrot/apply") and not demo.allowed("POST", "/api/scenes/bridge/import")

@@ -5,7 +5,7 @@
      figure "Wächter" and the widget "Geräte und Wächter" (they arrive with /api/overview and as the live message
      {"type": "alerts"}). Since 0.41.0 they are the one place for warnings – the former key figure "Geräte online"
      with "Handlungsbedarf" is gone.
-   - the tile "Wächter" under System → Einstellungen (cardHTML, mount): every watcher with its switch, a dialog to set it
+   - the tile "Wächter" under System → Alarm & Wächter (cardHTML, mount): every watcher with its switch, a dialog to set it
      up, own watchers, the notices raised right now and push of the watchers on this device.
    - the part "Wächter" in the dialog of a device (deviceHTML, bindDevice): which watchers look at the device and own
      values for it ("entkoppeln") or off for this device alone. */
@@ -71,7 +71,7 @@
         : `<div class="empty">${HO.icon('check')}<div>Alles im Rahmen.</div><div class="tiny">Die Wächter melden sich, wenn etwas länger außerhalb des Sollbereichs bleibt.</div></div>`
     }
     const s = HO.sheet({ title: 'Wächter', body: `<div data-al-sheet>${body()}</div>`,
-      actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'settings' } }, { label: 'Fertig', kind: 'primary' }] })
+      actions: [{ label: 'Wächter einstellen', kind: 'ghost', onClick: () => { location.hash = 'settings?show=alerts' } }, { label: 'Fertig', kind: 'primary' }] })
     s.el.addEventListener('click', async e => {
       if (!await noticeAction(e)) return
       HO.setHTML(s.el.querySelector('[data-al-sheet]'), body())
@@ -194,7 +194,7 @@
     return A.data
   }
 
-  /* ---------- tile "Wächter" (System → Einstellungen) */
+  /* ---------- tile "Wächter" (System → Alarm & Wächter) */
   let box = null
   A.cardHTML = () => `<section class="card" id="alertsCard"><div class="card-head"><div><div class="eyebrow">Hinweise</div><h3>Wächter</h3></div>${HO.icon('bell')}</div>
       <p class="small muted">Wird geladen …</p></section>`
@@ -263,7 +263,7 @@
     HO.setHTML(el, st.linked ? `<div class="row between g8 mt12"><div class="minw0"><b>Push auf diesem Gerät</b>
         <div class="small muted">Hinweise der Wächter mit Push kommen hier als Nachricht an.</div></div>
         <button type="button" class="room-switch${st.push ? ' on' : ''}" data-al-mypush="${st.push ? 0 : 1}" role="switch" aria-checked="${st.push}" aria-label="Hinweise der Wächter auf diesem Gerät melden"></button></div>`
-      : '<p class="tiny muted mt8">Push-Nachrichten schaltest du unter „Benachrichtigungen“ einmal für dieses Gerät ein.</p>')
+      : '<p class="tiny muted mt8">Push-Nachrichten schaltest du unter System → Einstellungen → „Benachrichtigungen“ einmal für dieses Gerät ein.</p>')
     A.endpoint = sub ? sub.endpoint : null
   }
   // Load and draw the tile (from the settings page); the handlers sit on the tile.

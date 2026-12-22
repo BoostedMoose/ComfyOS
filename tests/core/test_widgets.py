@@ -119,6 +119,7 @@ with TestClient(main.app) as client:
     pro_required(client.put("/api/widgets", json={"pages": base + [page("Oben")]}), "advanced_dashboard")
     for kind, option, feature in (("weather", "forecast", "floorplan_weather"), ("power", "chart", "energy_analytics"),
                                   ("floorplan", "heat", "floorplan_heatmap"), ("floorplan", "fx", "floorplan_weather")):
+        # (the settings of the widget "Spatial" follow below: its type is Pro as a whole)
         assert ents.WIDGET_FEATURES[(kind, option)] == feature
         pro_required(client.put("/api/widgets", json={"pages": [page(widgets=base[0]["widgets"] + [widget(kind, opts={option: True})])]}), feature)
         code(client.put("/api/widgets", json={"pages": [page(widgets=base[0]["widgets"] + [widget(kind, opts={option: False})])]}), 200)
@@ -140,7 +141,17 @@ with TestClient(main.app) as client:
     fewer = code(client.put("/api/widgets", json={"pages": moved[:2]}), 200)["pages"]
     assert len(fewer) == 2 and fewer[0]["widgets"][0]["opts"]["forecast"] is True, "existing Pro content stays as it is"
     assert ents.widget_usage({"pages": fewer}) == {"floorplan_weather": 2, "energy_analytics": 1, "floorplan_heatmap": 1}
+    # the widget "Spatial" (since 0.45) is Basic; only its heat map and its weather are Pro, as in the floor plan widget
+    space = ws.save({"pages": [page(widgets=[widget("spatial", id="wsp", opts={"floor": ""})])]})["pages"]
+    space[0]["widgets"][0]["wide"]["x"] = 4
+    space[0]["widgets"][0]["opts"]["floor"] = "og"
+    assert code(client.put("/api/widgets", json={"pages": space}), 200)["pages"][0]["widgets"][0]["opts"] == {"floor": "og"}
+    code(client.put("/api/widgets", json={"pages": [page(widgets=space[0]["widgets"] + [widget("spatial")])]}), 200)
+    for option, feature in (("heat", "floorplan_heatmap"), ("fx", "floorplan_weather")):
+        pro_required(client.put("/api/widgets", json={"pages": [page(widgets=[widget("spatial", id="wsp", opts={option: True})])]}), feature)
+    assert "spatial_view" not in ents.FEATURES, "the view Spatial is Basic (0.45)"
     ents.use_plan("pro")
+    code(client.put("/api/widgets", json={"pages": [page(widgets=[widget("spatial", opts={"heat": True, "fx": True})] * 2)]}), 200)
     code(client.put("/api/widgets", json={"pages": more + [page("Keller")]}), 200)
     ents.ENFORCE = False
     ents.use_plan("basic")
@@ -195,7 +206,7 @@ try:
     seeded = ws.get()["pages"]
 finally:
     demo.leave(mark)
-assert len(seeded) == 1 and {"clock", "floorplan", "room", "media"} <= {w["type"] for w in seeded[0]["widgets"]}
+assert len(seeded) == 1 and {"clock", "floorplan", "spatial", "room", "media"} <= {w["type"] for w in seeded[0]["widgets"]}
 taken = [w["wide"] for w in seeded[0]["widgets"]]
 overlap = [(a, b) for i, a in enumerate(taken) for b in taken[i + 1:]
            if a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]]

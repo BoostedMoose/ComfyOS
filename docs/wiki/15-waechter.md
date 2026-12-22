@@ -2,7 +2,7 @@
 
 Wächter melden, wenn etwas länger außerhalb des Sollbereichs bleibt: ein Raum, der nicht warm wird, obwohl das Fenster zu ist; Luftfeuchte, die im Bad nicht sinkt; ein Gerät ohne Kontakt; ein offenes Fenster, während niemand zuhause ist. Alle Wächter sind in Basic enthalten.
 
-Du findest sie unter *System → Wächter*.
+Du findest sie unter *System → Alarm & Wächter*.
 
 ## Was ein Wächter meldet
 
@@ -11,7 +11,7 @@ Ein Hinweis kommt erst, wenn der Zustand eine Weile ohne Unterbrechung anhält �
 - **am Gerät:** im Gerätefenster oben, mit **Ausblenden**,
 - **im Grundriss:** das Gerät ist markiert wie bei einer Störung,
 - **auf der Startseite** in der Kachel „Wächter“ direkt neben „Geräte online“ (Antippen zeigt alle Hinweise); in der Widget-Ansicht im Widget „Geräte und Wächter“,
-- **unter *System → Wächter*** in der eingeklappten Liste „Gerade gemeldet“,
+- **unter *System → Alarm & Wächter*** in der eingeklappten Liste „Gerade gemeldet“,
 - **im Ereignisprotokoll** (Filter „Wächter“) – auch, wenn er behoben ist,
 - **als Push-Nachricht**, wenn der Wächter Push sendet und dieses Gerät Push eingeschaltet hat.
 

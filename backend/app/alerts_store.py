@@ -47,7 +47,7 @@ TYPES = ("below_target", "above_target", "window_heating", "range", "state", "al
          "away_open", "away_on", "plugin", "sync")
 CUSTOM_TYPES = ("range", "state")
 KINDS = ("thermostat", "contact", "motion", "light", "switch", "sensor", "smoke", "media", "cover", "presence",
-         "button", "unknown")
+         "computer", "button", "unknown")
 # value -> (label, unit, lowest, highest) – numbers a `range` watcher can compare
 PROPS: dict[str, tuple[str, str, float, float]] = {
     "temperature": ("Temperatur", "°C", -60.0, 120.0),

@@ -10,8 +10,11 @@ floorplan.json:
                 # instead of the standard bubble, with its size and turn (rot in whole degrees since 0.29, before in
                 # steps of 45); stretch (since 0.28) = its width ÷ its height against the drawn proportion (1 is not stored);
                 # along (since 0.29.1) = place of a docked dot along its element, 0…1 (the middle 0.5 is not stored);
-                # height (since 0.42.0, optional) = a lamp's height above its floor in metres, set in the view "Spatial"
-    "groups":   [ {"id", "name", "x", "y", "members": [device_id, …]} ],   # device groups (one circle for several devices)
+                # height (since 0.42.0 for lamps, since 0.45 for everything; optional) = height above its floor in metres,
+                # 0…4, set in the view "Spatial"; 0 = on the floor, absent = automatic (the standard of its form)
+    "groups":   [ {"id", "name", "x", "y", "members": [device_id, …],   # device groups (one symbol for several devices)
+                   "icon", "size", "rot", "stretch", "height"} ],   # icon = a plan symbol or the symbol of a device kind; size, turn and
+                                                          # stretch (since 0.45, optional) as for a device, only next to an icon; height also without
     "home_name": "Wohnung",
     "shadow": true, "north": 0,    # shadow by the position of the sun; north = direction of north in degrees, clockwise from "up"
     "fx": true, "fx_level": "normal" | "subtle",    # weather effects around the floor plan (Pro, display only)
@@ -20,7 +23,7 @@ floorplan.json:
     "stairs":   [ {"id", "a": [x, y], "b": [x, y], "width"} ],   # staircase from its foot `a` up to its head `b`; the
                                                                  # floor above shows the stairwell at the same place
     "loads":    [ {"id", "x", "y", "kind", "device_id", "board", "name", "tone" | "color", "brightness",   # since 0.29, only
-                   "icon" | "furniture", "size", "rot", "stretch"} ],   # stored when there are any: appliances without
+                   "icon" | "furniture", "size", "rot", "stretch", "height"} ],   # stored when there are any: appliances without
                                                                # intelligence of their own, only for the picture (below)
     "tethers":  { "<device_id>": "hub:<id>" },   # since 0.40, only stored when there are any: the hub a device hangs
                                                  # on in the view "Spatial" if it is not the one of its plugin (below)
@@ -100,7 +103,7 @@ HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")   # own colour of a light among the
 HUB_ID = re.compile(r"^hub:[a-z0-9][a-z0-9_.-]{0,39}$")   # marker of a hub on the plan (since 0.40): hub:<plugin id>, hub:comfyos
 MAX_TETHERS = 400           # devices tied to a hub of their own choice (since 0.40)
 LOAD_BRIGHTNESS = (10, 100)                # per cent; 100 is the standard
-LAMP_HEIGHT = (0.1, 4.0)    # height of a lamp above its floor in metres (since 0.42.0, set in the view "Spatial")
+HEIGHT = (0.0, 4.0)         # height of a device, load or group above its floor in metres (set in the view "Spatial")
 
 
 def _read(path, default):
@@ -116,10 +119,12 @@ def _write(path, data):
 
 def _num(v, lo, hi, default):
     """Number from any input, rounded to two places and limited to lo…hi; `default` if it is not a
-    number."""
+    number (NaN is none either) or has more digits than a float can hold."""
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if math.isnan(f):
         return default
     return max(lo, min(hi, round(f, 2)))
 
@@ -132,7 +137,7 @@ def _pt(v, width, height):
         return None
     try:
         x, y = float(v[0]), float(v[1])
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return [max(0.0, min(width, round(x, 3))), max(0.0, min(height, round(y, 3)))]
 
@@ -188,12 +193,12 @@ def _deck(r: dict, width, height):
     return {"pts": pts, "bend": bend} if len(pts) >= 4 else None
 
 
-def _symbol(pos: dict) -> dict[str, Any]:
-    """The plan symbol of a device or a load (key of floorplan_symbols.js): only a symbol has a size, a turn and a
-    stretch of its own; the standard values are not stored. Empty without a symbol."""
-    if not (pos.get("furniture") and isinstance(pos["furniture"], str)):
+def _symbol(pos: dict, key: str = "furniture") -> dict[str, Any]:
+    """The plan symbol of a device or a load (`furniture`) or of a group (`icon`), a key of floorplan_symbols.js: only a
+    symbol has a size, a turn and a stretch of its own; the standard values are not stored. Empty without a symbol."""
+    if not (pos.get(key) and isinstance(pos[key], str)):
         return {}
-    entry: dict[str, Any] = {"furniture": str(pos["furniture"])[:30]}
+    entry: dict[str, Any] = {key: pos[key][:30]}
     size = _num(pos.get("size"), SYMBOL_SIZE[0], SYMBOL_SIZE[1], 1)
     if size != 1:
         entry["size"] = size
@@ -204,6 +209,17 @@ def _symbol(pos: dict) -> dict[str, Any]:
     if stretch != 1:
         entry["stretch"] = stretch
     return entry
+
+
+def _height(raw: dict) -> dict[str, float]:
+    """The height of a device, a load or a group above its floor in metres (lamps since 0.42.0, everything since 0.45).
+    Optional: empty without one – the view "Spatial" then takes the standard of the form –, while 0 (on the floor) is a
+    height like any other. Only a finite number counts (no text, no true/false, no NaN – that would end up at the ceiling)."""
+    value = raw.get("height")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value in (math.inf, -math.inf):
+        return {}
+    height = _num(value, HEIGHT[0], HEIGHT[1], None)
+    return {} if height is None else {"height": height}
 
 
 def _load(raw: dict, width, height) -> dict[str, Any]:
@@ -234,6 +250,7 @@ def _load(raw: dict, width, height) -> dict[str, Any]:
     if not symbol and isinstance(raw.get("icon"), str) and LOAD_ICON.match(raw["icon"]):
         entry["icon"] = raw["icon"]
     entry.update(symbol)
+    entry.update(_height(raw))
     return entry
 
 
@@ -305,14 +322,7 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
                 if along != 0.5:
                     entry["along"] = along
             entry.update(_symbol(pos))
-            # height of a lamp above its floor in metres (since 0.42.0, "Lampen ausrichten" in the view "Spatial"):
-            # optional, limited; without it the view takes the standard of the lamp's form. An older ComfyOS drops it.
-            # Only a finite number counts (no text, no true/false, no NaN – that would end up at the ceiling).
-            raw_height = pos.get("height")
-            lamp_height = _num(raw_height, LAMP_HEIGHT[0], LAMP_HEIGHT[1], None) \
-                if isinstance(raw_height, (int, float)) and not isinstance(raw_height, bool) and math.isfinite(raw_height) else None
-            if lamp_height is not None:
-                entry["height"] = lamp_height
+            entry.update(_height(pos))
             devices[str(did)[:160]] = entry
     groups, grouped = [], set()
     for g in _items(raw, "groups")[:MAX_GROUPS]:
@@ -328,8 +338,8 @@ def _content(raw: dict[str, Any], width, height, taken: set[str], room_ids: set[
             entry = {"id": _unique(str(g.get("id") or "")[:40] or f"g{len(groups)}", group_ids),
                      "name": _name(g.get("name")),
                      "x": _num(g.get("x"), 0, width, 0), "y": _num(g.get("y"), 0, height, 0), "members": members}
-            if g.get("icon"):
-                entry["icon"] = str(g["icon"])[:30]
+            entry.update(_symbol(g, "icon"))                # size, turn and stretch of its own since 0.45
+            entry.update(_height(g))
             groups.append(entry)
     for did in grouped:                                     # group members have no position of their own
         devices.pop(did, None)

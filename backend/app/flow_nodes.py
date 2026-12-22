@@ -698,7 +698,15 @@ async def _do_cover(ctx, n):
     ctx.log(f"Rollladen {'auf ' + format(st['position'], 'g') + ' %' if move == 'position' else move} ({ok})")
 
 
-_DEVICE_ACTIONS = {"switch": _do_switch, "light": _do_light, "dim": _do_dim, "temp": _do_temp, "cover": _do_cover}
+async def _do_wake(ctx, n):
+    """Action "Computer aufwecken": wake the chosen computers. They only count as on once they answer, so following
+    nodes still see the state from before."""
+    devs = [dict(d) for d in ctx.targets(n, kinds=("computer",))]
+    ok = await _each(ctx, devs, "Computer aufwecken", lambda d: {"on": True})
+    ctx.log(f"Computer aufgeweckt ({ok})")
+
+
+_DEVICE_ACTIONS = {"wake": _do_wake, "switch": _do_switch, "light": _do_light, "dim": _do_dim, "temp": _do_temp, "cover": _do_cover}
 
 
 @node("set_device", "signal")

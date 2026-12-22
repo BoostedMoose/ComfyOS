@@ -1,4 +1,4 @@
-"""ComfyOS plugin API, version 1 (revision 10).
+"""ComfyOS plugin API, version 1 (revision 11).
 
 This module is the only part of ComfyOS a plugin may import. It contains types and
 base classes, no behaviour of the core. A copy is published as ``public/sdk/plugin_api.py``.
@@ -75,6 +75,10 @@ Revision history
     10  the hub of a plugin: manifest ``"hub": {"name": "…"}`` says that the devices of the plugin hang on one box in
         the home (a gateway, a bridge, a router). ComfyOS offers it for the floor plan as a marker without a device of
         its own; the data lines of the view "Spatial" run to it (ComfyOS 0.40)
+    11  computers: device kind ``computer`` with the state key ``wake`` (``WAKE_STARTING`` / ``WAKE_FAILED``) – a
+        machine ComfyOS can switch on but not off; broadcasts into the home network for Wake on LAN:
+        ``PluginContext.open_datagram(…, broadcast=True)`` with ``"broadcast": true`` next to ``"udp": true`` in the
+        manifest (ComfyOS 0.45)
 """
 from __future__ import annotations
 
@@ -86,7 +90,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Mapping, Protocol, Sequence
 
 API_VERSION = 1
-API_REVISION = 10
+API_REVISION = 11
 
 # ---------------------------------------------------------------------------
 # Vocabulary
@@ -104,6 +108,7 @@ DEVICE_KINDS = (
     "cover",        # roller shutter, blind, awning
     "media",        # speaker, TV
     "presence",     # a person or a device that is at home or away
+    "computer",     # a machine that is on or off and can only be switched on (Wake on LAN): writable "on", never off
     "button",       # wall switch or remote: reports presses (Device.buttons), keeps no state of its own
     "unknown",      # anything else – shown, but without controls
 )
@@ -129,6 +134,11 @@ STATE_VOLUME = "volume"            # number, 0–100 %
 STATE_MUTED = "muted"              # bool, the speaker is muted
 STATE_LIVE_AUDIO = "live_audio"    # bool, write only: play the sound a browser sends to ComfyOS (True) or stop it (False)
 STATE_ILLUMINANCE = "illuminance"  # number, lux: how bright the surroundings are (light sensor of a motion detector …)
+STATE_WAKE = "wake"                # only kind "computer": WAKE_STARTING, WAKE_FAILED or None
+
+#: Values of STATE_WAKE: the machine was woken and has not answered yet / it did not answer in time.
+WAKE_STARTING = "starting"
+WAKE_FAILED = "failed"
 
 #: How a button was pressed (``PluginContext.button_pressed``). Report only what the device really tells apart:
 #: a remote that knows no long press only ever reports PRESS_SHORT.
@@ -648,13 +658,16 @@ class PluginContext(Protocol):
         :class:`PluginError` when the target is not allowed. Close the writer when done.
         """
 
-    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None) -> Datagram:
+    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None,
+                            broadcast: bool = False) -> Datagram:
         """Open a UDP socket in the home network and return it (a :class:`Datagram`).
 
         The manifest must declare the target under ``egress`` → ``egress_key`` with
         ``"scope": "lan"`` and ``"udp": true``; the tile of the plugin then says that it uses UDP.
         ``port`` is the local port (0 = any free one). ``multicast`` joins a group; allowed are
         the groups of SSDP (``239.255.255.250``) and mDNS (``224.0.0.251``, ``ff02::fb``).
+        ``broadcast=True`` (manifest: also ``"broadcast": true``) returns a socket that only sends, and only to
+        ``255.255.255.255`` – through every interface in a private network, at most 512 bytes per datagram.
         Raises :class:`PluginError` when that is not allowed or the port is taken.
         """
 

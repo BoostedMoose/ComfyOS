@@ -1,7 +1,7 @@
 """Endpoints of the assistant, mounted under ``/api/plugins/assistant/``.
 
-They serve the panel in the top bar (ask, confirm, discard) and the tile under System (test the
-connection, choose the rooms the assistant may see). Every route requires a signed-in user – the
+They serve the panel in the top bar (ask, confirm, discard, wake the computer of the local model) and the
+tile under System (set up the local model, test the connection, choose the rooms the assistant may see). Every route requires a signed-in user – the
 core enforces that for all plugin routes. Nothing of a conversation is stored.
 """
 from __future__ import annotations
@@ -39,6 +39,21 @@ class PendingRequest(BaseModel):
     id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class SearchRequest(BaseModel):
+    """Body of ``POST /local/search``: the host to ask for models; an empty key = the stored one, if it belongs there."""
+
+    address: str = Field(min_length=1, max_length=300)
+    key: str = Field(default="", max_length=400, pattern=r"^[\x21-\x7e]*$")
+
+
+class LocalRequest(SearchRequest):
+    """Body of ``PUT /local``: the local model to use from now on."""
+
+    exact: bool = False                          # the address came from the search
+    model: str = Field(min_length=1, max_length=200)
+    computer: str = Field(default="", max_length=200)
+
+
 class RoomsRequest(BaseModel):
     """Body of ``PUT /rooms``: the rooms the assistant may see; empty = all."""
 
@@ -55,6 +70,8 @@ def build_router(plugin: "AssistantPlugin") -> APIRouter:
         try:
             answer = await plugin.ask(request.text, [(message.role, message.text) for message in request.history])
         except PluginError as error:
+            if getattr(error, "can_wake", False):            # the computer of the local model is off: offer to wake it
+                return {"answer": str(error), "wake": True}
             raise HTTPException(400, str(error))
         return answer.public()
 
@@ -72,13 +89,43 @@ def build_router(plugin: "AssistantPlugin") -> APIRouter:
         plugin.discard(request.id)
         return {"ok": True}
 
-    @router.post("/test")
-    async def test() -> dict[str, Any]:
-        """Check key, model and address with one tiny question."""
+    @router.post("/wake")
+    async def wake() -> dict[str, Any]:
+        """Wake the computer the local model runs on."""
         try:
-            return {"ok": True, "message": await plugin.test()}
+            return {"answer": await plugin.wake()}
         except PluginError as error:
             raise HTTPException(400, str(error))
+
+    @router.post("/test")
+    async def test() -> dict[str, Any]:
+        """Check key, model and address with one tiny question, a local model also with a harmless tool."""
+        try:
+            return {"ok": True, "lines": await plugin.test()}
+        except PluginError as error:
+            raise HTTPException(400, str(error))
+
+    @router.get("/local")
+    async def local_setup() -> dict[str, Any]:
+        """What is set up for the local model, and the computers ComfyOS can wake."""
+        return await plugin.local_setup()
+
+    @router.post("/local/search")
+    async def search(request: SearchRequest) -> dict[str, Any]:
+        """Ask the entered host for its models."""
+        try:
+            return {"servers": await plugin.find_models(request.address, request.key)}
+        except PluginError as error:
+            raise HTTPException(400, str(error))
+
+    @router.put("/local")
+    async def save_local(request: LocalRequest) -> dict[str, Any]:
+        """Use this local model from now on."""
+        try:
+            await plugin.save_local(request.address, request.exact, request.model, request.key, request.computer)
+        except PluginError as error:
+            raise HTTPException(400, str(error))
+        return {"ok": True}
 
     @router.get("/rooms")
     async def rooms() -> dict[str, Any]:

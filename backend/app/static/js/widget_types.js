@@ -110,13 +110,16 @@
   })
 
   /* ---------- Floor plan */
+  const noPlan = () => none('map', 'Noch kein Grundriss – unter System → Grundriss zeichnen',
+    `<button type="button" class="btn sm" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button>`)
+  // Field "Stockwerk" of both plan widgets (since 0.25): switchable with buttons in the frame, or one fixed floor.
+  const floorField = { key: 'floor', label: 'Stockwerk', type: 'select', def: '', hint: 'Umschaltbar: Knöpfe im Widget wechseln das Stockwerk. Oder ein festes Stockwerk wählen – für die ganze Übersicht je Stockwerk ein Widget anlegen.',
+    options: ctx => [['', 'Umschaltbar']].concat(HO.floorplan.floorsOf(ctx && ctx.ov && ctx.ov.floorplan).map(f => [f.id, f.label])) }
   W.register('floorplan', {
     title: 'Grundriss', icon: 'map', group: 'overview', desc: 'Dein Grundriss mit Geräten und Temperaturen – in jeder Größe', size: [8, 6], min: [3, 3], narrow: [4, 5],
     fields: [
       { key: 'interact', label: 'Verschieben und Zoomen erlauben', type: 'bool', def: false, hint: 'Aus: Der Grundriss steht still, die Seite scrollt darüber hinweg. Antippen geht immer.' },
-      // several floors (since 0.25): one widget that changes the floor with buttons in its frame, or one widget per floor
-      { key: 'floor', label: 'Stockwerk', type: 'select', def: '', hint: 'Umschaltbar: Knöpfe im Widget wechseln das Stockwerk. Oder ein festes Stockwerk wählen – für die ganze Übersicht je Stockwerk ein Widget anlegen.',
-        options: ctx => [['', 'Umschaltbar']].concat(HO.floorplan.floorsOf(ctx && ctx.ov && ctx.ov.floorplan).map(f => [f.id, f.label])) },
+      floorField,
       { key: 'heat', label: 'Wärme-Heatmap', type: 'bool', def: false, pro: 'floorplan_heatmap' },
       { key: 'fx', label: 'Wettereffekte', type: 'bool', def: false, pro: 'floorplan_weather' }
     ],
@@ -141,8 +144,44 @@
         destroy() { fp.destroy() }
       }
     },
-    render: () => none('map', 'Noch kein Grundriss – unter System → Grundriss zeichnen',
-      `<button type="button" class="btn sm" data-goto="settings?tab=plan">${HO.icon('wall', 'sm')} Grundriss zeichnen</button>`)
+    render: noPlan
+  })
+
+  /* ---------- View "Spatial" as a widget (since 0.45) */
+  W.register('spatial', {
+    title: 'Spatial', icon: 'spatial', group: 'overview', desc: 'Dein Grundriss in 3D: Räume, Licht und Geräte im Raum', size: [6, 6], min: [3, 3], narrow: [4, 5],
+    fields: [
+      { key: 'interact', label: 'Drehen und Zoomen erlauben', type: 'bool', def: false, hint: 'Aus: Die Kamera bleibt stehen, die Seite scrollt darüber hinweg. Antippen geht immer.' },
+      floorField,
+      { key: 'heat', label: 'Wärme-Heatmap', type: 'bool', def: false, pro: 'floorplan_heatmap' },
+      { key: 'fx', label: 'Wettereffekte', type: 'bool', def: false, pro: 'floorplan_weather' }
+    ],
+    // The scene lives in the widget; without a floor plan a hint stands in its place, and the
+    // scene comes (back) as soon as there is one.
+    mount(body, widget, ctx) {
+      let scene = null, fixed = ''
+      const shows = (w, c) => ({ heat: !!w.opts.heat && HO.can('floorplan_heatmap'),
+        weather: w.opts.fx && HO.can('floorplan_weather') ? c.home.fx() : null })
+      const drop = () => { if (scene) scene.destroy(); scene = null }
+      // Bring scene or hint in line with the plan and the settings.
+      const draw = (w, c) => {
+        const floor = w.opts.floor || ''
+        if (!HO.floorplan.hasWalls(c.ov.floorplan)) {
+          drop()
+          return HO.setHTML(body, noPlan())
+        }
+        if (scene) {
+          scene.update(shows(w, c))
+          if (floor !== fixed && floor) scene.setFloor(floor)
+        } else {
+          HO.setHTML(body, '<div class="wg-plan"></div>')
+          scene = c.home.mountSpace(body.firstChild, Object.assign(shows(w, c), { still: !w.opts.interact, floor, floorNav: !floor }))
+        }
+        fixed = floor
+      }
+      draw(widget, ctx)
+      return { update: draw, resize() { if (scene) scene.resize() }, destroy: drop }
+    }
   })
 
   /* ---------- Room */
@@ -515,6 +554,7 @@
       <button class="btn-icon" data-cmd="delta" data-v="0.5" data-id="${id}" aria-label="Wärmer">${HO.icon('plus')}</button></div>`
     if (d.kind === 'light' || d.kind === 'switch') return `<button class="wg-power ${d.on ? 'on' : ''} ${d._busy ? 'busy' : ''}" data-cmd="toggle" data-on="${d.on ? 0 : 1}" data-id="${id}"
       aria-pressed="${!!d.on}" aria-label="${d.on ? 'Ausschalten' : 'Einschalten'}" ${lampTint(d)}>${HO.icon('power')}</button>`
+    if (d.kind === 'computer') return HO.wakeBtn(d, 'wg-power')
     if (HO.caps.has(d, 'playing', true)) return `<button class="wg-power ${d.playing ? 'on' : ''}" data-media-act="playing" data-on="${d.playing ? 0 : 1}" data-id="${id}"
       aria-pressed="${!!d.playing}" aria-label="${d.playing ? 'Pause' : 'Wiedergabe'}">${HO.icon(d.playing ? 'pause' : 'play')}</button>`
     return ''

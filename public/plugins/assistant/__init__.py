@@ -12,7 +12,8 @@ Privacy:
     presence devices or labelled capabilities; names can be replaced by stand-ins (``house.Snapshot``).
   * Conversations are not stored – neither on disk nor in the log. Waiting confirmations live in memory
     for a few minutes.
-  * The API key of a provider only ever goes to that provider's host (one secret per provider).
+  * The API key of a provider only ever goes to that provider's host (one secret per provider). The key of the local
+    model belongs to the host it was entered for; with another host it counts as not entered.
 """
 from __future__ import annotations
 
@@ -23,11 +24,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
-from urllib.parse import urlsplit
 
-from plugin_api import DeviceLocked, FlowAction, Plugin, PluginContext, PluginError
+from plugin_api import DeviceLocked, DeviceView, FlowAction, Plugin, PluginContext, PluginError
 
-from . import house, providers
+from . import house, local, providers
 
 MAX_ROUNDS = 6                    # model rounds per request (each tool result is one more round)
 MAX_ACTIONS = 10                  # switching requests per request
@@ -39,6 +39,12 @@ PENDING_TTL = 300.0               # s a confirmation waits
 FLOW_DEADLINE = 80.0              # s for a whole flow request – the core cancels a flow action after 90 s
 MAX_TOOL_RESULT = 20000           # characters of one tool result
 WEATHER_HOURS = 6
+LARGE_HOME = 6000                 # characters of the home as JSON from which a local model gets the short lines instead
+TEST_DEADLINE = 280.0             # s for both questions of the test of a local model
+TEST_TOKENS = 1024                # answer limit of the test – reasoning counts against it
+SLOW_ANSWER = 20.0                # s from which the test explains that the first answer takes longer
+TEST_TOOL = {"name": "report_ready", "description": "Harmless test: report that you can use tools. Changes nothing.",
+             "schema": {"type": "object", "required": ["word"], "properties": {"word": {"type": "string", "description": "The word: ready"}}}}
 
 SYSTEM_PROMPT = """You are the assistant of ComfyOS, a smart home hub. You help the people living here with their home.
 Always answer in German, address the user with "du", keep it short (one to three sentences unless asked for more).
@@ -90,6 +96,15 @@ class Answer:
                 "pending": {"id": self.pending_id, "actions": self.pending} if self.pending_id else None}
 
 
+class ComputerOff(PluginError):
+    """The computer of the local model is off; ``can_wake`` says whether ComfyOS may wake it now."""
+
+    def __init__(self, text: str, can_wake: bool) -> None:
+        """``text`` is for the user and names the computer."""
+        super().__init__(text)
+        self.can_wake = can_wake
+
+
 class AssistantPlugin(Plugin):
     """The assistant: settings, limits and the loop between model and home."""
 
@@ -98,9 +113,20 @@ class AssistantPlugin(Plugin):
         super().__init__(context)
         self.pending: dict[str, Pending] = {}
         self.recent: list[float] = []             # times of the recent requests (rate limit)
+        self.searches: list[float] = []           # times of the recent searches for local models (same limit, counted apart)
         self.last_ok: bool | None = None          # outcome of the last request (None = none yet)
         self.last_problem = ""
         self.lock = asyncio.Lock()                # one request at a time – also keeps the rate count honest
+        self.search_lock = asyncio.Lock()
+
+    async def start(self) -> None:
+        """A key of the local model stored before 0.45 belongs to the address it was used with."""
+        url = str(self.context.settings.get("local_url", "") or "")
+        if url and self.context.secrets.get("local_key") and not self.context.secrets.get("local_key_host"):
+            try:
+                self.context.secrets.set("local_key_host", local.host_of(url))
+            except PluginError:
+                pass                              # an unusable address: the key stays unused until the model is set up anew
 
     # -- settings ---------------------------------------------------------------
     @property
@@ -111,30 +137,119 @@ class AssistantPlugin(Plugin):
 
     def model(self) -> str:
         """Model name: the setting, otherwise the provider's default. Raises PluginError for a local model without one."""
-        name = " ".join(str(self.context.settings.get("model", "") or "").split())[:80]
+        name = self.local_model() if self.provider == "local" else clean_name(self.context.settings.get("model"), 80)
         name = name or providers.DEFAULT_MODELS[self.provider]
         if not name:
             raise PluginError("Für das lokale Modell fehlt der Modellname (unter System → Plugins → KI-Assistent).")
         return name
 
+    def local_model(self) -> str:
+        """Name of the local model. Before 0.45 it was in the field shared by all providers."""
+        return clean_name(self.context.settings.get("local_model") or self.context.settings.get("model"), local.MAX_MODEL_NAME)
+
     def key(self) -> str:
         """API key of the chosen provider (empty for a local model without key)."""
+        if self.provider == "local":
+            return self.local_key(str(self.context.settings.get("local_url", "") or ""))
         return str(self.context.secrets.get(providers.SECRET_OF[self.provider], "") or "")
 
-    def check_local(self) -> None:
-        """The local model only ever lives in the home network – its key never leaves it. Raises PluginError."""
-        if self.provider != "local":
-            return
-        host = urlsplit(providers.local_base(self.context.settings.get("local_url", ""))).hostname or ""
-        if not self.context.is_local_host(host):
+    def local_key(self, address: str) -> str:
+        """The stored key of the local model – only for the host it was entered for, otherwise empty."""
+        stored = str(self.context.secrets.get("local_key", "") or "")
+        return stored if stored and self.context.secrets.get("local_key_host") == local.host_of(address) else ""
+
+    def local_base(self) -> str:
+        """Base of the local model's API. It only ever lives in the home network. Raises PluginError."""
+        address = str(self.context.settings.get("local_url", "") or "")
+        self.check_home(address)
+        return address if self.context.settings.get("local_exact") else local.api_base(address)
+
+    def check_home(self, address: str) -> None:
+        """Raises PluginError unless the address of a local model is usable and in the home network."""
+        if not self.context.is_local_host(local.parse_address(address)[1]):
             raise PluginError("Das lokale Modell muss im Heimnetz stehen – diese Adresse liegt außerhalb.")
 
     def configured(self) -> bool:
         """Is the chosen provider set up: a key for a cloud provider, address and model for the local one?"""
         if self.provider == "local":
-            return bool(str(self.context.settings.get("local_url", "") or "").strip()
-                        and str(self.context.settings.get("model", "") or "").strip())
+            return bool(str(self.context.settings.get("local_url", "") or "").strip() and self.local_model())
         return bool(self.key())
+
+    # -- the local model ----------------------------------------------------------
+    async def computers(self) -> list[DeviceView]:
+        """Computers ComfyOS can wake, from any plugin."""
+        return [view for view in await self.context.all_devices() if view.kind == "computer" and view.controllable]
+
+    async def local_setup(self) -> dict[str, Any]:
+        """What is set up for the local model, for the tile (never the key)."""
+        address = str(self.context.settings.get("local_url", "") or "")
+        try:
+            has_key = bool(address and self.local_key(address))
+        except PluginError:
+            has_key = False                       # an unusable address from before 0.45
+        return {"address": address, "model": self.local_model() if address else "", "has_key": has_key, "active": self.provider == "local",
+                "computer": str(self.context.settings.get("local_computer", "") or ""),
+                "computers": [{"id": view.id, "name": view.name} for view in await self.computers()]}
+
+    async def find_models(self, address: str, key: str) -> list[dict[str, Any]]:
+        """Look for model servers on the entered host – on request only. Raises PluginError with cause and remedy."""
+        self.check_home(address)
+        if self.search_lock.locked():
+            raise PluginError("Es läuft schon eine Suche.")
+        async with self.search_lock:
+            count(self.searches)
+            async with self.context.http("local", timeout=local.SEARCH_TIMEOUT) as client:
+                servers = await local.find_servers(client, address, key or self.local_key(address))
+        return [server.public() for server in servers]
+
+    async def save_local(self, address: str, exact: bool, model: str, key: str, computer: str) -> None:
+        """Store the local model and choose it as provider. ``exact``: the address is a base ``find_models`` returned. A key
+        of another host is forgotten. Raises PluginError."""
+        self.check_home(address)
+        scheme, _, port, _ = local.parse_address(address)
+        if not exact and not port and scheme == "http":
+            raise PluginError("Bitte auf „Modelle suchen“ tippen oder die Adresse mit Port eintragen, etwa 192.168.178.20:11434.")
+        model = clean_name(model, local.MAX_MODEL_NAME)
+        if not model:
+            raise PluginError("Bitte ein Modell wählen.")
+        if computer and computer not in {view.id for view in await self.computers()}:
+            raise PluginError("Diesen Computer gibt es nicht mehr.")
+        if key:
+            self.context.secrets.set("local_key", key)
+            self.context.secrets.set("local_key_host", local.host_of(address))
+        elif not self.local_key(address):
+            self.context.secrets.delete("local_key")
+            self.context.secrets.delete("local_key_host")
+        for name, value in (("local_url", address if exact else local.api_base(address)), ("local_exact", True), ("local_model", model),
+                            ("local_computer", computer), ("provider", "local")):
+            self.context.settings.set(name, value)
+        self.last_ok, self.last_problem = None, ""
+
+    async def _local_computer(self) -> DeviceView | None:
+        """The computer the local model runs on, if the user named one."""
+        chosen = self.context.settings.get("local_computer")
+        return next((view for view in await self.computers() if view.id == chosen), None) if chosen else None
+
+    async def _explain_silence(self, problem: local.ModelProblem) -> PluginError:
+        """A computer that does not answer: say so if ComfyOS knows that it is off."""
+        view = await self._local_computer() if problem.kind == "unreachable" else None
+        if view is None or view.state.get("on") is True:
+            return problem
+        if view.state.get("wake") == "starting":
+            return ComputerOff(f"„{view.name}“ startet gerade. Frag in ein, zwei Minuten noch einmal.", False)
+        text = "ist aus" if view.state.get("on") is False else "antwortet nicht und ist vermutlich aus"
+        return ComputerOff(f"„{view.name}“ {text}. Darauf läuft dein Modell.", not view.locked)
+
+    async def wake(self) -> str:
+        """Wake the computer of the local model – the user tapped the button. Raises PluginError."""
+        view = await self._local_computer()
+        if view is None:
+            raise PluginError("Es ist kein Computer für das lokale Modell gewählt.")
+        try:
+            await self.context.command(view.id, {"on": True})
+        except DeviceLocked:
+            raise PluginError(f"„{view.name}“ ist gesperrt.") from None
+        return f"„{view.name}“ wird aufgeweckt. Frag in ein, zwei Minuten noch einmal."
 
     def status(self) -> dict[str, Any]:
         """Connection pill and privacy page: configured, whether the last request worked, which target is in use."""
@@ -178,11 +293,7 @@ class AssistantPlugin(Plugin):
     # -- one request --------------------------------------------------------------
     def _count_request(self) -> None:
         """Rate limit across chat and flows. Raises PluginError when it is reached."""
-        now = time.monotonic()
-        self.recent = [moment for moment in self.recent if now - moment < RATE_WINDOW]
-        if len(self.recent) >= RATE_LIMIT:
-            raise PluginError(f"Zu viele Anfragen – höchstens {RATE_LIMIT} in {int(RATE_WINDOW // 60)} Minuten.")
-        self.recent.append(now)
+        count(self.recent)
 
     def _drop_old_pending(self) -> None:
         """Forget confirmations nobody gave in time."""
@@ -196,7 +307,17 @@ class AssistantPlugin(Plugin):
         scenes = await self.context.scenes() if permissions.scenes else []
         return house.build(views, scenes, permissions, house.obfuscate_for(self.context.settings, self.provider))
 
-    def system_prompt(self, snap: house.Snapshot, permissions: house.Permissions, in_flow: bool) -> str:
+    def system_prompts(self, snap: house.Snapshot, permissions: house.Permissions, in_flow: bool) -> list[str]:
+        """The system prompt, for a local model followed by shorter ones for a small context window. A large home goes to a
+        local model as short lines from the start."""
+        homes = [json.dumps(snap.overview(permissions), ensure_ascii=False)]
+        if self.provider == "local":
+            homes += [snap.lines(permissions), snap.outline()]
+            if len(homes[0]) > LARGE_HOME:
+                del homes[0]
+        return [self.system_prompt(home, permissions, in_flow) for home in homes]
+
+    def system_prompt(self, home: str, permissions: house.Permissions, in_flow: bool) -> str:
         """Instructions, the time and the home – everything the model knows before its first tool call."""
         now = datetime.now()
         mode = "flow" if in_flow else self.context.settings.get("mode", "ask")
@@ -204,7 +325,7 @@ class AssistantPlugin(Plugin):
             mode = "read" if not in_flow else "flow"
         return SYSTEM_PROMPT.format(mode_rule=MODE_RULES.get(mode, MODE_RULES["ask"]),
                                     now=f"{WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.%Y %H:%M')}",
-                                    home=json.dumps(snap.overview(permissions), ensure_ascii=False))
+                                    home=home)
 
     async def ask(self, question: str, history: list[tuple[str, str]], in_flow: bool = False) -> Answer:
         """Run one request from question to answer. Raises PluginError with a text for the user."""
@@ -214,7 +335,7 @@ class AssistantPlugin(Plugin):
         if not self.configured():
             raise PluginError("Der KI-Assistent ist noch nicht eingerichtet (System → Plugins → KI-Assistent).")
         model = self.model()
-        self.check_local()
+        base = self.local_base() if self.provider == "local" else ""
         # A flow must be done before the core gives up on it (90 s) – waiting for the panel's request counts too.
         deadline = time.monotonic() + FLOW_DEADLINE if in_flow else None
         try:
@@ -228,16 +349,21 @@ class AssistantPlugin(Plugin):
             direct = in_flow or self.context.settings.get("mode", "ask") == "direct"
             snap = await self.snapshot(permissions)
             talk = [(role, snap.to_model(text)) for role, text in history[-MAX_HISTORY:]] + [("user", snap.to_model(question))]
-            timeout = providers.LOCAL_TIMEOUT if self.provider == "local" else providers.CLOUD_TIMEOUT
+            timeout = local.LOCAL_TIMEOUT if base else providers.CLOUD_TIMEOUT
             try:
                 async with self.context.http(self.provider, timeout=timeout) as client:
-                    chat = providers.open_chat(self.provider, client, model, self.key(), self.system_prompt(snap, permissions, in_flow),
-                                               talk, house.tool_specs(permissions, snap), self.context.settings.get("local_url", ""))
+                    prompts, tools = self.system_prompts(snap, permissions, in_flow), house.tool_specs(permissions, snap)
+                    if base:
+                        chat = local.LocalChat(client, model, self.key(), prompts[0], talk, tools, base, prompts[1:])
+                    else:
+                        chat = providers.open_chat(self.provider, client, model, self.key(), prompts[0], talk, tools)
                     chat.deadline = deadline
                     answer = await self._loop(chat, snap, permissions, direct)
             except PluginError as error:
-                self.last_ok, self.last_problem = False, str(error)[:160]
-                raise
+                if isinstance(error, local.ModelProblem):
+                    error = await self._explain_silence(error)
+                self.last_ok, self.last_problem = False, str(error)[:300]
+                raise error from None
             self.last_ok, self.last_problem = True, ""
             return answer
         finally:
@@ -269,6 +395,7 @@ class AssistantPlugin(Plugin):
             answer.text = "Ich bin nicht zu einem Ergebnis gekommen – bitte die Frage einfacher stellen."
         # real names are often longer than stand-ins; the panel sends the answer back as history (at most 4000 characters)
         answer.text = snap.from_model(answer.text)[:providers.MAX_ANSWER]
+        answer.notes.extend(chat.notes)
         if planned:
             pending_id = secrets.token_urlsafe(12)
             self.pending[pending_id] = Pending(planned, snap)
@@ -402,26 +529,87 @@ class AssistantPlugin(Plugin):
         """Drop a confirmation the user declined."""
         self.pending.pop(str(pending_id), None)
 
-    async def test(self) -> str:
-        """Ask the model one tiny question without tools – shows whether key, model and address work."""
+    async def test(self) -> list[dict[str, str]]:
+        """Ask the model a tiny question, a local one also for a harmless tool call. Returns what works as lines for the
+        user (``level`` "ok" or "warn"). Raises PluginError with the cause if nothing does."""
         if not self.configured():
-            raise PluginError("Erst Anbieter und Schlüssel (bzw. Adresse und Modell) eintragen und speichern.")
+            raise PluginError("Erst Anbieter und Schlüssel eintragen und speichern – oder das lokale Modell einrichten.")
         model = self.model()
-        self.check_local()
+        base = self.local_base() if self.provider == "local" else ""
         async with self.lock:
             self._count_request()
-            timeout = providers.LOCAL_TIMEOUT if self.provider == "local" else providers.CLOUD_TIMEOUT
+            timeout = local.LOCAL_TIMEOUT if base else providers.CLOUD_TIMEOUT
             try:
                 async with self.context.http(self.provider, timeout=timeout) as client:
-                    chat = providers.open_chat(self.provider, client, model, self.key(), "Answer with the single word: OK",
-                                               [("user", "Test")], [], self.context.settings.get("local_url", ""))
-                    reply = await chat.ask()
+                    if base:
+                        lines = await self._test_local(client, model, base)
+                    else:
+                        chat = providers.open_chat(self.provider, client, model, self.key(), "Answer with the single word: OK",
+                                                   [("user", "Test")], [])
+                        name = providers.PROVIDER_NAMES[self.provider]
+                        lines = [line("ok", f"{name} antwortet ({model}).") if (await chat.ask()).text.strip() else
+                                 line("warn", f"{name} ist erreichbar, gab aber keinen Text zurück.")]
             except PluginError as error:
-                self.last_ok, self.last_problem = False, str(error)[:160]
-                raise
+                if isinstance(error, local.ModelProblem):
+                    error = await self._explain_silence(error)
+                self.last_ok, self.last_problem = False, str(error)[:300]
+                raise error from None
             self.last_ok, self.last_problem = True, ""
-        return f"{providers.PROVIDER_NAMES[self.provider]} antwortet ({model})." if reply.text.strip() else \
-            f"{providers.PROVIDER_NAMES[self.provider]} ist erreichbar, gab aber keinen Text zurück."
+        return lines
+
+    async def _test_local(self, client: Any, model: str, base: str) -> list[dict[str, str]]:
+        """The test of a local model: does it answer, how fast, and can it switch (call a tool)?"""
+        deadline = time.monotonic() + TEST_DEADLINE
+
+        async def ask(system: str, question: str, tools: list[dict[str, Any]]) -> tuple[local.LocalChat, providers.Reply, float]:
+            """One question in a conversation of its own, with the seconds it took."""
+            chat = local.LocalChat(client, model, self.key(), system, [("user", question)], tools, base)
+            chat.deadline, chat.max_tokens = deadline, TEST_TOKENS
+            started = time.monotonic()
+            return chat, await chat.ask(), time.monotonic() - started
+
+        _, reply, seconds = await ask("Answer with the single word: OK", "Test", [])
+        lines = [line("ok", f"Verbunden mit {local.place_of(base)}.")]
+        if not reply.text:
+            lines.append(line("warn", "Das Modell gab keinen Text zurück – es denkt zu lange nach oder ist nicht für Gespräche gedacht."))
+        elif seconds > SLOW_ANSWER:
+            lines.append(line("ok", f"{model} antwortet in {seconds:.0f} s. Die erste Antwort dauert länger, weil das Modell geladen wird."))
+        else:
+            lines.append(line("ok", f"{model} antwortet in {f'{max(seconds, 0.1):.1f}'.replace('.', ',')} s."))
+        try:
+            chat, reply, _ = await ask("You are being tested. Call the tool report_ready with the word \"ready\". Do not answer in text.",
+                                       "Call report_ready now.", [TEST_TOOL])
+        except PluginError as error:
+            return [*lines, line("warn", f"Schalten ließ sich nicht prüfen: {error}")]
+        if any(call.name == TEST_TOOL["name"] for call in reply.calls):
+            lines.append(line("ok", "Das Modell kann schalten – was es darf, legst du oben fest."))
+        elif chat.tools_refused:
+            lines.append(line("warn", "Das Modell kann nur antworten, nicht schalten: Es nimmt keine Schaltbefehle (Tools) an. Nimm ein Modell "
+                                      "mit Tool-Unterstützung. Manche Programme brauchen dafür einen Schalter beim Start: llama.cpp --jinja, "
+                                      "vLLM --enable-auto-tool-choice mit --tool-call-parser."))
+        else:
+            lines.append(line("warn", "Das Modell hat den Probebefehl nicht ausgeführt. Antworten klappt, Schalten vermutlich nicht "
+                                      "zuverlässig – ein Modell mit Tool-Unterstützung passt besser."))
+        return lines
+
+
+def line(level: str, text: str) -> dict[str, str]:
+    """One line of the test's result."""
+    return {"level": level, "text": text}
+
+
+def clean_name(value: Any, length: int) -> str:
+    """A model name from the settings in one line."""
+    return " ".join(str(value or "").split())[:length]
+
+
+def count(moments: list[float]) -> None:
+    """Note a request in the list of the recent ones. Raises PluginError when the limit is reached."""
+    now = time.monotonic()
+    moments[:] = [moment for moment in moments if now - moment < RATE_WINDOW]
+    if len(moments) >= RATE_LIMIT:
+        raise PluginError(f"Zu viele Anfragen – höchstens {RATE_LIMIT} in {int(RATE_WINDOW // 60)} Minuten.")
+    moments.append(now)
 
 
 def setup(context: PluginContext) -> Plugin:

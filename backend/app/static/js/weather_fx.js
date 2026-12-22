@@ -1,9 +1,10 @@
 /* ComfyOS – effects on the floor plan: the weather around the house, light and sound inside (Pro: floorplan_weather;
    the effects of the devices – light of the lamps and sound waves, button "Effekte" – also run in Basic)
-   A <canvas> above the floor plan SVG (pointer-events: none). The weather only happens OUTSIDE the building:
+   A <canvas> between the two SVG layers of the floor plan: above the floors, below walls, devices and names, so nothing
+   of it ever lies on those (since 0.45). The weather only happens OUTSIDE the building:
    after every frame rooms and walls are punched out again (destination-out) – inside there are neither particles
    nor lightning. Only then the inside layer is drawn (since 0.27, drawIndoor), each part clipped to its room and
-   cut off at the walls: daylight, sunlight and moonlight that fall through the windows, and the sound waves of
+   ending at the walls: daylight, sunlight and moonlight that fall through the windows, and the sound waves of
    speakers that play. The building shadow stays in the SVG (floorplan.js). Outside, from bottom to top:
      daylight · snow cover/hoarfrost patches (with a faint mirror of the sky) · puddles in rain · sunlight as a
      gentle gradient from the sunny side (with dusk, heat) · cloud shadows (day) or cloud veil (night) · fog banks ·
@@ -31,19 +32,16 @@
      getSun()   = {el: degrees, dir: [x, y] direction to the sun in the plan, north: degrees,
                    moon: {el, dir, phase 0…1} or null}
      getShift() = {k, x, y} or null: how the painted plan is moved and scaled right now during a gesture
-     getIndoor() = {windows: [{a, b, n, room, open, glow}], doors: [{a, b, n, rooms}],
-                  speakers: [{x, y, r, room, level}], lamps: [{id, x, y, room, shape, colors, level, effect, glow}],
-                  bubbles: [{x, y, r}], symbols: [{x, y, key, rot, m, ax, ay}]} or null, in plan units:
+     getIndoor() = {windows: [{a, b, n, room, open, glow}],
+                  speakers: [{x, y, r, room, level}], lamps: [{id, x, y, room, shape, colors, level, effect, glow}]} or null, in plan units:
                   a window from a to b, n = unit vector into its room, room = index into getMask().polys, open = share
                   of light its shutter lets through, glow = {img, x, y, w, h}: how its light spreads through the home
-                  (opacity = share of the light that arrives, through open doors too); a door between two rooms that
-                  light passes; a speaker that plays at x, y with the radius r of its symbol and its volume (level 0…1);
-                  a lamp that shines (since 0.28): shape = {r} of its bubble or {rot, lw, lh, round, key, m, ax, ay} of
-                  its plan symbol (m = scale, ax/ay = stretch of HO.planSymbolShape – since 0.29, the halo follows it),
+                  (opacity = share of the light that arrives, through open doors too); a speaker that plays at x, y with the radius r of its symbol and its volume (level 0…1);
+                  a lamp that shines (since 0.28): shape = {a, b, pts, slot, r}: its outlets pts, the line a–b its light
+                  and colours lie along (one point: a = b), slot = that whole line shines, r = its thickness,
                   colors = [[r, g, b], …] (several: a gradient or the members of a group), gmode = gradient mode of a
                   strip (since 0.30: pixelated/segmented modes show hard bands, mirrored runs out and back), level =
-                  brightness 0…1, effect = running light effect or null, glow as at a window; bubbles and symbols stay
-                  free at the end
+                  brightness 0…1, effect = running light effect or null, glow as at a window
    fx (from /api/weather) = {kind, cloud, rain, snow, fog, wind, gust, wind_dir, thunder, storm, hail, frost,
                              frost_level, heat, is_day}; fx.indoor_only = no weather is known, only the inside layer runs.
                              fx.fog is missing in older data: then the kind "fog" stands for 1.
@@ -57,10 +55,9 @@
    blooms. In a clear night the moon does the same, far weaker and by its phase. A roller shutter shortens the patch
    from its far end and keeps the light out when closed. Rays exist only where sun or moon shine in directly. A speaker that plays sends rings that fade on their way; their strength follows a beat,
    so they do not march evenly. Nothing of this passes a wall: every part is clipped to the room it belongs to.
-   Lamps (since 0.28): every lamp that shines lights the home in the colour it shines right now – from its bubble or
-   from the whole of its plan symbol, through open doors like the window light, with a halo at its edge; changes
-   ease, light effects flicker. Device bubbles and plan symbols always stay free: nothing of the inside layer lies on
-   them.
+   Lamps (since 0.28): every lamp that shines lights the home in the colour it shines right now – from
+   the outlets of its symbol, through open doors like the window light, with a faint round halo; changes ease, light
+   effects flicker.
 
    Margin around the house: precipitation, wind and light keep a narrow margin to the wall free (MARGIN). Clouds
    and fog lie flat over the surroundings and reach up to the wall – they are drawn onto the main image,
@@ -213,17 +210,17 @@
   const LINE_BATCH = 100
   const ARC_BATCH = 40             // … and circles per fill or stroke call (a circle is several curve segments)
   const SOUND_FPS = 30            // frames per second while only sound waves move (since 0.28; 20 up to 0.33.1 – the rings stepped visibly)
-  // light of the lamps (since 0.28): opacity of the light where it leaves a lamp at full brightness, of the halo right
-  // at its bubble or symbol and its width in grid cells, seconds a change of colour or brightness takes, how much the
+  // light of the lamps (since 0.28): opacity of the light where it leaves a lamp at full brightness, of the halo in
+  // the middle of an outlet and its radius in grid cells, seconds a change of colour or brightness takes, how much the
   // daylight takes away from it. Since 0.30.1 the halo is faint and the light itself stronger (wish of the operator:
   // the bright rim read as a second lamp, the glow in the room was hardly there). Since 0.30.3 a change eases in a
   // good third of a second (LAMP_EASE 0.45 → 0.12 – it is a time constant) and at the quick pace: the plan follows
   // the colour wheel at once
-  const LAMP_LIGHT = 0.52, LAMP_HALO = 0.16, LAMP_HALO_W = 0.9, LAMP_EASE = 0.12, LAMP_DAY = 0.35
+  const LAMP_LIGHT = 0.52, LAMP_HALO = 0.16, LAMP_HALO_W = 1.1, LAMP_EASE = 0.12, LAMP_DAY = 0.35
   /* Light is cast (since 0.33, castField): how far it reaches, in grid cells – half of it is left after `half`, it
      ends at `reach` –, and the share of it that fills the room of its source evenly, whatever stands in the way
-     (what walls and ceiling throw back: no corner of a lit room is black). A lamp shines from its symbol or from a
-     small disc in its bubble (LAMP_SEED). GLASS = share of the light a window pane lets through; LAMP_OUT = how
+     (what walls and ceiling throw back: no corner of a lit room is black). An outlet of a lamp is a small disc
+     (LAMP_SEED), a light bar shines along its line. GLASS = share of the light a window pane lets through; LAMP_OUT = how
      strong what leaves the house lies on the ground outside (a faint glow around a lit window). */
   const LAMP_HALF = 1.6, LAMP_R = 7, LAMP_SEED = 0.3, LAMP_AMBIENT = 0.3, LAMP_OUT = 0.6
   const WINDOW_HALF = 3.2, WINDOW_R = 12, WINDOW_AMBIENT = 0.45
@@ -251,21 +248,19 @@
   const GLAZE_PIXELS = 3e6            // the layers of the mirror on the hoarfrost have at most this many pixels
   const DISC_MAX = 32                 // images of a round glow kept, one per colour (disc)
   let discs = {}, discCount = 0
-  const CUT_STEP = 1.12, CUT_MAX = 96   // silhouettes of plan symbols: a new image per this step of scale; at most this many kept
   // frames = drawn animation frames (UI test: with reduced motion it stays 0); wisps = wind lines,
   // cells/solid = cells of the flow grid and those of them that are building, builds = how often the field was computed
   // step = step of the self-regulation of the view drawn last (0 = full); leaves, puddles, ripples = leaves,
   // puddles, ripples in the last frame; rays = sum of the brightness of the sun rays visible right now,
   // blocked = parts of the building that throw a shadow shaft into them, frost = hoarfrost patches in the last frame
   // windows = windows that let light in (sky, sun or moon), beams = of them with a patch of sun- or moonlight,
-  // moon = strength of the moonlight (0…1), sound = speakers that send waves, doors = doors light passes through,
+  // moon = strength of the moonlight (0…1), sound = speakers that send waves,
   // casts = how often the light of a source was cast anew (since 0.33: a lamp moved, a door opened, a wall changed),
-  // haze = lines of heat that rise from the walls in the sun, lamps = lamps that shine (since 0.28), symbols = plan
-  // symbols left free; drawMs/indoorMs = moving average of the time a frame takes in the script, all of it and the
+  // haze = lines of heat that rise from the walls in the sun, lamps = lamps that shine (since 0.28); drawMs/indoorMs = moving average of the time a frame takes in the script, all of it and the
   // inside layer (ms, since 0.28 – dev/measure.py reads them); fast = the view drawn last runs at the fast pace (FAST);
   // moveFps/moveMs = the pace found for gestures (0 = no limit needed) and what a frame costs during one (ms)
   const stats = { fast: false, moveFps: 0, moveMs: 0, frames: 0, wisps: 0, cells: 0, solid: 0, builds: 0, step: 0, leaves: 0, puddles: 0, ripples: 0, rays: 0,
-    blocked: 0, frost: 0, windows: 0, beams: 0, moon: 0, sound: 0, doors: 0, casts: 0, haze: 0, lamps: 0, symbols: 0, drawMs: 0, indoorMs: 0, showMs: 0 }
+    blocked: 0, frost: 0, windows: 0, beams: 0, moon: 0, sound: 0, casts: 0, haze: 0, lamps: 0, drawMs: 0, indoorMs: 0, showMs: 0 }
   const rnd = (a, b) => a + Math.random() * (b - a)
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
@@ -336,7 +331,7 @@
   }
   let falls = {}, fallCount = 0
   /* How light fades around its source: an image cw × ch for an area w × h (grid cells) in which the source is the
-     line from (ax, ay) to (bx, by), r0 thick – a point for a bubble, the length of a light bar. Full at the source,
+     line from (ax, ay) to (bx, by), r0 thick – a point for a lamp, the length of a light bar. Full at the source,
      half after `half` cells, gone at `reach`. Kept per shape; the place of a source does not matter. */
   function falloffOf(ax, ay, bx, by, r0, half, reach, cw, ch, w, h) {
     const key = [Math.round((bx - ax) * 50), Math.round((by - ay) * 50), r0, half, reach, cw, ch].join('|')
@@ -445,16 +440,13 @@
   const ringOf = (x, y, r) => [[x, y], [x + r, y + r], [x - r, y + r], [x - r, y - r], [x + r, y - r]]
   // … or `n` points along the line from a to b
   const rowOf = (ax, ay, bx, by, n) => { const list = []; for (let i = 0; i < n; i++) { const t = n > 1 ? i / (n - 1) : 0.5; list.push([ax + (bx - ax) * t, ay + (by - ay) * t]) } return list }
-  // A lamp as a source (getIndoor: lamps): its bubble shines from a small disc, a plan symbol from its whole shape –
-  // a light bar along its length.
+  // A lamp as a source (getIndoor: lamps): cast from its outlets – from a ring around a single one, so that its shadows
+  // get a soft edge –, a light bar along its length.
   function lampSource(l, res) {
-    const s = l.shape, base = { room: l.room, half: LAMP_HALF, reach: LAMP_R, amb: LAMP_AMBIENT, res }
-    if (s.r != null) return Object.assign(base, { ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: LAMP_SEED, pts: ringOf(l.x, l.y, 0.16) })
-    const a = (s.rot || 0) * Math.PI / 180, long = Math.max(s.lw, s.lh), r0 = Math.min(s.lw, s.lh), reachOut = long - r0
-    if (reachOut < 0.15) return Object.assign(base, { ax: l.x, ay: l.y, bx: l.x, by: l.y, r0, pts: ringOf(l.x, l.y, Math.min(0.16, r0 * 0.5)) })
-    const ux = (s.lw >= s.lh ? Math.cos(a) : -Math.sin(a)) * reachOut, uy = (s.lw >= s.lh ? Math.sin(a) : Math.cos(a)) * reachOut
-    return Object.assign(base, { ax: l.x - ux, ay: l.y - uy, bx: l.x + ux, by: l.y + uy, r0,
-      pts: rowOf(l.x - ux, l.y - uy, l.x + ux, l.y + uy, clamp(Math.round(reachOut * 4) + 1, 3, 7)) })
+    const s = l.shape, base = { room: l.room, half: LAMP_HALF, reach: LAMP_R, amb: LAMP_AMBIENT, res, ax: s.a[0], ay: s.a[1], bx: s.b[0], by: s.b[1] }
+    if (!s.slot) return Object.assign(base, { r0: LAMP_SEED, pts: s.pts.length > 1 ? s.pts : ringOf(s.a[0], s.a[1], 0.16) })
+    const long = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
+    return Object.assign(base, { r0: Math.max(0.1, s.r), pts: rowOf(s.a[0], s.a[1], s.b[0], s.b[1], clamp(Math.round(long * 2) + 1, 3, 7)) })
   }
   // A window as a source of the light of the sky (getIndoor: windows): the glass, seen from just inside the room.
   function windowSource(w, res) {
@@ -465,22 +457,6 @@
       pts: rowOf(ax, ay, bx, by, clamp(Math.round(len * 2) + 1, 3, 5)) }
   }
 
-  /* The outline of a plan symbol as canvas paths (since 0.28), to punch it out of the inside layer – bubble and symbol
-     always lie on top – and to lay the halo of a lamp along it. Since 0.29 it comes from HO.planSymbolShape (the
-     symbol in its smart stretch, every part one path; floorplan_symbols.js) and is kept on that shape, which is
-     remembered per key and stretch: [{p: Path2D, fill, body}] – `fill` = a body, face or ink mark, a line (class l)
-     is only stroked; `body` = a part without a class (the outline the halo follows). null without Path2D or for a drawing it cannot read (the caller then uses the box of the symbol). */
-  function symbolShape(key, ax, ay) {
-    const shape = HO.planSymbolShape && HO.planSymbolShape(key, ax, ay)
-    if (!shape) return null
-    if (shape.paths === undefined) {
-      shape.paths = null
-      if (shape.parts && typeof Path2D === 'function') {
-        try { shape.paths = shape.parts.map(part => ({ p: new Path2D(part.d), fill: part.cls !== 'l', body: !part.cls })) } catch (e) { shape.paths = null }   // box instead
-      }
-    }
-    return shape.paths
-  }
   // A small number from a text that stays the same (phase of the flicker of a lamp).
   const phaseOf = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973; return h / 9973 * TAU }
 
@@ -1007,7 +983,6 @@
     const glaze = document.createElement('canvas'), glazeCtx = glaze.getContext('2d')
     const glazeMask = document.createElement('canvas'), glazeMaskCtx = glazeMask.getContext('2d')
     let glazeFor = null                   // what glazeMask was drawn for: [patches, number shown, position and scale of the plan, size]
-    let cuts = {}, cutCount = 0           // silhouettes of the plan symbols to punch out (cutout)
     const stencils = {}                   // shapes punched out in every frame, as images (stencil)
     const mirrorPan = [0, 0]              // … and how far it has drifted with the wind (grid cells)
     let flashNow = 0                      // brightness of the lightning in the frame drawn last (the puddles mirror it)
@@ -2195,15 +2170,14 @@
        glow through the home – its image comes from the floor plan and follows the path through the rooms, so it passes
        open doors and stops at walls; it is drawn as bright as the window is right now. Rays – the patch on the floor
        and the shafts above it – exist only at windows the sun or the moon shines into, and they follow its position.
-       Patch, shafts and sound are clipped to their room; the walls are cut out again afterwards, only the bloom of a
-       sunlit window lies on top of its wall. dt = seconds since the last frame (0 = a calm image). e = what the frame
+       Patch, shafts and sound are clipped to their room; the drawn walls lie on top. dt = seconds since the last frame (0 = a calm image). e = what the frame
        already knows: day and dark (0…1), k (strength), cloud, veil (what rain, snow, fog, thunder put in front of the
        light, 0…1), sunlit, sunColor, moonlit (0…1), heat. */
     function drawIndoor(mask, sun, t, dt, e) {
       const indoor = opts.getIndoor ? opts.getIndoor() : null, v = mask.view, c = mainCtx, box = mask.box
-      stats.windows = stats.beams = stats.sound = stats.doors = stats.lamps = stats.symbols = 0
+      stats.windows = stats.beams = stats.sound = stats.lamps = 0
       if (!indoor || !v || !(v.s > 0)) return
-      const polys = mask.polys || [], at = p => [v.x + p[0] * v.s, v.y + p[1] * v.s], wall = mask.wall || 6
+      const polys = mask.polys || [], at = p => [v.x + p[0] * v.s, v.y + p[1] * v.s]
       // limit drawing to one room; false if the room does not exist (any more)
       const enter = index => {
         const poly = polys[index]
@@ -2237,7 +2211,7 @@
       // 1) Light through the windows. What every window lets in: sky = the light of the sky by day, under any sky;
       //    direct = the sun by day, the moon in a clear night, if it stands on the side of the window – weaker and
       //    softer under clouds (pane with `soft`).
-      const blooms = [], lights = [], bright = {}, cast = indoor.cast, panes = {}
+      const blooms = [], lights = [], cast = indoor.cast, panes = {}
       // the scale the plan is painted at (pixels per cell) – during a gesture the one before it, so that zooming
       // casts no light anew until the plan is drawn anew
       const grain = v.s / (shift && shift.k > 0 ? shift.k : 1)
@@ -2284,7 +2258,6 @@
           light.level = clamp(GLOW_SKY * sky + GLOW_SUN * light.direct * (0.4 + 0.6 * w.open), 0, 0.5) * e.k
           light.field = paneField(w)
           lights.push(light)
-          bright[w.room] = Math.min(1, (bright[w.room] || 0) + 0.5 * sky + 0.6 * light.direct)
           stats.windows++
         })
       }
@@ -2373,10 +2346,10 @@
         blooms.push({ x: l.mid[0], y: l.mid[1], len: l.len, turn: Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]), a: l.direct * (0.4 + 0.6 * l.w.open), tint })
         c.restore()
       }
-      // 2) Lamps (since 0.28): every lamp that shines lights the home in its own colour – from the whole of its symbol
-      //    or from its bubble. Since 0.33 the light is cast (castField): walls throw shadows, an open door lets a
+      // 2) Lamps (since 0.28): every lamp that shines lights the home in its own colour – from the outlets of its
+      //    symbol (lampSource). Since 0.33 the light is cast (castField): walls throw shadows, an open door lets a
       //    cone of light into the next room, a window lets it through dimmed – also to the outside, where it lies
-      //    as a faint glow. A halo lies right at the edge of the lamp. Colour and brightness are what the lamp shines right now: a white
+      //    as a faint glow. A faint round halo lies around every outlet. Colour and brightness are what the lamp shines right now: a white
       //    tone, a colour, the points of a gradient along a light bar, the colours of a scene. A change eases over
       //    LAMP_EASE seconds, a lamp switched off fades; a running light effect flickers (candle, fire), twinkles
       //    (sparkle, glisten) or breathes. Lamps are a little less striking by day (LAMP_DAY).
@@ -2385,7 +2358,7 @@
       // change only began with the frame after)
       const clock = performance.now(), live = running(), ldt = !live ? 0 : lampAt ? Math.min(0.1, (clock - lampAt) / 1000) : 1 / fpsNow()
       lampAt = live ? clock : 0
-      const ease = live ? 1 - Math.exp(-ldt / LAMP_EASE) : 1, shining = [], lampRooms = {}, current = {}
+      const ease = live ? 1 - Math.exp(-ldt / LAMP_EASE) : 1, shining = [], current = {}
       for (const l of indoor.lamps || []) {
         current[l.id] = true
         let m = lampSeen[l.id]
@@ -2395,7 +2368,7 @@
         m.level += (l.level - m.level) * ease
         // its light is cast anew only when the lamp stands elsewhere, has another shape, or a wall or door changed
         const s = l.shape, where = !cast ? '' : [cast.rev, l.room, l.x.toFixed(3), l.y.toFixed(3),
-          s.r != null ? 'b' : [s.rot, s.lw.toFixed(3), s.lh.toFixed(3)].join(','), castRes(false, grain)].join('|')
+          s.slot ? s.r.toFixed(3) : 'p', s.pts.map(p => p.map(n => n.toFixed(3)).join(',')).join(';'), castRes(false, grain)].join('|')
         if (m.where !== where) { m.where = where; m.glow = cast ? castField(lampSource(l, castRes(false, grain)), cast, m.bake || (m.bake = document.createElement('canvas'))) : null }
         l.glow = m.glow
         m.lamp = l; m.shape = mask.shape
@@ -2416,13 +2389,13 @@
         if (fxName === 'sparkle' || fxName === 'glisten') return 0.9 + 0.1 * Math.pow(Math.abs(Math.sin(t * 1.3 + p)), 12)
         return 0.92 + 0.08 * Math.sin(t * 0.8 + p)
       }
-      // the colours of a lamp lie along its symbol – a gradient runs from one end of a light bar to the other –, at a
-      // bubble across it (as HO.lightGlow lays them, 100°); plan units
+      // the colours of a lamp lie along its line – a gradient runs from one end of a light bar to the other –, at a single
+      // outlet across its light (as HO.lightGlow lays them, 100°); plan units
       const axisOf = l => {
         const s = l.shape
-        if (s.r != null) { const h = s.r + LAMP_HALO_W; return [[l.x - h * 0.985, l.y - h * 0.174], [l.x + h * 0.985, l.y + h * 0.174]] }
-        const a = (s.rot || 0) * Math.PI / 180
-        return [[l.x - Math.cos(a) * s.lw, l.y - Math.sin(a) * s.lw], [l.x + Math.cos(a) * s.lw, l.y + Math.sin(a) * s.lw]]
+        if (s.pts.length > 1) return [s.a, s.b]
+        const h = LAMP_HALO_W
+        return [[s.a[0] - h * 0.985, s.a[1] - h * 0.174], [s.a[0] + h * 0.985, s.a[1] + h * 0.174]]
       }
       const css = (col, alpha) => `rgba(${Math.round(col[0])},${Math.round(col[1])},${Math.round(col[2])},${alpha})`
       /* One colour, or the colours as a gradient from a to b (in the space of the canvas g). How they lie follows
@@ -2453,51 +2426,18 @@
         m.field = f; m.key = key
         return cv
       }
-      /* The halo at the edge of the bubble or symbol – since 0.30 one single ring along its outline (the inner half
-         lies under the symbol, which is left free at the end). Drawn once per colour, shape and scale into an image of
-         its own, in the turned frame of the symbol; every frame only lays it on (since 0.28: no strokes per frame).
-         Since 0.29 a plan symbol gets it along its own bodies (symbolShape) – a light bar along its slot, a round lamp
-         along its circle; only without Path2D the box (rounded) or the ellipse of a round symbol. */
-      const haloOf = m => {
-        const l = m.lamp, s = l.shape, bubble = s.r != null, wide = LAMP_HALO_W * v.s, drawn = m.draw || m.cols
-        const w = (bubble ? s.r : s.lw) * v.s, h = (bubble ? s.r : s.lh) * v.s, pad = wide + 2
-        const outline = !bubble && s.key && s.m > 0 ? symbolShape(s.key, s.ax, s.ay) : null, sc = outline ? s.m * v.s : 1
-        const cols = gmodeOf(m) + ':' + drawn.map(col => col.map(Math.round).join(',')).join('|')
-        const form = bubble ? 'b' : outline ? [s.key, (s.ax || 1).toFixed(3), (s.ay || 1).toFixed(3)].join(',') : s.round ? 'o' : 'r'
-        const key = [cols, Math.round(w * 2), Math.round(h * 2), Math.round(wide * 2), form, dpr].join('/')
-        const cw = 2 * (w + pad), ch = 2 * (h + pad)
-        if (m.halo && m.haloKey === key) return { img: m.halo, w: cw, h: ch }
-        const cv = m.halo || (m.halo = document.createElement('canvas'))
-        cv.width = Math.ceil(cw * dpr); cv.height = Math.ceil(ch * dpr)
-        const g = cv.getContext('2d')
-        g.setTransform(dpr, 0, 0, dpr, cw / 2 * dpr, ch / 2 * dpr)
-        // one single ring (since 0.30, wish of the operator): before, a stack of rings faded outwards, whose
-        // steps read as a dithered rim around the lamp – now one stroke along the outline; its inner half lies
-        // under the bubble or symbol, which is punched out at the end
-        g.lineJoin = 'round'; g.lineCap = 'round'; g.globalAlpha = 0.55
-        if (outline) {
-          // in the frame of the drawing: the colours along its length, the widths in pixels
-          g.scale(sc, sc); g.translate(-24, -24)
-          g.strokeStyle = paint(g, drawn, [24 - w / sc, 24], [24 + w / sc, 24], gmodeOf(m))
-          g.lineWidth = 2 * wide / sc
-          for (const part of outline) if (part.body) g.stroke(part.p)
-          m.haloKey = key
-          return { img: cv, w: cw, h: ch }
+      /* The halo of a lamp: a round glow fading outwards around every outlet, along a light bar a row of them in its colours.
+         Faint on purpose – what lights the room is the cast light. The colour goes in steps, so that a change that eases
+         makes only a few images (disc). */
+      const halos = m => {
+        const s = m.lamp.shape, cols = m.draw || m.cols, r = LAMP_HALO_W * v.s
+        const long = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]), n = s.slot ? clamp(Math.ceil(long / 0.6) + 1, 2, 9) : s.pts.length
+        const a = clamp(LAMP_HALO * m.now, 0, 0.6) * (n > 1 ? 0.7 : 1)
+        for (let i = 0; i < n; i++) {
+          const t = n > 1 ? i / (n - 1) : 0, q = at(s.slot ? [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t] : s.pts[i])
+          const col = cols[s.slot ? Math.round(t * (cols.length - 1)) : i % cols.length]
+          glow(q[0], q[1], r, 'rgb(' + col.map(x => Math.min(255, Math.round(x / 12) * 12)).join(',') + ')', a)
         }
-        g.beginPath()
-        if (bubble) g.arc(0, 0, w, 0, TAU)
-        else if (s.round && g.ellipse) g.ellipse(0, 0, w, h, 0, 0, TAU)
-        else {
-          const r = Math.min(w, h) * 0.45
-          g.moveTo(-w + r, -h); g.arcTo(w, -h, w, h, r); g.arcTo(w, h, -w, h, r); g.arcTo(-w, h, -w, -h, r); g.arcTo(-w, -h, w, -h, r); g.closePath()
-        }
-        // the colours along the axis (axisOf), here relative to the middle and before the turn
-        const H = (s.r + LAMP_HALO_W) * v.s
-        g.strokeStyle = bubble ? paint(g, drawn, [-H * 0.985, -H * 0.174], [H * 0.985, H * 0.174], gmodeOf(m)) : paint(g, drawn, [-w, 0], [w, 0], gmodeOf(m))
-        g.lineWidth = 2 * wide
-        g.stroke()
-        m.haloKey = key
-        return { img: cv, w: cw, h: ch }
       }
       const daylight = 1 - LAMP_DAY * (e.day || 0)
       /* A lamp with several colours and a running effect plays it along its length (since 0.30): every colour
@@ -2544,23 +2484,14 @@
           lampSpread(LAMP_OUT * (1 - 0.7 * (e.day || 0)), true)
           c.restore()
         }
-        // the halo at the edge of the bubble or symbol, clipped to the room of the lamp
+        // the halo of every outlet, clipped to the room of the lamp
         for (const m of shining) {
-          const l = m.lamp
-          if (m.now < 0.004 || !enter(l.room)) continue
-          const halo = haloOf(m), p = at([l.x, l.y])
-          c.translate(p[0], p[1]); c.rotate((l.shape.rot || 0) * Math.PI / 180)
-          c.globalAlpha = clamp(LAMP_HALO * m.now, 0, 0.6)
-          c.drawImage(halo.img, -halo.w / 2, -halo.h / 2, halo.w, halo.h)
-          c.globalAlpha = 1
+          if (m.now < 0.004 || !enter(m.lamp.room)) continue
+          halos(m)
           c.restore()
-          lampRooms[l.room] = true
           stats.lamps++
         }
       }
-      // doors the glow passes: one of their rooms is lit by a window or a lamp
-      const passed = (indoor.doors || []).filter(d => lights.length && ((bright[d.rooms[0]] || 0) > 0.03 || (bright[d.rooms[1]] || 0) > 0.03) || lampRooms[d.rooms[0]] || lampRooms[d.rooms[1]])
-      stats.doors = passed.length
       // 3) Sound: rings spread from every speaker that plays and fade on their way. How strong a ring is was decided by
       //    the beat at the moment it left the speaker – so the rings differ and the speaker itself pulses with it. A
       //    quiet speaker sends few, small, slow rings; a loud one more and further – calm in both cases (since 0.27.1).
@@ -2582,63 +2513,12 @@
         c.restore()
         stats.sound++
       }
-      // the walls stay free: the rooms reach to the middle of their walls
-      c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'
-      c.beginPath()
-      for (const p of mask.walls || []) if (p.length >= 2) thick(c, p, false, wall / 2)
-      c.fill()
-      c.globalCompositeOperation = 'source-over'
-      // … except in an open door the glow passes: its threshold gets the glow back
-      //   (all thresholds as one clip, the light laid in once – since 0.28, before once per door)
-      if (passed.length) {
-        c.save()
-        c.beginPath()
-        for (const d of passed) {
-          const a = at(d.a), b = at(d.b), nx = d.n[0] * (wall / 2 + 0.5), ny = d.n[1] * (wall / 2 + 0.5)
-          c.moveTo(a[0] + nx, a[1] + ny); c.lineTo(b[0] + nx, b[1] + ny); c.lineTo(b[0] - nx, b[1] - ny); c.lineTo(a[0] - nx, a[1] - ny); c.closePath()
-        }
-        c.clip()
-        spread(); lampSpread(1, false)
-        c.restore()
-      }
-      // 4) Bloom: a window with direct light glows itself – a flat halo along the glass, on top of the wall
+      // 4) Bloom: a window with direct light glows itself – a flat halo along the glass
       for (const b of blooms) {
         c.save()
         c.translate(b.x, b.y); c.rotate(b.turn); c.scale(1, 0.3)
         glow(0, 0, b.len * 0.56, b.tint, 0.26 * b.a * e.k)
         c.restore()
-      }
-      // 5) The bubbles of the devices stay free (since 0.27.4): the canvas lies above the SVG, light and sound waves
-      //    would otherwise veil them and the plan would seem to shine through the symbol.
-      if (indoor.bubbles && indoor.bubbles.length) {
-        c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'
-        c.beginPath()
-        for (const b of indoor.bubbles) { const p = at([b.x, b.y]), r = b.r * v.s + 1.5; c.moveTo(p[0] + r, p[1]); c.arc(p[0], p[1], r, 0, TAU) }
-        c.fill()
-        c.globalCompositeOperation = 'source-over'
-      }
-      // … and the plan symbols too (since 0.28): their bodies filled, every line traced a little wider than drawn, in
-      //    their scale and turn – window light, lamp light and sound lie around them, never on them
-      if (indoor.symbols && indoor.symbols.length) {
-        const edge = 1.5 * clamp(v.s / 30, 0.55, 1) + 2.5   // px: the line of the symbol (app.css .fp-sym) and a margin
-        c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = '#000'
-        for (const s of indoor.symbols) {
-          const p = at([s.x, s.y]), sc = s.m * v.s, sym = HO.planSymbols && HO.planSymbols[s.key]
-          if (!sym || !(sc > 0)) continue
-          const parts = symbolShape(s.key, s.ax, s.ay)
-          c.save()
-          c.translate(p[0], p[1]); c.rotate((s.rot || 0) * Math.PI / 180)
-          if (parts) {
-            const cut = cutout(s, sym, parts, sc, edge), half = cut.units * sc
-            c.drawImage(cut.cv, -half, -half, 2 * half, 2 * half)
-          } else {
-            const w = sym.w * (s.ax || 1) * sc, h = sym.h * (s.ay || 1) * sc
-            c.fillRect(-w / 2 - edge, -h / 2 - edge, w + 2 * edge, h + 2 * edge)
-          }
-          c.restore()
-          stats.symbols++
-        }
-        c.globalCompositeOperation = 'source-over'
       }
       c.restore()
     }
@@ -2708,32 +2588,6 @@
       c.drawImage(s.cv, x - s.pad * k, y - s.pad * k, s.cv.width / s.dens * k, s.cv.height / s.dens * k)
       c.restore()
       return s.info
-    }
-    /* The silhouette of a plan symbol as a small image (since 0.32.3): bodies filled, every line traced `edge` pixels
-       wide – drawn once, in black, and then laid onto the inside layer with destination-out. Tracing the lines there
-       directly was a stroke that punches out (see `thick`). Kept per symbol, stretch and scale; the scale in steps
-       of CUT_STEP, so that a zoom gesture does not draw every symbol anew in every frame (the image is laid on in the
-       exact size, the margin differs by a fraction of a pixel). Returns {cv, units}: the image and half its edge in
-       units of the symbol (times the scale = pixels of the view). */
-    function cutout(s, sym, parts, sc, edge) {
-      const ax = s.ax || 1, ay = s.ay || 1, notch = Math.round(Math.log(sc * dpr) / Math.log(CUT_STEP))
-      const key = s.key + '|' + ax + '|' + ay + '|' + notch
-      if (cuts[key]) return cuts[key]
-      if (cutCount >= CUT_MAX) { cuts = {}; cutCount = 0 }
-      const scale = Math.pow(CUT_STEP, notch) / dpr      // pixels of the view per unit of the symbol, at this notch
-      const units = Math.max(sym.w * ax, sym.h * ay, 48) / 2 + (edge + 2) / scale   // half the edge in units of the symbol
-      const dense = Math.min(dpr, 1024 / (units * scale))      // pixels of the image per pixel of the view
-      const cv = document.createElement('canvas'), size = Math.max(2, Math.ceil(2 * units * scale * dense))
-      cv.width = cv.height = size
-      const g = cv.getContext('2d')
-      g.setTransform(scale * dense, 0, 0, scale * dense, size / 2, size / 2); g.translate(-24, -24)
-      g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = edge / scale
-      for (const part of parts) {
-        if (part.fill) g.fill(part.p)
-        g.stroke(part.p)
-      }
-      cutCount++
-      return (cuts[key] = { cv, units: size / (2 * scale * dense) })
     }
     /* Shadow shaft of the building in the sun rays: light that hits the house does not continue behind it. The rooms of
        the floor shown are swept along the light (ax, ay) beyond the frame – the room itself plus one parallelogram per
@@ -2979,10 +2833,9 @@
         parts.push('c' + (indoor.cast ? indoor.cast.rev : 0))
         for (const w of indoor.windows) parts.push('w', w.room, Math.round(w.open * 50))
         for (const l of indoor.lamps) parts.push('l', l.id, Math.round(l.level * 100), l.effect || '', l.gmode || '',
-          Math.round(l.x * 200), Math.round(l.y * 200), l.shape.r != null ? 'b' : [l.shape.rot, Math.round(l.shape.lw * 100), Math.round(l.shape.lh * 100)].join(','),
+          l.shape.slot ? Math.round(l.shape.r * 100) : 'p', l.shape.pts.map(q => Math.round(q[0] * 200) + ',' + Math.round(q[1] * 200)).join(';'),
           l.colors.map(c => c.map(Math.round).join(',')).join(';'))
         for (const s of indoor.speakers) parts.push('s', Math.round(s.x * 10), Math.round(s.y * 10), Math.round(s.level * 20))
-        parts.push('b' + indoor.bubbles.length, 'y' + indoor.symbols.length)
       }
       return parts.join('|')
     }
@@ -3046,8 +2899,7 @@
         const drop = cv => { if (cv && cv.getContext) { cv.width = 0; cv.height = 0 } }
         for (const cv of [canvas, edgeCanvas, glaze, glazeMask, gridCanvas]) drop(cv)
         for (const name in stencils) drop(stencils[name].cv)
-        for (const key in cuts) drop(cuts[key].cv)   // the silhouettes of the plan symbols (since 0.41.0)
-        for (const id in lampSeen) { drop(lampSeen[id].cv); drop(lampSeen[id].bake); drop(lampSeen[id].halo) }
+        for (const id in lampSeen) { drop(lampSeen[id].cv); drop(lampSeen[id].bake) }
         for (const key in paneFields) { const img = paneFields[key] && paneFields[key].img; if (img) { drop(img.fxCopy); drop(img) } }
       }
     }

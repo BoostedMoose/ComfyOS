@@ -17,12 +17,14 @@
   const r3 = v => Math.round(v * 1000) / 1000
   const clone = o => JSON.parse(JSON.stringify(o))
   const cross = (a, b) => a[0] * b[1] - a[1] * b[0]
-  /* Devices in the plan. The standard bubble has one fixed size (radius R, from the scale of the view); a group bubble is
+  /* Devices in the plan. A device is a node of one fixed size (radius R, nodePx); the diamond of a group is
      GROUP_SCALE times as large. Only a plan symbol (floorplan_symbols.js) has a size of its own: at size 1 its box of 48
      units covers SYMBOL_CELLS cells – it keeps its proportion to the rooms at every zoom; SYMBOL_MIN_PX keeps it
      readable on very small plans. DOT = radius of a status dot (docked device, plan symbol), MARK = radius of a mark
      (battery, lock, no contact, fault), both as a share of R. */
-  const GROUP_SCALE = 1.3, DOT = 0.36, MARK = 0.44, COUNT_MARK = 0.56
+  const GROUP_SCALE = 1.3, DOT = 0.38, MARK = 0.48, COUNT_MARK = 0.6
+  // radius of the disc of a device in pixels, at `ppu` pixels per cell
+  const nodePx = ppu => clamp(ppu * 0.5, 8, 13)
   const MAX_DOCKED = 4   // devices at one window, door or radiator (floorplan_store.MAX_DOCKED)
   const SYMBOL_CELLS = 2, SYMBOL_MIN = 0.5, SYMBOL_MAX = 4, SYMBOL_STEP = 0.1, SYMBOL_TURN = 45, SYMBOL_MIN_PX = 26
   const SYMBOL_SNAP = 6   // degrees: turning with the knob snaps to a multiple of SYMBOL_TURN this close to it (since 0.29)
@@ -53,6 +55,14 @@
   const LOAD_ICONS = [['light', 'Glühbirne'], ['switch', 'Stecker'], ['media', 'Lautsprecher'], ['flame', 'Flamme'],
     ['sparkle', 'Funkeln'], ['sun', 'Sonne'], ['bolt', 'Strom'], ['note', 'Notiz'], ['cart', 'Einkauf']]
   const HEX = /^#[0-9a-f]{6}$/i
+  // The key of the plan symbol a stored entry carries – `furniture` of a device or load, `icon` of a group (which can
+  // also be the glyph of a device kind) – or ''; and how that symbol is scaled and turned.
+  const SYM_FIELDS = ['size', 'rot', 'stretch']
+  const symKey = e => { const key = e && (e.furniture || (e.members && e.icon)); return key && HO.planSymbols[key] ? key : '' }
+  // Is an entry drawn as a symbol that is no lamp but shines while its device is on (an aquarium)? Its light against that
+  // of a lamp (as in "Spatial").
+  const isTank = e => { const key = symKey(e); return !!key && !!HO.planSymbols[key].glow }
+  const GLOW_FAINT = 0.45
   // White tone of a light among the loads: the chosen one or the one of its kind.
   const loadTone = l => LOAD_TONES[l.tone] ? l.tone : ((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).tone || 'warm')
   // The colour a light among the loads shines in as [r, g, b]: its own colour (since 0.29.1) or its white tone.
@@ -349,8 +359,14 @@
     c.openings = (src.openings || []).map(o => ({ ...o, type: ['door', 'window', 'passage', 'radiator'].includes(o.type) ? o.type : 'window', side: o.side === -1 ? -1 : 1 }))
     c.devices = src.devices && typeof src.devices === 'object' ? src.devices : {}
     const grouped = new Set()
-    c.groups = (src.groups || []).map(g => ({ id: g.id || uid('g'), name: g.name || '', icon: g.icon || '', x: +g.x || 0, y: +g.y || 0,
-      members: (g.members || []).filter(id => !grouped.has(id) && grouped.add(id)) })).filter(g => g.members.length)
+    c.groups = (src.groups || []).map(g => {
+      const out = { id: g.id || uid('g'), name: g.name || '', icon: g.icon || '', x: +g.x || 0, y: +g.y || 0,
+        members: (g.members || []).filter(id => !grouped.has(id) && grouped.add(id)) }
+      // size, turn and stretch of its plan symbol (since 0.45) – also of one this version does not know: kept as stored
+      if (out.icon) for (const key of SYM_FIELDS) if (g[key] != null) out[key] = g[key]
+      if (g.height != null) out.height = g.height   // metres above the floor, set in the view "Spatial" (0 = on it)
+      return out
+    }).filter(g => g.members.length)
     for (const id of grouped) delete c.devices[id]
     c.decks = (src.decks || []).filter(d => d.pts && d.pts.length >= 3).map(normDeck)
     c.stairs = (src.stairs || []).filter(t => t && t.a && t.b).map(t => ({ id: t.id || uid('s'), a: [+t.a[0], +t.a[1]], b: [+t.b[0], +t.b[1]],
@@ -443,7 +459,7 @@
     const move = o => { const p = turnPoint([+o.x || 0, +o.y || 0], H); o.x = p[0]; o.y = p[1] }
     // a plan symbol turns with the plan; a bubble has no direction
     const spin = o => {
-      if (!o.furniture) return
+      if (!symKey(o)) return
       const rot = (((Math.round(+o.rot || 0) + 90) % 360) + 360) % 360
       if (rot) o.rot = rot; else delete o.rot
     }
@@ -451,7 +467,7 @@
     for (const r of c.rooms || []) move(r)
     for (const o of c.openings || []) { if (o.a && o.b) { o.a = turnPoint(o.a, H); o.b = turnPoint(o.b, H) } }
     for (const id of Object.keys(c.devices || {})) { move(c.devices[id]); spin(c.devices[id]) }
-    for (const g of c.groups || []) move(g)
+    for (const g of c.groups || []) { move(g); spin(g) }
     for (const t of c.stairs || []) { t.a = turnPoint(t.a, H); t.b = turnPoint(t.b, H) }
     for (const l of c.loads || []) { move(l); spin(l) }
   }
@@ -469,7 +485,7 @@
   }
 
   /* ---------- Device symbols */
-  // The plan symbol of a stored device (`furniture` = key, `size`, `rot` in degrees, `stretch`) – or null for the
+  // The plan symbol of a stored device, load or group (symKey; `size`, `rot` in degrees, `stretch`) – or null for the
   // standard bubble. Since 0.28 a symbol scales freely: `size` is its height, `stretch` its width against the drawn
   // proportion (a long light bar). k/kx = cells per symbol unit along its height and width; lw/lh = its own half width
   // and height before the turn; hw/hh = half width and height of the box the turned symbol covers, in cells (u = one
@@ -477,13 +493,13 @@
   // Since 0.29 the drawing is never distorted: it is drawn at one scale `m` (the smaller of k and kx) and stretched
   // smartly by ax/ay along the longer side (HO.planSymbolShape – a slot keeps its round ends); `rot` in whole degrees.
   function symbolBox(entry, u) {
-    const sym = entry && entry.furniture && HO.planSymbols[entry.furniture]
+    const key = symKey(entry), sym = key && HO.planSymbols[key]
     if (!sym) return null
     const size = clamp(Number(entry.size) || 1, SYMBOL_MIN, SYMBOL_MAX), rot = ((Math.round(Number(entry.rot) || 0) % 360) + 360) % 360
     const stretch = clamp(Number(entry.stretch) || 1, STRETCH_MIN, STRETCH_MAX)
     const k = Math.max(SYMBOL_CELLS * size, SYMBOL_MIN_PX * u) / 48, kx = k * stretch, m = Math.min(k, kx)
     const a = rot * Math.PI / 180, w = sym.w * kx / 2, h = sym.h * k / 2
-    return { sym, size, rot, stretch, k, kx, m, ax: kx / m, ay: k / m, lw: w, lh: h,
+    return { key, sym, size, rot, stretch, k, kx, m, ax: kx / m, ay: k / m, lw: w, lh: h,
       hw: Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), hh: Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a)) }
   }
   // One mark at a device (centre x/y, radius b): 'battery', 'lock', 'offline', 'error' (extra = 'alarm' lets it blink)
@@ -496,6 +512,8 @@
     if (type === 'offline') return `<g class="fp-badge offline" ${at}>${disc}<path d="M${f(-0.4)} ${f(-0.4)}L${f(0.4)} ${f(0.4)}M${f(0.4)} ${f(-0.4)}L${f(-0.4)} ${f(0.4)}"/></g>`
     return `<g class="fp-badge error ${extra || ''}" ${at}>${disc}<path d="M0 ${f(-0.48)}V${f(0.12)}M0 ${f(0.48)}v.001"/></g>`
   }
+  // Does a device carry a mark that asks for attention (deviceMarks, without the lock)?
+  const markedRow = d => !d.online || !!d.alarm || !!(d.errors && d.errors.length) || noticed(d) || HO.lowBattery(d)
   // The marks of one device around its symbol (cx/cy = corner bottom right, b = radius of a mark) – the same places for
   // every symbol: lock top left, no contact or fault bottom right, weak battery top right. At a plan symbol the status
   // dot sits top right (`dot`), the battery moves to the bottom left.
@@ -505,13 +523,40 @@
       (HO.lowBattery(d) ? markSVG('battery', dot ? -cx : cx, dot ? cy : -cy, b) : '') +
       (!d.online ? markSVG('offline', cx, cy, b) : fault ? markSVG('error', cx, cy, b, d.alarm ? 'alarm' : '') : '')
   }
-  // Where deviceMarks puts its marks – {x, y, r} relative to the device, for the effects that must leave them free.
-  function markSpots(d, cx, cy, b, dot) {
-    const out = []
-    if (d.locked) out.push({ x: -cx, y: -cy, r: b })
-    if (HO.lowBattery(d)) out.push({ x: dot ? -cx : cx, y: dot ? cy : -cy, r: b })
-    if (!d.online || d.alarm || (d.errors && d.errors.length) || noticed(d)) out.push({ x: cx, y: cy, r: b })
-    return out
+  // The light outlets of a plan symbol in its stretch (box = symbolBox), in drawing units (planSymbolBody `lights`); a lamp
+  // shown as something that is no fixture shines from its middle.
+  function outletsOf(box) {
+    const body = HO.planSymbolBody(box.key, box.ax, box.ay)
+    return body && body.lights.length ? body.lights : [{ x: 24, y: 24, r: 6 }]
+  }
+  /* Where a lamp at (x, y) shines from, in plan units: {a, b – the line its light and its colours lie along, both the same
+     for a single point –, slot – that whole line shines –, pts – its outlets, r – how thick a bar is (0 = a point)}. */
+  function lampShape(box, x, y) {
+    if (!box) return { a: [x, y], b: [x, y], pts: [[x, y]], slot: false, r: 0 }
+    const c = Math.cos(box.rot * Math.PI / 180), s = Math.sin(box.rot * Math.PI / 180), list = outletsOf(box), slot = list[0].slot ? list[0] : null
+    const at = q => { const dx = (q[0] - 24) * box.m, dy = (q[1] - 24) * box.m; return [r3(x + dx * c - dy * s), r3(y + dx * s + dy * c)] }
+    const pts = slot ? [at(slot.a), at(slot.b)] : list.map(l => at([l.x, l.y]))
+    return { a: pts[0], b: pts[pts.length - 1], pts, slot: !!slot, r: slot ? slot.r * box.m : 0 }
+  }
+  const NARROW = /[iljtfrI1.,:;'|!()\s-]/, WIDE = /[mwMW@%]/, CAPITAL = /[A-ZÄÖÜ0-9&]/
+  // About how wide a text is, in font sizes – by kinds of letters, without asking the browser for a layout.
+  function textWidth(text) {
+    let w = 0
+    for (const c of String(text)) w += NARROW.test(c) ? 0.32 : WIDE.test(c) ? 0.88 : CAPITAL.test(c) ? 0.66 : 0.55
+    return w
+  }
+  const crosses = (a, b) => Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh
+  /* Which names have room on the plan (since 0.45): labels = [{key, x, y, hw, hh – the box of the text –, at – its node –,
+     rank}], blocks = the nodes and room names [{key, x, y, hw, hh}]. By rank (0 = chosen, always shown), then by key, a
+     name stays if it crosses neither one that stays nor the node of another; what its own node stands on does not count.
+     Returns the keys that stay. */
+  function namesThatFit(labels, blocks) {
+    const kept = []
+    for (const l of labels.slice().sort((a, b) => a.rank - b.rank || (a.key < b.key ? -1 : 1))) {
+      const under = b => b.key !== 'room' && Math.abs(l.at[0] - b.x) < b.hw && Math.abs(l.at[1] - b.y) < b.hh
+      if (l.rank === 0 || (!kept.some(k => crosses(k, l)) && !blocks.some(b => b.key !== l.key && crosses(b, l) && !under(b)))) kept.push(l)
+    }
+    return new Set(kept.map(l => l.key))
   }
   // Does a watcher report something at this device (since 0.36)? Shown with the mark of a fault.
   const noticed = d => !!(HO.alerts && HO.alerts.issues(d).length)
@@ -546,7 +591,7 @@
   }
   HO.moonPos = moonPos
   /* Sun and moon right now at the place of the home (geo = [lat, lon]; without one the middle of Germany) – or the time
-     of day a preview forces (owner/development: HO.state.fxTime 'day' | 'dusk' | 'night'; the effect lab dev/fxlab sets
+     of day a preview forces (owner/development: HO.state.fxTime 'day' | 'dusk' | 'night'; or
      any position {az, el, moon: {az, el, phase}}). The night of the preview has a bright moon. One place for the floor
      plan and the view "Spatial" (since 0.42.0). */
   function skyNow(geo) {
@@ -559,6 +604,26 @@
     return Object.assign(sunPos(now, at[0], at[1]), { moon: moonPos(now, at[0], at[1]) })
   }
   HO.skyNow = skyNow
+  /* The effect lab of the editor ("Effekte testen", since 0.45, js/floorplan_fxlab.js): only under the owner licence. It
+     asks for the effective plan, not HO.can – that says yes to everybody while limits are off; the owner's preview as
+     Basic or Pro hides it like the rest. */
+  const labAllowed = () => !!HO.weatherFx && !!HO.ents && HO.ents.plan === 'owner'
+  const ownScript = document.currentScript ? document.currentScript.src : ''
+  let labScript = null
+  // Load the script of the lab the first time it is opened (same version as this script).
+  function loadLab() {
+    if (HO.fxLab) return Promise.resolve()
+    if (!labScript) {
+      labScript = new Promise((resolve, reject) => {
+        const s = document.createElement('script')
+        s.src = ownScript.replace('/floorplan.js', '/floorplan_fxlab.js')
+        s.onload = resolve
+        s.onerror = () => { labScript = null; s.remove(); reject(new Error('Die Effekte konnten nicht geladen werden.')) }
+        document.head.appendChild(s)
+      })
+    }
+    return labScript
+  }
 
   /* Scale of the heat map – one source for image and legend: only the span of the heating schedule (backend: lowest to
      highest heating value of the active routine, without "off"/frost protection), whole degrees, at least 4 °C wide. What
@@ -570,6 +635,155 @@
     lo = Math.floor(lo); hi = Math.ceil(hi)
     if (hi - lo < 4) { const c = (lo + hi) / 2; lo = Math.floor(c - 2); hi = Math.ceil(c + 2) }
     return [lo, hi]
+  }
+  /* ---------- What hangs at an opening, and where its room is – shared by the plan and the view "Spatial" */
+  const isContact = d => !!d && d.kind !== 'cover' && (d.kind === 'contact' || d.open != null)
+  const dockedIds = o => (o.device_id ? [o.device_id] : []).concat(o.extra_ids || [])
+  const faceMemo = new Map()
+  // The areas of a list of walls, remembered for the last few lists (every floor and every view asks for its own again).
+  function facesOf(walls) {
+    const key = JSON.stringify(walls)
+    let hit = faceMemo.get(key)
+    if (!hit) {
+      hit = computeFaces(walls)
+      if (faceMemo.size > 15) faceMemo.delete(faceMemo.keys().next().value)
+      faceMemo.set(key, hit)
+    }
+    return hit
+  }
+  // room side of a window from the geometry (independent of drawing direction and stored side):
+  // 1/-1 = the room lies left/right of the edge a→b, null = both sides/no room (interior window) -> the stored side applies
+  function openingSide(o, faces) {
+    const L = dist(o.a, o.b) || 1, m = midOf(o.a, o.b), n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L]
+    const at = k => faces.some(f => inside(f.poly, [m[0] + n[0] * k, m[1] + n[1] * k]))
+    const pos = at(0.4), neg = at(-0.4)
+    return pos === neg ? null : pos ? 1 : -1
+  }
+  // side an element points "inwards" to: windows always open into the room, otherwise the chosen side
+  const innerSide = (o, faces) => (o.type === 'window' ? openingSide(o, faces) : null) || (o.side === -1 ? -1 : 1)
+
+  /* How a device sounds right now: {plays, level (0…1)}. A further part (surround speaker, sub, second box of a stereo
+     pair) has no capability `playing` of its own: its row names its main device (`part_of`) – it plays exactly when that
+     one plays, with its volume and mute. */
+  function soundOf(row, byId) {
+    const m = row && !HO.caps.has(row, 'playing') && row.part_of && byId[row.part_of] ? byId[row.part_of] : row
+    const plays = !!m && !!row.online && !!m.online && HO.caps.has(m, 'playing') && !!m.playing && !m.muted && (m.volume == null || m.volume > 0)
+    return { plays, level: !m || m.volume == null ? 0.5 : clamp(m.volume / 60, 0.2, 1) }
+  }
+
+  /* ---------- Heat map: soft, radial glow around every placed thermostat.
+     Colour = measured temperature on the scale of the heating schedule (heatScale), linear: transparent at the lower end
+     of the scale, HEAT_MAX at the upper end. Several thermostats do not add up: every place gets the mean of its sources
+     weighted by proximity, and only the fall-off with the path through the home thins it out. Walls and windows stop the
+     glow, doors let it through. */
+  const HEAT_R = 3.6     // half-value distance in grid cells (long, soft fall-off)
+  const HEAT_MAX = 0.68  // highest opacity: the warmest places stay restrained, accent outlines stand out
+  const heatMemo = new Map()
+  /* The heat of one floor as a small image: floor = its lists as stored, width/height = the plan, devices = the rows of
+     the home, heatRange = the span of the heating schedule. Returns {key (the same as long as the image is), canvas (to
+     be stretched over the plan), width, height, cold: [{x, y, r}] – where an open window lets cold air in, in plan units}
+     or null without a thermostat that measures. Only computed when plan or temperatures change. */
+  function heatImage({ floor, width: W, height: H, devices, heatRange }) {
+    const db = {}, walls = floor.walls || [], openings = (floor.openings || []).filter(o => o.a && o.b), placed = floor.devices || {}
+    for (const d of devices || []) db[d.id] = d
+    const faces = facesOf(walls), rows = o => dockedIds(o).map(id => db[id]).filter(Boolean)
+    const [lo, hi] = heatScale(heatRange), k = d => clamp((+d.temperature - lo) / (hi - lo), 0, 1)
+    const live = d => d && d.kind === 'thermostat' && d.online && d.temperature != null
+    // heat sources: radiators with a docked thermostat (whole width; several thermostats: the mean) …
+    const warmth = o => { const list = rows(o).filter(live); return list.length ? list.reduce((sum, x) => sum + k(x), 0) / list.length : null }
+    // into the room from an opening: unit vector
+    const inwards = o => { const sd = innerSide(o, faces), L = dist(o.a, o.b) || 1; return [-(o.b[1] - o.a[1]) / L * sd, (o.b[0] - o.a[0]) / L * sd] }
+    const src = openings.filter(o => o.type === 'radiator' && warmth(o) != null).map(o => {
+      const n = inwards(o), count = Math.max(2, Math.ceil(dist(o.a, o.b) / 0.15)), seeds = []
+      for (let i = 0; i <= count; i++) { const t = i / count; seeds.push([r3(o.a[0] + (o.b[0] - o.a[0]) * t + n[0] * 0.3), r3(o.a[1] + (o.b[1] - o.a[1]) * t + n[1] * 0.3)]) }
+      return { seeds, k: warmth(o) }
+    })
+    // … and freely placed thermostats (not docked)
+    const docked = new Set([].concat.apply([], openings.map(dockedIds)))
+    for (const id of Object.keys(placed)) if (live(db[id]) && !docked.has(id)) src.push({ seeds: [[+placed[id].x, +placed[id].y]], k: k(db[id]) })
+    if (!src.length) return null
+    // open windows: slightly inside the room, as large as the window is wide
+    const cold = openings.filter(o => o.type === 'window' && rows(o).some(x => isContact(x) && x.online && x.open)).map(o => {
+      const n = inwards(o), m = midOf(o.a, o.b)
+      return { x: r3(m[0] + n[0] * 0.15), y: r3(m[1] + n[1] * 0.15), r: r3(clamp(dist(o.a, o.b) * 0.75, 1.2, 2.4)) }
+    })
+    const tint = HO.accentRGB()   // the heat map glows in the accent colour (follows an own Pro colour)
+    const key = JSON.stringify([W, H, walls, openings.map(o => [o.type, o.a, o.b, o.side]), src, tint])
+    let canvas = heatMemo.get(key)
+    if (!canvas) {
+      canvas = heatCanvas(W, H, walls, openings, faces.map(f => f.poly), src, tint)
+      if (heatMemo.size > 7) heatMemo.delete(heatMemo.keys().next().value)
+      heatMemo.set(key, canvas)
+    }
+    return { key, canvas, width: W, height: H, cold }
+  }
+  // Compute the image of heatImage: heat spreads from the sources through the rooms, walls stop it.
+  function heatCanvas(W, H, walls, openings, polys, src, tint) {
+    const cs = Math.max(0.08, W / 320), gw = Math.ceil(W / cs), gh = Math.ceil(H / cs), N = gw * gh
+    const cx = i => (i + 0.5) * cs
+    // 1) blocking: outside the rooms, walls; open doors again
+    const blocked = new Uint8Array(N)
+    if (polys.length) {
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+        const p = [cx(x), cx(y)]
+        if (!polys.some(poly => inside(poly, p))) blocked[y * gw + x] = 1
+      }
+    }
+    // Block or release all cells of the heat grid within distance r around a segment (walls, passages).
+    const stamp = (a, b, r, val) => {
+      const x0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) / cs)), x1 = Math.min(gw - 1, Math.ceil((Math.max(a[0], b[0]) + r) / cs))
+      const y0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) / cs)), y1 = Math.min(gh - 1, Math.ceil((Math.max(a[1], b[1]) + r) / cs))
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (project([cx(x), cx(y)], a, b).d < r) blocked[y * gw + x] = val
+    }
+    for (const w of walls) { const f = flatten(w); for (let i = 0; i < f.length - 1; i++) stamp(f[i], f[i + 1], cs * 0.8, 1) }
+    for (const o of openings) if (o.type === 'door' || o.type === 'passage') stamp(o.a, o.b, cs * 1.3, 0)
+    // 2) per thermostat: path distance (Dijkstra on the grid, 8 neighbours, no diagonal through wall corners)
+    //    Per cell: warm = sum (value × proximity), near = sum of the proximity, gap = how far all sources are away
+    //    (product of the fall-off remainders). Proximity = (HEAT_R / path)² – right at a source only it counts. The
+    //    fall-off has a broad shoulder (remainder squared): around the thermostat the full colour of the room stands,
+    //    only further away does it thin out – that way a warm room reads as warm as a whole.
+    const warm = new Float32Array(N), near = new Float32Array(N), gap = new Float32Array(N).fill(1), maxD = HEAT_R * 7
+    const dd = new Float64Array(N)   // Float32 would round when comparing and discard nodes
+    for (const s of src) {
+      dd.fill(Infinity)
+      const heap = []
+      for (const q of s.seeds) {
+        const sx = clamp(Math.floor(q[0] / cs), 0, gw - 1), sy = clamp(Math.floor(q[1] / cs), 0, gh - 1), i0 = sy * gw + sx
+        if (dd[i0] !== 0) { dd[i0] = 0; heap.push([0, i0]) }
+      }
+      const push = (d, i) => { heap.push([d, i]); let c = heap.length - 1; while (c > 0) { const pa = (c - 1) >> 1; if (heap[pa][0] <= heap[c][0]) break; [heap[pa], heap[c]] = [heap[c], heap[pa]]; c = pa } }
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m } } return top }
+      while (heap.length) {
+        const [d, i] = pop()
+        if (d > dd[i] || d > maxD) continue
+        const x = i % gw, y = (i / gw) | 0
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue
+          const nx = x + dx, ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue
+          const j = ny * gw + nx
+          if (blocked[j]) continue
+          if (dx && dy && (blocked[y * gw + nx] || blocked[ny * gw + x])) continue
+          const nd = d + (dx && dy ? 1.4142 : 1) * cs
+          if (nd < dd[j]) { dd[j] = nd; push(nd, j) }
+        }
+      }
+      for (let i = 0; i < N; i++) {
+        if (dd[i] >= maxD) continue
+        const far = (dd[i] / HEAT_R) ** 2, weight = 1 / (far + 0.02), rest = far / (1 + far)
+        warm[i] += s.k * weight; near[i] += weight; gap[i] *= rest * rest
+      }
+    }
+    // 3) image (scaled up softly; the walls lie on top)
+    const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh
+    const ctx = cv.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(gw, gh), px = img.data
+    for (let i = 0; i < N; i++) {
+      // temperature of the place on the scale (0…1) × fall-off: linear up to HEAT_MAX, nothing adds up
+      const a = near[i] ? HEAT_MAX * (warm[i] / near[i]) * (1 - gap[i]) : 0
+      px[i * 4] = tint[0]; px[i * 4 + 1] = tint[1]; px[i * 4 + 2] = tint[2]; px[i * 4 + 3] = Math.round(a * 255)
+    }
+    ctx.putImageData(img, 0, 0)
+    return cv
   }
   const SHADOW_H = 1.2, SHADOW_MAX = 4.5   // shadow length in grid cells: height / tan(sun elevation), capped
   const SHADOW_STEPS = 32
@@ -597,13 +811,169 @@
   const OPEN_LABEL = { door: 'Tür', window: 'Fenster', passage: 'Durchbruch', radiator: 'Heizkörper' }
   const HOME_DEFAULT = 'Wohnung', MAX_MEMBERS = 24
 
+  /* ---------- The frame around the home: title, wind, floor buttons, effects switch, legend and tooltip. One piece for
+     the floor plan and the widget "Spatial" (since 0.45); everything is written only on a change. */
+  const FRAME_HTML = `<div class="fp-tip hidden"></div>
+          <div class="fp-title hidden" aria-live="polite"></div>
+          <div class="fp-wind hidden" role="img"></div>
+          <div class="fp-floornav hidden"></div>
+          <button type="button" class="fp-fxbtn hidden"></button>
+          <div class="fp-legend hidden"><span class="fp-lo"></span><i></i><span class="fp-hi"></span></div>`
+  const effectsHeard = []
+  // Switch the effects of the devices in this browser: every plan and scene on the page follows at once.
+  function setEffects(on) {
+    writePref(EFFECTS_PREF, on)
+    effectsHeard.slice().forEach(fn => fn(!!on))
+  }
+  // Listen to that switch; returns the function that ends it.
+  function onEffects(fn) {
+    effectsHeard.push(fn)
+    return () => { const i = effectsHeard.indexOf(fn); if (i >= 0) effectsHeard.splice(i, 1) }
+  }
+  // Tooltip of a group: its devices with their states.
+  const groupTip = (name, rows) => `<b>${HO.esc(name || 'Gruppe')}</b><div class="muted">${rows.length} Geräte</div>
+            ${rows.map(x => `<div class="mt4">${HO.esc(x.name)} <span class="muted">· ${HO.esc(HO.devState(x))}</span></div>`).join('')}`
+  // Tooltip of a load: its kind, the device it hangs on with that one's state (since 0.29) and its board.
+  function loadTip(l, carrier) {
+    const board = (l.board && HO.memos && HO.memos.board(l.board)) || null, news = board ? HO.memos.unread(board.id) : 0
+    // what is still to do on its board, entry by entry (since 0.37) – at most TIP_OPEN, then how many more
+    const open = board ? HO.memos.openOf(board) : [], TIP_OPEN = 5, kind = (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label
+    const clip = s => s.length > 60 ? s.slice(0, 59) + '…' : s
+    return `<b>${HO.esc(l.name || kind)}</b><div class="muted">Objekt · ${HO.esc(kind)}</div>
+            ${carrier ? `<div class="mt4">an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}</div>` : ''}
+            ${board ? `<div class="mt4">Board: ${HO.esc(board.name)}${news ? ` · ${news} neu` : ''}</div>
+              ${open.length ? `<div class="mt4 muted">${open.length} offen</div>${open.slice(0, TIP_OPEN).map(c => `<div>· ${HO.esc(clip(HO.memos.labelOf(c)))}</div>`).join('')}
+                ${open.length > TIP_OPEN ? `<div class="muted">und ${open.length - TIP_OPEN} weitere</div>` : ''}` : '<div class="muted">nichts offen</div>'}` : ''}
+            ${carrier || board ? '' : '<div class="mt4">nur Symbol</div>'}`
+  }
+  // Tooltip of a device: room, kind, state and what is to know about it.
+  const deviceTip = d => `<b>${HO.esc(d.name)}</b><div class="muted">${HO.esc(d.room)}${d.hub ? '' : ' · ' + HO.esc(HO.kindLabel[d.kind] || 'Gerät')}</div>
+          <div class="mt4">${HO.esc(HO.devState(d))}</div>
+          ${d.battery != null ? `<div class="${HO.lowBattery(d) ? '' : 'muted'}" style="${HO.lowBattery(d) ? 'color:var(--warn)' : ''}">Batterie ${d.battery} %</div>` : ''}
+          ${!d.online && d.status_detail ? `<div class="muted">${HO.esc(String(d.status_detail).slice(0, 70))}</div>` : ''}
+          ${d.last_seen ? `<div class="muted">Zuletzt gesehen ${HO.relTime(d.last_seen)}</div>` : ''}`
+  /* The edges of a widget (w × h pixels) its frame needs, so that nothing of it covers a home of the proportions bw : bh:
+     either a row at the bottom (`row`: the floor buttons lie side by side) or the two sides – whichever leaves the home
+     larger. In a narrow row (`slim`) the buttons stand without the name of the floor, the title names it.
+     has = {nav: short name of the floor or '', heat}. */
+  function framePad(w, h, bw, bh, has) {
+    const fx = !!HO.weatherFx, side = has.nav ? clamp(has.nav.length * 7 + 28, 50, 122) : 8
+    const row = { top: 44, right: 8, bottom: fx || has.nav ? 50 : has.heat ? 38 : 8, left: 8, row: true, slim: !!has.nav && w < 340 }
+    const col = { top: 44, right: side, bottom: has.heat ? 38 : 8, left: fx ? 52 : 8, row: false }
+    const scale = p => Math.min((w - p.left - p.right) / bw, (h - p.top - p.bottom) / bh)
+    return h >= 160 && scale(col) >= scale(row) ? col : row
+  }
+  // Take hold of the frame in `wrap` (holds FRAME_HTML); step(±1) = change the floor. Returns its writers.
+  function homeFrame(wrap, step) {
+    const part = name => wrap.querySelector('.fp-' + name), last = {}
+    const title = part('title'), wind = part('wind'), nav = part('floornav'), fxBtn = part('fxbtn'), legend = part('legend'), tip = part('tip')
+    // Has this part changed since it was written?
+    const fresh = (name, key) => last[name] !== key && ((last[name] = key), true)
+    // the buttons are no part of the plan: neither a tap on it nor the start of a gesture
+    for (const box of [nav, fxBtn]) box.addEventListener('pointerdown', e => e.stopPropagation())
+    nav.addEventListener('click', e => {
+      e.stopPropagation()
+      const button = e.target.closest('[data-floorstep]')
+      if (button && !button.disabled) step(+button.dataset.floorstep)
+    })
+    // lamp light and sound waves (since 0.30), the same preference as the button "Effekte" of the classic home page
+    fxBtn.addEventListener('click', e => {
+      e.stopPropagation()
+      const on = fxBtn.getAttribute('aria-pressed') !== 'true'
+      setEffects(on)
+      HO.toast(on ? 'Effekte an' : 'Effekte aus')
+    })
+    return {
+      // Bubble top left: the home with the average of its room temperatures, or a room {name, temp} with its own; null
+      // = none. `at` = where the plan lies in its frame (classic view).
+      title(home, temps, room, at) {
+        const ts = (temps || []).filter(v => v != null), t = room ? room.temp : ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null
+        const name = room ? room.name : home
+        const html = home == null ? '' : `<b>${HO.esc(name)}${t != null ? ':' : ''}</b>${t != null ? `<span>${room ? '' : 'Ø '}${HO.temp(t)}C</span>` : ''}`
+        if (!fresh('title', [html, !!room, at ? at.left + '/' + at.top : ''].join('|'))) return
+        title.classList.toggle('hidden', !html)
+        if (!html) return
+        if (at) { title.style.left = (at.left + 10) + 'px'; title.style.top = (at.top + 10) + 'px' }
+        title.classList.toggle('room', !!room)
+        title.innerHTML = html
+      },
+      /* Wind arrow top right (since 0.20.1, only with weather effects): shows where the wind blows to, `turn` = degrees
+         the plan stands turned on the screen (its north, the camera). Next to it the speed. With `outside` (view "Home",
+         since 0.35.2) the same arrow is written into that element – the line of the weather – and the pill stays hidden. */
+      wind(fx, turn, at, outside) {
+        const box = outside || wind
+        const kmh = fx ? Math.round(typeof fx.wind_kmh === 'number' ? fx.wind_kmh : (fx.wind || 0) * 80) : 0
+        const on = !!fx && typeof fx.wind_dir === 'number' && kmh >= 1
+        const from = on ? ((Math.round(fx.wind_dir) % 360) + 360) % 360 : 0
+        wrap.classList.toggle('has-wind', on && !outside)
+        if (!fresh('wind', on ? [from, kmh, turn, at ? at.left + '/' + at.top + '/' + at.width + '/' + at.frame : ''].join('|') : '')) return
+        box.classList.toggle('hidden', !on)
+        if (!on) return
+        if (at) { box.style.right = (at.frame - at.left - at.width + 10) + 'px'; box.style.top = (at.top + 10) + 'px' }
+        if (fresh('windText', from + '|' + kmh)) {
+          const label = `Wind aus ${COMPASS[Math.round(from / 22.5) % 16]} mit ${kmh} km/h – der Pfeil zeigt, wohin er weht`
+          box.setAttribute('title', label); box.setAttribute('aria-label', label)
+          box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6.5 10.5 12 5l5.5 5.5"/></svg><span>${kmh} km/h</span>`
+        }
+        // wind_dir = where the wind comes from; the arrow points the opposite way
+        box.querySelector('svg').style.transform = `rotate(${from + 180 + turn}deg)`
+      },
+      // Legend of the heat map, with the same scale as the image.
+      legend(on, range) {
+        const s = heatScale(range), lo = Math.round(s[0]) + '°', hi = Math.round(s[1]) + '°'
+        if (!fresh('legend', [!!on, lo, hi].join('|'))) return
+        legend.classList.toggle('hidden', !on)
+        legend.querySelector('.fp-lo').textContent = lo
+        legend.querySelector('.fp-hi').textContent = hi
+      },
+      // Buttons to change the floor: {label, short, up, down} = the floor shown and whether there is one above and below.
+      nav(f) {
+        if (!fresh('nav', f ? [f.label, f.short, !!f.up, !!f.down].join('|') : '')) return
+        nav.classList.toggle('hidden', !f)
+        if (!f) return
+        const button = (d, name, on) => `<button type="button" data-floorstep="${d}" title="${name}" aria-label="${name}" ${on ? '' : 'disabled'}>${HO.icon('chevron', 'sm')}</button>`
+        nav.innerHTML = `${button(1, 'Ein Stockwerk nach oben', f.up)}<span title="${HO.esc(f.label)}">${HO.esc(f.short)}</span>${button(-1, 'Ein Stockwerk nach unten', f.down)}`
+      },
+      // The effects switch: shown or not, on or off.
+      effects(show, on) {
+        if (!fresh('effects', show ? (on ? 'on' : 'off') : '')) return
+        fxBtn.classList.toggle('hidden', !show)
+        if (!show) return
+        const label = 'Effekte der Geräte: Licht der Lampen und Schallwellen der Lautsprecher'
+        fxBtn.classList.toggle('on', on)
+        fxBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
+        fxBtn.setAttribute('title', label); fxBtn.setAttribute('aria-label', label)
+        fxBtn.innerHTML = HO.icon('sparkle', 'sm')
+      },
+      // Tooltip over the point (x, y) of the frame; without a text it closes. In a widget (`inside`) it stays within the
+      // tile: below the point where there is no room above it.
+      tip(html, x, y, inside) {
+        tip.classList.toggle('hidden', !html)
+        if (!html) return
+        tip.innerHTML = html
+        const half = inside ? tip.offsetWidth / 2 + 6 : 0, w = wrap.clientWidth
+        tip.classList.toggle('below', !!inside && y - tip.offsetHeight - 14 < 0)
+        tip.style.left = (inside ? clamp(x, half, Math.max(half, w - half)) : x) + 'px'; tip.style.top = y + 'px'
+      },
+      // Lay the parts out as framePad() decided.
+      place(pad) {
+        wrap.classList.toggle('fp-row', !!pad.row)
+        wrap.classList.toggle('fp-slim', !!pad.slim)
+      }
+    }
+  }
+
   // The devices of a plan plus the markers of the hubs (since 0.40, HO.hubs): they are placed like devices.
   const withHubs = list => (list || []).filter(d => !d.hub).concat(HO.hubs ? HO.hubs.rows() : [])
 
   HO.floorplan = {
-    computeFaces, assign, heatScale, floorsOf, turnPlan, flatten, castSegments,
+    computeFaces, assign, heatScale, floorsOf, turnPlan, flatten, castSegments, heatImage, soundOf,
     // Are the effects of the devices (lamp light, sound waves – button "Effekte") switched on in this browser?
-    effectsOn: () => readPref(EFFECTS_PREF, true),
+    effectsOn: () => readPref(EFFECTS_PREF, true), setEffects, onEffects,
+    // The frame around the home, shared with the widget "Spatial" (since 0.45).
+    FRAME_HTML, homeFrame, framePad, deviceTip, groupTip, loadTip,
+    // The name of the home for that frame: with several floors it names the floor shown, in a small tile (`slim`) only that.
+    homeTitle: (plan, floor, several, slim) => several && slim ? floor : (plan.home_name || HOME_DEFAULT) + (several ? ' · ' + floor : ''),
     // Is anything drawn on any floor of this stored plan?
     hasWalls: plan => floorsOf(plan).some(f => (f.walls || []).length > 0),
     // The device groups and the rooms of all floors of a stored plan.
@@ -615,8 +985,10 @@
       Object.assign({}, l, { kind_label: (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label, floor_label: f.label })))),
     // How a load shines while its device is on, as the plan draws it (since 0.44.0 also for the view "Spatial"):
     // {rgb (its white tone or colour), brightness (per cent), effect (of its kind: a string of lights twinkles, candles
-    // flicker)} – null for a kind that gives no light.
+    // flicker)} – null for a kind that gives no light. An entry drawn as a symbol that glows (an aquarium) shines in its
+    // own colour or tone, else in the accent; whoever draws that light dims it (GLOW_FAINT).
     loadLight(l) {
+      if (l && isTank(l)) return { rgb: l.color || l.tone ? loadRgb(l) : HO.hexToRgb(getComputedStyle(document.documentElement).getPropertyValue('--accent-text').trim()), brightness: 100, effect: null }
       const kind = LOAD_KINDS[l && l.kind] || LOAD_KINDS.lamp
       return l && kind.light ? { rgb: loadRgb(l), brightness: loadBrightness(l), effect: kind.effect || null } : null
     },
@@ -800,7 +1172,7 @@
         settleLive()
         st.plan.floor = floor; st.floorId = floor.id
         st.sel = null; st.msel = []; st.armed = null; st.draft = null; st.drag = null; st.focus = null; st.hl = null
-        tip.classList.add('hidden')
+        pills.tip()
         render()
         if (opts.onFloor) opts.onFloor(floor.id)
         return true
@@ -854,7 +1226,7 @@
         const target = levels().find(f => f.id === floorId), here = st.plan.floor, pos = posOf(id)
         if (!target || target === here || !pos) return
         const entry = { x: pos.x, y: pos.y }, stored = here.devices[id] || {}
-        // (the height of a lamp, since 0.42.0 – set in the view "Spatial" – goes along)
+        // (the height above the floor, since 0.42.0 – set in the view "Spatial" – goes along)
         for (const key of ['furniture', 'size', 'rot', 'stretch', 'height']) if (stored[key] != null) entry[key] = stored[key]
         for (const f of levels()) removeFrom(f, id)
         target.devices[id] = entry
@@ -869,7 +1241,7 @@
       // The areas of the plan – recomputed only if the walls have changed.
       const faces = () => {
         const key = JSON.stringify(st.plan.walls)
-        if (faceCache.key !== key) faceCache = { key, faces: computeFaces(st.plan.walls) }
+        if (faceCache.key !== key) faceCache = { key, faces: facesOf(st.plan.walls) }
         return faceCache.faces
       }
       const layout = () => assign(faces(), st.plan.rooms)
@@ -881,25 +1253,15 @@
          Several devices can hang on one element (since 0.24.3, at most MAX_DOCKED) – a window with its contact and its
          shutter, a radiator with two thermostats. Stored: `device_id` = the first one (as before), `extra_ids` = the
          further ones. A device hangs on at most one element. */
-      const isContact = d => !!d && d.kind !== 'cover' && (d.kind === 'contact' || d.open != null)
       const dockTypes = d => !d ? [] : d.kind === 'thermostat' ? ['radiator'] : (d.kind === 'cover' || isContact(d)) ? ['window', 'door'] : []
-      const dockedIds = o => (o.device_id ? [o.device_id] : []).concat(o.extra_ids || [])
       const setDocked = (o, ids) => { o.device_id = ids[0] || null; if (ids.length > 1) o.extra_ids = ids.slice(1); else delete o.extra_ids }
       const dockedTo = id => st.plan.openings.find(o => dockedIds(o).includes(id))
       // Detach a device from its element (`except` = the element it should stay on).
       const undock = (id, except) => { for (const o of st.plan.openings) if (o !== except && dockedIds(o).includes(id)) setDocked(o, dockedIds(o).filter(x => x !== id)) }
       // The docked devices of an element that the home knows, as device rows.
       const dockedDevices = (o, db) => dockedIds(o).map(id => db[id]).filter(Boolean)
-      // room side of a window from the geometry (independent of drawing direction and stored side):
-      // 1/-1 = the room lies left/right of the edge a→b, null = both sides/no room (interior window) -> the stored side applies
-      function roomSideOf(o) {
-        const L = dist(o.a, o.b) || 1, m = midOf(o.a, o.b), n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L]
-        const fs = faces(), at = k => fs.some(f => inside(f.poly, [m[0] + n[0] * k, m[1] + n[1] * k]))
-        const pos = at(0.4), neg = at(-0.4)
-        return pos === neg ? null : pos ? 1 : -1
-      }
-      // side an element points "inwards" to: windows always open into the room, otherwise the chosen side
-      const baseSide = o => (o.type === 'window' ? roomSideOf(o) : null) || o.side
+      // the sides of an opening on the floor shown (openingSide, innerSide)
+      const roomSideOf = o => openingSide(o, faces()), baseSide = o => innerSide(o, faces())
       // t = Position entlang des Elements (0…1), off = Abstand ins Rauminnere
       function dockPoint(o, off = 0.55, t = 0.5) {
         const sd = baseSide(o), L = dist(o.a, o.b) || 1, n = [-(o.b[1] - o.a[1]) / L * sd, (o.b[0] - o.a[0]) / L * sd]
@@ -941,7 +1303,7 @@
       function slideDock(id, o, p, free) {
         const entry = st.plan.devices[id]
         if (!entry) return
-        const L = dist(o.a, o.b) || 1, u = 1 / st.ppu, r = clamp(st.ppu * 0.6, 8, 15) * u * DOT
+        const L = dist(o.a, o.b) || 1, u = 1 / st.ppu, r = nodePx(st.ppu) * u * DOT
         const inset = Math.min(0.5, (r + 2 * u) / L), grab = Math.max(r * 1.6, 0.2) / L
         let t = clamp(project(p, o.a, o.b).t, 0, 1)
         if (!free) {
@@ -1007,11 +1369,14 @@
         }
         return new Map(list.map(e => [e.id, e]))
       }
+      // The first place of a device: a computer stands there as its plan symbol, everything else as a node.
+      const freshPlace = id => (devById()[id] || {}).kind === 'computer' && HO.can('custom_appearance') ? { furniture: 'computer' } : {}
       // Put a device on the plan (tap after selecting or by drag & drop from the list); docks if close enough
       function placeDevice(id, p) {
+        const fresh = freshPlace(id)
         claim(id)
         const nd = nearestDock(devById()[id], p), mt = !nd && mergeTarget(id, p)
-        st.plan.devices[id] = { x: r3(p[0]), y: r3(p[1]) }
+        st.plan.devices[id] = Object.assign(fresh, { x: r3(p[0]), y: r3(p[1]) })
         if (nd) dock(id, nd.o)
         else if (mt) return mergeInto(id, mt)
         st.sel = { type: 'dev', id }
@@ -1043,12 +1408,15 @@
       const loadIcon = l => (l.icon && HO.iconPaths[l.icon] ? l.icon : (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).icon)
       // Devices a load can hang on: everything ComfyOS switches on and off (plug, switching actuator, lamp), by name.
       const carriers = () => st.devices.filter(d => HO.caps.has(d, 'on', true)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'))
-      // The entry of a selection {type, id} whose plan symbol can be scaled and turned: a free device or a load – read
+      // The entry of a selection {type, id} whose symbol can be chosen: a free device, a load or a group – read
       // anew every time (fresh data from the server replaces the plan during a drag).
       const symEntryOf = sel => !sel ? null : sel.type === 'dev' ? (dockedTo(sel.id) ? null : st.plan.devices[sel.id] || null)
-        : sel.type === 'load' ? loadById(sel.id) : null
+        : sel.type === 'load' ? loadById(sel.id) : sel.type === 'group' ? groupById(sel.id) || null : null
+      // May the symbol of this entry be scaled and turned? For a group that belongs to Pro ("Gerätedarstellung"); one that
+      // already is stays editable.
+      const scalable = e => !!symKey(e) && (!e.members || HO.can('custom_appearance') || SYM_FIELDS.some(key => e[key] != null))
       // The same for the single selection: what frame, handles and panel scale and turn.
-      const symEntry = () => st.msel.length ? null : symEntryOf(st.sel)
+      const symEntry = () => { const e = st.msel.length ? null : symEntryOf(st.sel); return e && scalable(e) ? e : null }
       // Tool "Objekt" (before 0.35.1 "Verbraucher"): a new lamp at the tapped place – with the plan symbol of its kind
       // where symbols are allowed (Pro "Gerätedarstellung"), otherwise as a bubble. It is selected at once, the panel asks
       // what it hangs on. With a board (dropped on empty space, since 0.35.1) it is an appliance with the board's name
@@ -1101,7 +1469,7 @@
 
       /* ---------- Groups (like folders): drag a device onto a device or a group */
       function mergeTarget(id, p) {
-        const R = clamp(st.ppu * 0.6, 8, 15) / st.ppu, db = devById()
+        const R = nodePx(st.ppu) / st.ppu, db = devById()
         let best = null
         for (const g of st.plan.groups) { const dd = dist(p, [g.x, g.y]); if (dd < R * 1.6 && (!best || dd < best.d)) best = { type: 'group', id: g.id, d: dd } }
         for (const [oid, q] of Object.entries(st.plan.devices)) {
@@ -1198,29 +1566,18 @@
       }
 
       el.innerHTML = `<div class="fp-tools hidden"></div>
-        <div class="fp-wrap view${cam ? ' cam' : ''}${cam && opts.embed ? ' embed' : ''}${still ? ' still' : ''}"><svg class="fp-svg" xmlns="http://www.w3.org/2000/svg"></svg><div class="fp-tip hidden"></div>
-          <div class="fp-title hidden" aria-live="polite"></div>
-          <div class="fp-wind hidden" role="img"></div>
-          <div class="fp-floornav hidden"></div>
-          <button type="button" class="fp-fxbtn hidden"></button>
-          <div class="fp-legend hidden"><span class="fp-lo"></span><i></i><span class="fp-hi"></span></div></div>
+        <div class="fp-wrap view${cam ? ' cam' : ''}${cam && opts.embed ? ' embed' : ''}${still ? ' still' : ''}"><svg class="fp-base" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg><svg class="fp-svg" xmlns="http://www.w3.org/2000/svg"></svg>${FRAME_HTML}</div>
         <div class="fp-hintbar hidden"></div>
         <div class="fp-tray hidden"></div>
         <div class="fp-side hidden"></div>`
       const tools = el.querySelector('.fp-tools'), wrap = el.querySelector('.fp-wrap'),
-        svg = el.querySelector('svg'), tip = el.querySelector('.fp-tip'), side = el.querySelector('.fp-side'),
-        trayBox = el.querySelector('.fp-tray'), hintBar = el.querySelector('.fp-hintbar'), floorNav = el.querySelector('.fp-floornav'), fxBtn = el.querySelector('.fp-fxbtn')
+        svg = el.querySelector('.fp-svg'), base = el.querySelector('.fp-base'), side = el.querySelector('.fp-side'),
+        trayBox = el.querySelector('.fp-tray'), hintBar = el.querySelector('.fp-hintbar')
+      const pills = homeFrame(wrap, direction => stepFloor(direction))
       // editor: where across the plan the last press went (0 left … 1 right) – the panel of the selection floats over
       // the plan and takes the other side, so that it never covers what was just chosen
       let pressAt = 0, panelFor = ''
       wrap.addEventListener('pointerdown', e => { const r = wrap.getBoundingClientRect(); pressAt = (e.clientX - r.left) / (r.width || 1) }, true)
-      // the buttons of the floor change are no part of the plan: neither a tap on the plan nor the start of a gesture
-      floorNav.addEventListener('pointerdown', e => e.stopPropagation())
-      floorNav.addEventListener('click', e => {
-        e.stopPropagation()
-        const button = e.target.closest('[data-floorstep]')
-        if (button && !button.disabled) stepFloor(+button.dataset.floorstep)
-      })
       let downType = 'mouse'   // pointer of the last press on the plan in the editor: a long press of a finger is no right click
       // Right-click in the editor: while drawing it cancels the draft (since 0.30, wish of the operator) – a wall, a
       // stair, an opening or a deck in the making disappears. Otherwise it opens the menu of what lies under the
@@ -1264,36 +1621,20 @@
           { label: gridSnap ? 'Raster ausschalten' : 'Raster einschalten', icon: 'grid', onClick: act('gridsnap') },
           { label: 'Einstellungen', icon: 'settings', onClick: act('plansettings') }]
       }
-      // the effects switch in the frame of the floor plan widget (since 0.30): lamp light and sound waves, the same
-      // preference as the button "Effekte" of the classic home page (ho.fpEffects)
-      fxBtn.addEventListener('pointerdown', e => e.stopPropagation())
-      fxBtn.addEventListener('click', e => {
-        e.stopPropagation()
-        st.effects = !st.effects
-        writePref(EFFECTS_PREF, st.effects)
-        renderEffectsBtn()
-        syncFx()
-        HO.toast(st.effects ? 'Effekte an' : 'Effekte aus')
-      })
+      // the switch "Effekte", wherever on the page it was pressed
+      const effectsOff = onEffects(on => { st.effects = on; renderEffectsBtn(); syncFx() })
       // Show the switch only as a widget – the classic view and the full screen have buttons of their own
       // (same condition as there: the effects module is loaded). Written only on a change.
-      function renderEffectsBtn() {
-        const show = !!(cam && opts.embed) && !st.editing && !!HO.weatherFx
-        const key = show ? (st.effects ? 'on' : 'off') : ''
-        if (key === st.fxBtnKey) return
-        st.fxBtnKey = key
-        fxBtn.classList.toggle('hidden', !show)
-        if (!show) return
-        const label = 'Effekte der Geräte: Licht der Lampen und Schallwellen der Lautsprecher'
-        fxBtn.classList.toggle('on', st.effects)
-        fxBtn.setAttribute('aria-pressed', st.effects ? 'true' : 'false')
-        fxBtn.setAttribute('title', label); fxBtn.setAttribute('aria-label', label)
-        fxBtn.innerHTML = HO.icon('sparkle', 'sm')
-      }
+      function renderEffectsBtn() { pills.effects(!!(cam && opts.embed) && !st.editing && !!HO.weatherFx, st.effects) }
 
       /* ---------- Display */
       // Write an attribute only if it changes – even writing the same value can trigger a repaint
       const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
+      /* The plan is drawn in three layers: `base` (shadow, decks, floors, heat, data lines – nothing to tap), the canvas of
+         the effects above it, and `svg` with everything that stands on the floor or can be tapped. Light so falls on the
+         floors and never on a wall, a device or a name. Size, section and the transform of a gesture are always set on both. */
+      const setBoth = (name, value) => { setAttr(base, name, value); setAttr(svg, name, value) }
+      const moveBoth = transform => { base.style.transform = transform; svg.style.transform = transform }
       /* Where the SVG lies in its frame (title and wind arrow sit at its corners). Measured only when it can have moved
          (since 0.30.3): new size of the frame or of the drawing surface, editor on or off – never with a live message.
          Reading it right after the SVG was rewritten made the browser lay the page out in the middle of every update. */
@@ -1340,8 +1681,8 @@
         st.viewW = st.editing ? W : Math.max(W, cw / base)
         const dim = (st.viewW * base).toFixed(0) + 'x' + (H * base).toFixed(0) + (st.editing ? 'e' : 'v')
         if (dim !== st.dim || st.editing) { st.dim = dim; place = null }   // the surface changed: measure its place anew
-        setAttr(svg, 'width', (st.viewW * base).toFixed(0))
-        setAttr(svg, 'height', (H * base).toFixed(0))
+        setBoth('width', (st.viewW * base).toFixed(0))
+        setBoth('height', (H * base).toFixed(0))
         wrap.classList.toggle('zoomed', st.zoom > 1.001 && !st.editing)
         applyZoomBox()
       }
@@ -1355,20 +1696,25 @@
       function applyZoomBox() {
         const { width: W, height: H } = st.plan, vw = (st.viewW || W) / st.zoom, vh = H / st.zoom
         st.zc = clampCentre(st.zc || [W / 2, H / 2])
-        setAttr(svg, 'viewBox', `${r3(st.zc[0] - vw / 2)} ${r3(st.zc[1] - vh / 2)} ${r3(vw)} ${r3(vh)}`)
+        setBoth('viewBox', `${r3(st.zc[0] - vw / 2)} ${r3(st.zc[1] - vh / 2)} ${r3(vw)} ${r3(vh)}`)
       }
 
       /* ---------- Camera: zoom 0.8× to 8× of the overall view; at most a quarter of the screen may be empty next to the plan */
       const FIT_MARGIN = 0.9, TURN_GAIN = 1.08
+      // What the frame of the widget shows besides title and effects switch.
+      const frameHas = () => ({ nav: navShown() ? floorShort(st.plan.floor) : '', heat: heatOn() })
       // What the overall view has to show and where (since 0.31): the whole area, or with `fitContent` what is drawn plus
       // FIT_MARGIN cells – inside the frame without the edges that controls cover (`pad`). Returns the box in plan
       // units, the free width and height in pixels and the pad.
       function fitBox() {
-        const at = frameOf(), raw = typeof opts.pad === 'function' ? opts.pad() : opts.pad
-        const pad = Object.assign({ top: 0, right: 0, bottom: 0, left: 0 }, raw || {})
+        const at = frameOf()
         const cw = Math.max(200, at.w || window.innerWidth), ch = Math.max(200, at.h || window.innerHeight)
-        const box = opts.fitContent ? contentBox() : { x: 0, y: 0, w: st.plan.width, h: st.plan.height }
-        const m = opts.fitContent ? FIT_MARGIN : 0
+        const snug = opts.fitContent || opts.embed
+        const box = snug ? contentBox() : { x: 0, y: 0, w: st.plan.width, h: st.plan.height }
+        const m = snug ? FIT_MARGIN : 0
+        // a widget leaves the edges free that its frame needs
+        const raw = opts.pad ? (typeof opts.pad === 'function' ? opts.pad() : opts.pad) : opts.embed ? framePad(cw, ch, box.w + 2 * m, box.h + 2 * m, frameHas()) : null
+        const pad = Object.assign({ top: 0, right: 0, bottom: 0, left: 0 }, raw)
         return { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m, pad, cw, ch,
           fw: Math.max(80, cw - pad.left - pad.right), fh: Math.max(80, ch - pad.top - pad.bottom) }
       }
@@ -1383,9 +1729,11 @@
       // Size the camera view: measure the frame, fit the overall view and keep the zoom level when the frame changes.
       function sizeCam() {
         const b = fitBox()
+        if (opts.embed) pills.place(b.pad)
+        if (still) cam.s = 0        // nobody moves it: always the overall view
         cam.cw = b.cw
         cam.ch = b.ch
-        const fit = Math.min(b.fw / b.w, b.fh / b.h) * (opts.fitContent ? 1 : 0.9)
+        const fit = Math.min(b.fw / b.w, b.fh / b.h) * (opts.fitContent || opts.embed ? 1 : 0.9)
         if (!cam.s) {
           // the middle of what is shown lies in the middle of the free part of the frame
           cam.s = fit
@@ -1396,7 +1744,7 @@
         cam.fit = fit
         clampCam()
         st.ppu = cam.s
-        setAttr(svg, 'width', '100%'); setAttr(svg, 'height', '100%')
+        setBoth('width', '100%'); setBoth('height', '100%')
         applyBox()
       }
       // Limit the camera of the full screen: zoom 0.8 to 8 times the overall view, at most a quarter of the screen empty
@@ -1419,7 +1767,7 @@
       // Write the section of the full screen as the viewBox; dot grid and resting weather image follow.
       function applyBox() {
         const vw = cam.cw / cam.s, vh = cam.ch / cam.s, x = cam.cx - vw / 2, y = cam.cy - vh / 2
-        setAttr(svg, 'viewBox', `${x.toFixed(3)} ${y.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`)
+        setBoth('viewBox', `${x.toFixed(3)} ${y.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`)
         moveDots()
         // the weather image is laid over the whole area the camera can reach from here (placeFx); a calm image
         // follows the camera, a running animation draws anyway
@@ -1435,12 +1783,12 @@
       const PULSE_FPS = HO.perf.low ? 4 : HO.perf.unlimited ? 30 : 8     // "Voll": 30, not 60 (0.31.2) – every beat repaints the SVG
       const pulse = {
         timer: 0,
-        step() { if (!live && !document.hidden) { try { svg.setCurrentTime(performance.now() / 1000) } catch (err) { } } },
+        step() { if (!live && !document.hidden) { try { base.setCurrentTime(performance.now() / 1000) } catch (err) { } } },
         // After a rebuild: if there are animations in the SVG, pause their clock and start the own tick – otherwise end
         // the tick.
         sync() {
-          const needed = !!svg.querySelector('animate') && typeof svg.pauseAnimations === 'function'
-          if (needed) { try { svg.pauseAnimations() } catch (err) { } }
+          const needed = !!base.querySelector('animate') && typeof base.pauseAnimations === 'function'
+          if (needed) { try { base.pauseAnimations() } catch (err) { } }
           if (needed && !this.timer) this.timer = setInterval(() => this.step(), 1000 / PULSE_FPS)
           else if (!needed && this.timer) this.stop()
         },
@@ -1476,7 +1824,7 @@
         if (live) return
         live = { from: look(), dirty: false, mask: null, shift: null }
         wrap.classList.add('fp-moving')
-        tip.classList.add('hidden')
+        pills.tip()
         pinFx()
       }
       /* Fix the weather image to the state painted just now: its building outline (live.mask) holds until it is redrawn.
@@ -1490,7 +1838,7 @@
       }
       // Remove the transform of the gesture from plan and weather image.
       function clearTransforms() {
-        svg.style.transform = ''
+        moveBoth('')
         const cv = fxCanvas()
         if (cv) cv.style.transform = ''
       }
@@ -1509,7 +1857,7 @@
           if (st.fxView) st.fxView.follow(true)   // the image for the freshly painted section, in this frame
           return
         }
-        svg.style.transform = `translate(${t.tx.toFixed(1)}px, ${t.ty.toFixed(1)}px) scale(${t.k.toFixed(4)})`
+        moveBoth(`translate(${t.tx.toFixed(1)}px, ${t.ty.toFixed(1)}px) scale(${t.k.toFixed(4)})`)
         // the weather image covers the whole frame, the SVG can lie offset in it – hold on to the same point
         // (the canvas begins fxOver pixels outside the frame, its own origin moves with the scale too)
         const over = st.fxOver || NO_OVER
@@ -1536,32 +1884,13 @@
         if (st.fxView) st.fxView.gesture(false)   // only now: the new section stands, the weather image reads it fresh
       }
       /* ---------- Title top left: the home with its average, on pointing/tapping the room with its temperature */
-      const tC = t => HO.temp(t) + 'C'
       // Bubble top left: the home with its average temperature, on pointing or tapping the room with its
       // temperature.
       function renderTitle() {
-        const box = el.querySelector('.fp-title')
-        box.classList.toggle('hidden', st.editing || !st.plan.walls.length)
-        if (st.editing) return
+        if (st.editing || !st.plan.walls.length) return pills.title(null)
         const rb = roomById(), tempOf = r => { const i = rb[roomKey(r)]; return i && i.temperature != null ? i.temperature : null }
         const r = st.focus && st.plan.rooms.find(x => x.id === st.focus)
-        let name, t
-        if (r) { name = roomLabel(r); t = tempOf(r) }
-        else {
-          const ts = st.plan.rooms.map(tempOf).filter(v => v != null)
-          // with several floors the title names the floor shown, the average is the one of its rooms
-          name = (st.plan.home_name || HOME_DEFAULT) + (levels().length > 1 ? ' · ' + floorLabel(st.plan.floor) : '')
-          t = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null
-        }
-        const at = cam ? null : placeOf()
-        const html = `<b>${HO.esc(name)}${t != null ? ':' : ''}</b>${t != null ? `<span>${r ? '' : 'Ø '}${tC(t)}</span>` : ''}`
-        // written only on a change (since 0.30.3) – it runs with every live message
-        const key = [html, !!r, at ? at.left + '/' + at.top : ''].join('|')
-        if (key === st.titleKey) return
-        st.titleKey = key
-        if (at) { box.style.left = (at.left + 10) + 'px'; box.style.top = (at.top + 10) + 'px' }
-        box.classList.toggle('room', !!r)
-        box.innerHTML = html
+        pills.title(HO.floorplan.homeTitle(st.plan, floorLabel(st.plan.floor), levels().length > 1, wrap.classList.contains('fp-slim')), st.plan.rooms.map(tempOf), r ? { name: roomLabel(r), temp: tempOf(r) } : null, cam ? null : placeOf())
       }
       // Highlighted room (pointed at or tapped): as a class on the finished SVG, not in the markup – otherwise the
       // image would count as changed on every change and would be rebuilt
@@ -1570,6 +1899,31 @@
           const id = g.dataset.id
           g.classList.toggle('hl', !st.editing && !!id && (id === st.hl || id === st.focus))
         })
+      }
+      /* Names of the devices: all are in the markup (they stay readable for screen readers), a class hides those without
+         room (namesThatFit). Decided anew only when places, sizes, names, marks, the choice or the scale changed – not
+         when a device merely switches, and not while something is dragged in the editor. */
+      let named = { key: '', labels: [], shown: new Set() }, pointed = null
+      // Take in the names and nodes of this drawing and decide anew if needed.
+      function fitNames(labels, blocks) {
+        const key = JSON.stringify([labels.map(l => [l.key, l.x, l.y, l.hw, l.hh, l.fixed]), blocks.map(b => [b.x, b.y, b.hw, b.hh])])
+        if (key !== named.key && !(st.editing && st.drag && st.drag.moved && named.key)) named = { key, labels, shown: namesThatFit(labels, blocks) }
+        markNames()
+      }
+      // Hide the names without room; the one the mouse points at shows, and what it crosses steps back meanwhile.
+      function markNames() {
+        const top = pointed && named.labels.find(l => l.key === pointed)
+        const over = top ? new Set(named.labels.filter(l => l !== top && crosses(l, top)).map(l => l.key)) : null
+        svg.querySelectorAll('.fp-device-name').forEach(text => {
+          const { kind, id } = text.parentNode.dataset, key = kind + ':' + id
+          text.classList.toggle('quiet', !(top && key === pointed) && (!named.shown.has(key) || !!over && over.has(key)))
+        })
+      }
+      // The mouse points at this device, group or load ('kind:id') or at none (null).
+      function pointAt(key) {
+        if (key === pointed) return
+        pointed = key
+        if (st.plan.show_names) markNames()
       }
       // Highlight a room (pointing with the mouse, tapping) or lift the highlight.
       function setFocus(id) {
@@ -1584,20 +1938,72 @@
         return linked ? linked.name : r ? r.name : ''
       }
 
-      // Area of a room as a hit area; the temperature is shown by the heat map, not the fill.
-      function roomSVG({ face, room }, rb, u) {
-        const info = room ? rb[roomKey(room)] : null, t = info ? info.temperature : null
-        const fill = 'rgba(255,255,255,.035)'   // the temperature is shown by the heat map, not the room area
-        // a room inside this one is cut out (evenodd): it is neither filled twice nor hidden under this room's hit area
-        const ring = poly => 'M' + poly.map(p => p.join(' ')).join('L') + 'Z', holes = face.holes || []
-        const d = ring(face.poly) + holes.map(ring).join(''), rule = holes.length ? ' fill-rule="evenodd"' : ''
-        const sel = room && isSel('room', room.id)
-        // the highlight (pointing, tapping) is set by markRooms() – it is deliberately not in the markup, see renderSVG
-        // under the camera the plan lies on the dotted ground of its frame (no sheet since 0.33): the floor of a room
-        // covers it, the dots show only around the house – not in the editor, whose grid is needed inside the rooms
-        const floor = cam && !st.editing ? `<path class="floor" d="${d}"/>` : ''
-        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}"${rule}>${floor}<path class="body" d="${d}" fill="${fill}"/></g>`
+      // The outline of a room as path data; a room inside it is cut out (evenodd): it is neither filled twice nor hidden
+      // under this room's hit area.
+      const ringPath = poly => 'M' + poly.map(p => p.join(' ')).join('L') + 'Z'
+      const roomPath = face => [face.poly].concat(face.holes || []).map(ringPath).join('')
+      const roomRule = face => (face.holes || []).length ? ' fill-rule="evenodd"' : ''
+      // Floor of a room (base layer): it covers the ground, tinted by the temperature of the room – not under the heat map,
+      // which has colours of its own.
+      function floorSVG({ face, room }, rb, heat) {
+        const info = room ? rb[roomKey(room)] : null, t = info && !heat ? info.temperature : null, d = roomPath(face), rule = roomRule(face)
+        return `<path class="fp-ground" d="${d}"${rule}/><path class="fp-floor" d="${d}"${rule}${t != null ? ` fill="rgb(${HO.tempRGB(t).join(',')})" fill-opacity=".11"` : ''}/>`
       }
+      // Area of a room as a hit area. The highlight (pointing, tapping) is set by markRooms() – it is deliberately not in
+      // the markup, see renderSVG.
+      function roomSVG({ face, room }) {
+        const sel = room && isSel('room', room.id)
+        return `<g class="fp-room ${sel ? 'sel' : ''}" data-kind="room" data-id="${HO.esc(room ? room.id : '')}"${roomRule(face)}><path class="body" d="${roomPath(face)}"/></g>`
+      }
+      /* The walls as path data, without the stretches that windows, doors and passages take out of them (a bent wall that
+         has no opening keeps its curve): [{w, d}]. `extra` = an opening that is just being drawn, `solid` = walls run on
+         behind windows (for their light on the floor). */
+      function wallPaths(extra, solid) {
+        const cuts = st.plan.openings.concat(extra || []).filter(o => o.type !== 'radiator' && !(solid && o.type === 'window') && dist(o.a, o.b) > 0.05)
+        return st.plan.walls.map(w => {
+          const near = cuts.filter(o => { const f = flatten(w); return f.some((p, i) => i && project(midOf(o.a, o.b), f[i - 1], p).d < 0.2) })
+          if (!near.length) return { w, d: pathOf(w) }
+          let d = '', at = null
+          for (const q of castSegments([w], near).solid) {
+            d += (at && Math.abs(at[0] - q[0]) + Math.abs(at[1] - q[1]) < 1e-6 ? '' : `M${r3(q[0])} ${r3(q[1])}`) + `L${r3(q[2])} ${r3(q[3])}`
+            at = [q[2], q[3]]
+          }
+          return { w, d }
+        })
+      }
+      // The soft light at the foot of the walls, inside the rooms only: a few wide, faint strokes on each other instead of
+      // a blur. Widths in cells.
+      const WALL_GLOW = [0.12, 0.26, 0.42, 0.6, 0.8, 1.02, 1.26]
+      // Draw it (base layer; economical devices: none).
+      function wallGlowSVG(lay) {
+        if (!lay.length || HO.perf.low) return ''
+        const d = wallPaths(null, true).map(x => x.d).join('')
+        return `<defs><clipPath id="${ns}rooms"><path d="${lay.map(it => ringPath(it.face.poly)).join('')}"/></clipPath></defs>
+          <g class="fp-wallglow" clip-path="url(#${ns}rooms)">${WALL_GLOW.map(g => `<path d="${d}" stroke-width="${g}"/>`).join('')}</g>`
+      }
+      /* The data lines of the view "Spatial" on the floor (base layer): quiet, from every device to its hub and on to
+         ComfyOS. The ways come from there (HO.spatial.routes, remembered per plan); a line lights up for a moment when its
+         device reports or is switched (spark). Not in the editor. */
+      function tracesSVG() {
+        if (st.editing || !HO.spatial || !HO.spatial.routes) return ''
+        const ways = HO.spatial.routes({ plan: st.plan, floorId: st.floorId, devices: st.devices })
+        if (!ways) return ''
+        const path = pts => 'M' + pts.map(p => r3(p[0]) + ' ' + r3(p[1])).join('L')
+        return `<g class="fp-traces"><path class="rest" d="${ways.idle.map(path).join('')}"/>${Object.keys(ways.backs).map(id =>
+          `<path class="back" data-trace="${HO.esc(id)}" d="${path(ways.backs[id])}"/>`).join('')}${Object.keys(ways.lines).map(id =>
+          `<path class="way" data-trace="${HO.esc(id)}" d="${path(ways.lines[id])}"/>`).join('')}</g>`
+      }
+      const sparks = {}
+      // Light the data line of a device for a moment (its element keeps the class, the markup stays as it is).
+      function spark(id) {
+        if (sparks[id] || document.hidden || st.editing || !base.querySelector('.fp-traces')) return
+        const lines = Array.prototype.filter.call(base.querySelectorAll('[data-trace]'), e => e.dataset.trace === String(id))
+        if (!lines.length) return
+        lines.forEach(e => e.classList.add('lit'))
+        sparks[id] = setTimeout(() => { delete sparks[id]; lines.forEach(e => e.classList.remove('lit')) }, 700)
+      }
+      const offLive = HO.live.on(m => { if (m && m.id != null) spark(m.id) })
+
       // Label of a room in the editor: name and – if there is room – temperature, in a size fitting the scale.
       function roomTextSVG({ face, room }, rb, u) {
         const info = room ? rb[roomKey(room)] : null, t = info ? info.temperature : null
@@ -1638,18 +2044,17 @@
           for (let k = 1; k < fins; k++) { const q = [a[0] + d[0] * L * k / fins, a[1] + d[1] * L * k / fins]; g += ln(P(q, g0), P(q, g0 + th), 'fin') }
           return g + ln(P(a, g0 + th / 2), P(b, g0 + th / 2), 'hit') + '</g>'
         }
-        g += ln(a, b, 'cut')
         if (o.type === 'passage') {
-          // Durchbruch: Wand offen, kurze Laibungsstriche an beiden Enden
-          const t = 3.2 * u
+          // passage: the wall is open, short strokes at both ends
+          const t = 3 * u
           for (const e of [a, b]) g += ln([e[0] + n[0] * t, e[1] + n[1] * t], [e[0] - n[0] * t, e[1] - n[1] * t], 'jamb')
           return g + ln(a, b, 'hit') + '</g>'
         }
         const cr = (p, q) => (p[0] - a[0]) * (q[1] - a[1]) - (p[1] - a[1]) * (q[0] - a[0])
         if (o.type === 'window') {
-          const off = 2.4 * u, o1 = [n[0] * off, n[1] * off]
-          g += ln([a[0] + o1[0], a[1] + o1[1]], [b[0] + o1[0], b[1] + o1[1]], 'win') + ln([a[0] - o1[0], a[1] - o1[1]], [b[0] - o1[0], b[1] - o1[1]], 'win')
-          g += ln([a[0] + o1[0], a[1] + o1[1]], [a[0] - o1[0], a[1] - o1[1]], 'win') + ln([b[0] + o1[0], b[1] + o1[1]], [b[0] - o1[0], b[1] - o1[1]], 'win')
+          // the pane as a thin frame lying in the wall
+          const off = 2.2 * u, P = (p, k) => `${r3(p[0] + n[0] * k)} ${r3(p[1] + n[1] * k)}`
+          g += `<path class="win" d="M${P(a, off)}L${P(b, off)}L${P(b, -off)}L${P(a, -off)}Z"/>`
           if (contact === 'open') {
             // sash opened into the room (about 45°) with a swing arc
             const S = L * 0.75, ang = Math.PI / 4
@@ -1659,8 +2064,7 @@
           }
         } else if (contact === 'closed') {
           // door closed: the leaf lies in the opening
-          const off = 1.6 * u
-          g += ln([a[0] + n[0] * off, a[1] + n[1] * off], [b[0] + n[0] * off, b[1] + n[1] * off], 'leaf')
+          g += ln(a, b, 'leaf')
         } else {
           // open (the contact reports open) or without a contact: classic door symbol with a swing arc
           const P = [a[0] + n[0] * L, a[1] + n[1] * L]
@@ -1669,107 +2073,11 @@
         return g + ln(a, b, 'hit') + '</g>'
       }
 
-      /* ---------- Heat map: soft, radial glow around every placed thermostat.
-         Colour = measured temperature on the scale of the heating schedule (heatScale), linear: transparent at the lower end
-         of the scale, HEAT_MAX at the upper end – so a room with 17 °C is almost transparent on a scale from 15 to
-         22 °C, even if 17 °C is exactly its set point. Several thermostats do not add up (since 0.20.1):
-         every place gets the mean of its sources weighted by proximity, and only the fall-off with the path through
-         the home thins it out. Walls and windows stop the glow, doors let it through. */
-      const HEAT_R = 3.6     // half-value distance in grid cells (long, soft fall-off)
-      const HEAT_MAX = 0.68  // highest opacity: the warmest places stay restrained, accent outlines stand out
-      const openWindows = () => { const db = devById(); return st.plan.openings.filter(o => o.type === 'window' && dockedDevices(o, db).some(x => isContact(x) && x.online && x.open)) }
-      // Heat image as a small raster image (data URL): heat spreads from radiators and thermostats through the rooms,
-      // walls stop it. Only recomputed if plan or temperatures change.
-      function heatmapURL(lay) {
-        const { width: W, height: H } = st.plan, db = devById()
-        const [lo, hi] = heatScale(st.heatRange), span = hi - lo
-        const k = d => clamp((+d.temperature - lo) / span, 0, 1)
-        const live = d => d && d.kind === 'thermostat' && d.online && d.temperature != null
-        // heat sources: radiators with a docked thermostat (whole width) …
-        // (several thermostats at one radiator: the mean of their temperatures)
-        const warmth = o => { const list = dockedDevices(o, db).filter(live); return list.length ? list.reduce((sum, x) => sum + k(x), 0) / list.length : null }
-        const src = st.plan.openings.filter(o => o.type === 'radiator' && warmth(o) != null).map(o => {
-          const L = dist(o.a, o.b), n = Math.max(2, Math.ceil(L / 0.15)), seeds = []
-          for (let i = 0; i <= n; i++) {
-            const t = i / n, m = [o.a[0] + (o.b[0] - o.a[0]) * t, o.a[1] + (o.b[1] - o.a[1]) * t], q = dockPoint({ ...o, a: m, b: [m[0] + (o.b[0] - o.a[0]) * 1e-3, m[1] + (o.b[1] - o.a[1]) * 1e-3] }, 0.3)
-            seeds.push(q)
-          }
-          return { seeds, k: warmth(o) }
-        })
-        // … and freely placed thermostats (not docked)
-        for (const [id, pos] of Object.entries(st.plan.devices)) {
-          if (live(db[id]) && !dockedTo(id)) src.push({ seeds: [[pos.x, pos.y]], k: k(db[id]) })
-        }
-        const tint = HO.accentRGB()   // the heat map glows in the accent colour (follows an own Pro colour)
-        const key = JSON.stringify([W, H, st.plan.walls, st.plan.openings.map(o => [o.type, o.a, o.b, o.side]), src, st.heatRange, tint])
-        if (st.hm.key === key) return st.hm.url
-        const cs = Math.max(0.08, W / 320), gw = Math.ceil(W / cs), gh = Math.ceil(H / cs), N = gw * gh
-        const cx = i => (i + 0.5) * cs
-        // 1) blocking: outside the rooms, walls; open doors again
-        const blocked = new Uint8Array(N)
-        const polys = lay.map(l => l.face.poly)
-        if (polys.length) {
-          for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-            const p = [cx(x), cx(y)]
-            if (!polys.some(poly => inside(poly, p))) blocked[y * gw + x] = 1
-          }
-        }
-        // Block or release all cells of the heat grid within distance r around a segment (walls, passages).
-        const stamp = (a, b, r, val) => {
-          const x0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) / cs)), x1 = Math.min(gw - 1, Math.ceil((Math.max(a[0], b[0]) + r) / cs))
-          const y0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) / cs)), y1 = Math.min(gh - 1, Math.ceil((Math.max(a[1], b[1]) + r) / cs))
-          for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (project([cx(x), cx(y)], a, b).d < r) blocked[y * gw + x] = val
-        }
-        for (const w of st.plan.walls) { const f = flatten(w); for (let i = 0; i < f.length - 1; i++) stamp(f[i], f[i + 1], cs * 0.8, 1) }
-        for (const o of st.plan.openings) if (o.type === 'door' || o.type === 'passage') stamp(o.a, o.b, cs * 1.3, 0)
-        // 2) per thermostat: path distance (Dijkstra on the grid, 8 neighbours, no diagonal through wall corners)
-        //    Per cell: warm = sum (value × proximity), near = sum of the proximity, gap = how far all sources are away
-        //    (product of the fall-off remainders). Proximity = (HEAT_R / path)² – right at a source only it counts. The
-        //    fall-off has a broad shoulder (remainder squared): around the thermostat the full colour of the room stands,
-        //    only further away does it thin out – that way a warm room reads as warm as a whole.
-        const warm = new Float32Array(N), near = new Float32Array(N), gap = new Float32Array(N).fill(1), maxD = HEAT_R * 7
-        const dd = new Float64Array(N)   // Float32 would round when comparing and discard nodes
-        for (const s of src) {
-          dd.fill(Infinity)
-          const heap = []
-          for (const q of s.seeds) {
-            const sx = clamp(Math.floor(q[0] / cs), 0, gw - 1), sy = clamp(Math.floor(q[1] / cs), 0, gh - 1), i0 = sy * gw + sx
-            if (dd[i0] !== 0) { dd[i0] = 0; heap.push([0, i0]) }
-          }
-          const push = (d, i) => { heap.push([d, i]); let c = heap.length - 1; while (c > 0) { const pa = (c - 1) >> 1; if (heap[pa][0] <= heap[c][0]) break; [heap[pa], heap[c]] = [heap[c], heap[pa]]; c = pa } }
-          const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m } } return top }
-          while (heap.length) {
-            const [d, i] = pop()
-            if (d > dd[i] || d > maxD) continue
-            const x = i % gw, y = (i / gw) | 0
-            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-              if (!dx && !dy) continue
-              const nx = x + dx, ny = y + dy
-              if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue
-              const j = ny * gw + nx
-              if (blocked[j]) continue
-              if (dx && dy && (blocked[y * gw + nx] || blocked[ny * gw + x])) continue
-              const nd = d + (dx && dy ? 1.4142 : 1) * cs
-              if (nd < dd[j]) { dd[j] = nd; push(nd, j) }
-            }
-          }
-          for (let i = 0; i < N; i++) {
-            if (dd[i] >= maxD) continue
-            const far = (dd[i] / HEAT_R) ** 2, weight = 1 / (far + 0.02), rest = far / (1 + far)
-            warm[i] += s.k * weight; near[i] += weight; gap[i] *= rest * rest
-          }
-        }
-        // 3) image (scaled up softly; the walls lie on top)
-        const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh
-        const ctx = cv.getContext('2d'), img = ctx.createImageData(gw, gh), px = img.data
-        for (let i = 0; i < N; i++) {
-          // temperature of the place on the scale (0…1) × fall-off: linear up to HEAT_MAX, nothing adds up
-          const a = near[i] ? HEAT_MAX * (warm[i] / near[i]) * (1 - gap[i]) : 0
-          px[i * 4] = tint[0]; px[i * 4 + 1] = tint[1]; px[i * 4 + 2] = tint[2]; px[i * 4 + 3] = Math.round(a * 255)
-        }
-        ctx.putImageData(img, 0, 0)
-        st.hm = { key, url: cv.toDataURL() }
-        return st.hm.url
+      // The heat map of the floor shown (heatImage) with its picture as a data URL, made once per image – or null.
+      function heatNow() {
+        const image = heatImage({ floor: st.plan.floor, width: st.plan.width, height: st.plan.height, devices: st.devices, heatRange: st.heatRange })
+        if (image && st.hm.key !== image.key) st.hm = { key: image.key, url: image.canvas.toDataURL() }
+        return image && { url: st.hm.url, cold: image.cold }
       }
 
       /* Building shadow: the floor plan (rooms + walls) offset in SHADOW_STEPS steps along the shadow direction,
@@ -1801,7 +2109,7 @@
         }
         const box = `x="${r3(x0)}" y="${r3(y0)}" width="${r3(x1 - x0)}" height="${r3(y1 - y0)}"`
         // weather effects (Pro): clouds make the shadow weaker and softer – without the feature it stays as before
-        const fx = st.editing ? null : fxNow(), cloud = fx ? clamp(+fx.cloud || 0, 0, 1) : 0
+        const fx = fxShown(), cloud = fx ? clamp(+fx.cloud || 0, 0, 1) : 0
         // economical devices (HO.perf): the shadow stays, only without blur
         const blur = cloud > 0.05 && !HO.perf.low ? `<filter id="${ns}shblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${r3(0.05 + cloud * 0.45)}"/></filter>` : ''
         return `<defs><g id="${ns}shB" stroke-width="${r3(sw)}" stroke-linejoin="round" stroke-linecap="round">${body}</g>
@@ -1812,7 +2120,7 @@
       /* Night: no cast shadow (no sun), but a soft, even halo around the building – it still stands out
          from the ground, only more subtly. Fades in at dusk (sun 1° … −6°); clouds dampen it. */
       function nightShadowSVG(lay, sun) {
-        const fx = st.editing ? null : fxNow(), cloud = fx ? clamp(+fx.cloud || 0, 0, 1) : 0
+        const fx = fxShown(), cloud = fx ? clamp(+fx.cloud || 0, 0, 1) : 0
         const k = clamp((1 - sun.el) / 7, 0, 1) * (1 - 0.4 * cloud)
         const d = ps => 'M' + ps.map(p => r3(p[0]) + ' ' + r3(p[1])).join('L')
         const body = lay.map(it => `<path d="${d(it.face.poly)}Z"/>`).join('')
@@ -1828,42 +2136,6 @@
         return `<defs><filter id="${ns}shblur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="0.4"/></filter></defs>
           <g class="fp-shadow night" opacity="${(SHADOW_NIGHT * k).toFixed(2)}" filter="url(#${ns}shblur)" fill="black" stroke="black"
             stroke-width="0.6" stroke-linejoin="round" stroke-linecap="round">${body}</g>`
-      }
-
-      /* Centred, soft shadow below device symbols – lifts the magenta outline off the heat map.
-         Clipped per symbol to its own room area (the filter acts before the clipping), lies below the walls:
-         so it bleeds neither over walls nor into neighbouring rooms or out of the home. Outside every room: no shadow.
-         A plan symbol casts the shadow of its own outline (since 0.29, `sym`: the parts of HO.planSymbolShape in its
-         scale and turn) – before a disc that fitted neither a long light bar nor a turned sofa. The blur sits on an outer
-         group without a transform, so it is as soft in plan units as the one of a bubble. */
-      function devShadowSVG(list, lay, R) {
-        const clips = new Map(), low = HO.perf.low
-        let out = ''
-        for (const x of list) {
-          const k = lay.findIndex(it => inside(it.face.poly, x.p))
-          if (k < 0) continue
-          clips.set(k, lay[k].face)
-          if (x.sym && x.sym.parts) {
-            const body = x.sym.parts.map(part => `<path${part.cls === 'l' ? ' class="l"' : ''} d="${part.d}"/>`).join('')
-            const turned = `<g transform="translate(${r3(x.p[0])} ${r3(x.p[1])}) rotate(${x.sym.rot}) scale(${x.sym.m.toFixed(5)}) translate(-24 -24)">${body}</g>`
-            out += `<g class="sym"${low ? '' : ` filter="url(#${ns}devblur)"`} clip-path="url(#${ns}clip${k})">${turned}</g>`
-            continue
-          }
-          // economical devices (HO.perf): a soft gradient instead of a blur per symbol – looks almost the same
-          out += low ? `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2 + R * 0.9).toFixed(3)}" fill="url(#${ns}devsoft)" clip-path="url(#${ns}clip${k})"/>`
-            : `<circle cx="${x.p[0]}" cy="${x.p[1]}" r="${(x.r * 1.2).toFixed(3)}" filter="url(#${ns}devblur)" clip-path="url(#${ns}clip${k})"/>`
-        }
-        if (!out) return ''
-        // the area of the room without the rooms inside it (`holes`, cut out by evenodd)
-        const ring = poly => `M${poly.map(p => p.join(' ')).join('L')}Z`
-        const defs = [...clips].map(([k, face]) => `<clipPath id="${ns}clip${k}"><path clip-rule="evenodd" d="${[face.poly].concat(face.holes || []).map(ring).join('')}"/></clipPath>`).join('')
-        if (low) {
-          return `<defs>${defs}<radialGradient id="${ns}devsoft"><stop offset="0" stop-color="black" stop-opacity=".75"/><stop offset=".45" stop-color="black" stop-opacity=".6"/>
-            <stop offset=".75" stop-color="black" stop-opacity=".2"/><stop offset="1" stop-color="black" stop-opacity="0"/></radialGradient></defs>
-            <g class="fp-devshadow soft">${out}</g>`
-        }
-        return `<defs>${defs}<filter id="${ns}devblur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="${(R * 0.45).toFixed(3)}"/></filter></defs>
-          <g class="fp-devshadow">${out}</g>`
       }
 
       /* Stairs. A staircase runs from its foot `a` to its head `b` and has a width. On its own floor it is the way up:
@@ -1943,7 +2215,7 @@
           // the floor: planks of wood (long boards with staggered joints), square tiles, or plain without a pattern
           const lines = d.surface === 'plain' ? '' : d.surface === 'tiles' ? ['1', '1', 'M0 0H1M0 0V1'] : ['7', '1', 'M0 0H7M0 .5H7M2 0V.5M5.5 .5V1']
           if (lines) defs += `<pattern id="${ns}plank${i}" width="${lines[0]}" height="${lines[1]}" patternUnits="userSpaceOnUse" patternTransform="rotate(${r3(turn)})"><path class="fp-plank" d="${lines[2]}"/></pattern>`
-          body += `<g class="fp-deck ${sel ? 'sel' : ''}" data-kind="deck" data-id="${HO.esc(d.id)}"><path class="floor" d="${path}"/>${lines ? `<path class="planks" d="${path}" fill="url(#${ns}plank${i})"/>` : ''}<path class="rail" d="${path}"/></g>`
+          body += `<g class="fp-deckfloor${sel ? ' sel' : ''}"><path class="floor" d="${path}"/>${lines ? `<path class="planks" d="${path}" fill="url(#${ns}plank${i})"/>` : ''}<path class="rail" d="${path}"/></g>`
         })
         // economical devices (HO.perf) save the mask: there a deck drawn across a room shows through its floor
         const cut = lay.length > 0 && !HO.perf.low
@@ -1953,6 +2225,8 @@
         }
         return `<defs>${defs}</defs><g class="fp-decks"${cut ? ` mask="url(#${ns}deckcut)"` : ''}>${body}</g>`
       }
+      // The decks as hit areas for the editor (front layer, below the rooms).
+      const deckHitsSVG = () => st.plan.decks.map(d => `<g class="fp-deck" data-kind="deck" data-id="${HO.esc(d.id)}"><path class="body" d="${pathOf(d)}Z"/></g>`).join('')
       // Editor: walls and decks of the neighbouring floor shine through faintly for orientation (can be switched off).
       function underlaySVG() {
         const floor = st.editing && ghostOn ? neighbour() : null
@@ -1969,155 +2243,194 @@
         const u = 1 / st.ppu, { width: W, height: H } = st.plan
         const rb = roomById(), db = devById(), lay = layout()
         // stroke widths (CSS) scale along: slimmer on the phone, full width from about 30 px per cell
-        svg.style.setProperty('--fp-k', clamp(st.ppu / 30, 0.55, 1).toFixed(3))
-        // the sheet of the plan: since 0.33 not drawn any more (the plan lies on the ground of its frame, without a
-        // frame of its own) – it stays as the measure of the area for whoever asks where the plan lies
-        let s = cam ? `<rect class="fp-plane" x="0" y="0" width="${W}" height="${H}"/>` : ''
-        s += `<defs><pattern id="${ns}dots" width="1" height="1" patternUnits="userSpaceOnUse"><circle class="fp-grid-dot" cx="0" cy="0" r="${1.3 * u}"/></pattern></defs>`
-        if (st.editing) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#${ns}dots)"/>`
-        s += shadowSVG(lay) + underlaySVG() + decksSVG(lay)
-        for (const it of lay) s += roomSVG(it, rb, u)
-        if (heatOn()) {
+        wrap.style.setProperty('--fp-k', clamp(st.ppu / 30, 0.55, 1).toFixed(3))
+        const heat = heatOn() ? heatNow() : null, dr = st.draft
+        const walls = wallPaths(dr && dr.kind === 'open' ? [{ type: dr.type, a: dr.a, b: dr.b }] : null)
+        // ---- the base layer: `b`; the front layer: `s`
+        let b = shadowSVG(lay) + underlaySVG() + decksSVG(lay)
+        for (const it of lay) b += floorSVG(it, rb, !!heat)
+        if (heat) {
           // open windows: cold air displaces the heat – pulsing radial mask on the heat map (no colour of its own,
-          // only the room shows through there). Centre slightly inside the room, size by window width.
-          const cold = openWindows().map(o => {
-            const sd = baseSide(o), L = dist(o.a, o.b) || 1, n = [-(o.b[1] - o.a[1]) / L * sd, (o.b[0] - o.a[0]) / L * sd], m = midOf(o.a, o.b)
-            const r = clamp(L * 0.75, 1.2, 2.4)
-            return `<circle cx="${r3(m[0] + n[0] * 0.15)}" cy="${r3(m[1] + n[1] * 0.15)}" r="${r3(r)}" fill="url(#${ns}cold)">${REDUCED ? ''
-              : `<animate attributeName="r" values="${r3(r * 0.7)};${r3(r * 1.15)};${r3(r * 0.7)}" dur="3.2s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`}</circle>`
-          })
+          // only the room shows through there)
+          const cold = heat.cold.map(c => `<circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="url(#${ns}cold)">${REDUCED ? ''
+            : `<animate attributeName="r" values="${r3(c.r * 0.7)};${r3(c.r * 1.15)};${r3(c.r * 0.7)}" dur="3.2s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>`}</circle>`)
           if (cold.length) {
-            s += `<defs><radialGradient id="${ns}cold"><stop offset="0" stop-color="black"/><stop offset=".45" stop-color="black" stop-opacity=".85"/>
+            b += `<defs><radialGradient id="${ns}cold"><stop offset="0" stop-color="black"/><stop offset=".45" stop-color="black" stop-opacity=".85"/>
                 <stop offset="1" stop-color="black" stop-opacity="0"/></radialGradient>
               <mask id="${ns}heatmask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" fill="white"/>${cold.join('')}</mask></defs>`
           }
-          s += `<image class="fp-heat" href="${heatmapURL(lay)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"${cold.length ? ` mask="url(#${ns}heatmask)"` : ''}/>`
+          b += `<image class="fp-heat" href="${heat.url}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"${cold.length ? ` mask="url(#${ns}heatmask)"` : ''}/>`
         }
+        b += wallGlowSVG(lay) + tracesSVG()
+        if (st.editing) b += `<defs><pattern id="${ns}dots" width="1" height="1" patternUnits="userSpaceOnUse"><circle class="fp-grid-dot" cx="0" cy="0" r="${1.3 * u}"/></pattern></defs><rect x="0" y="0" width="${W}" height="${H}" fill="url(#${ns}dots)"/>`
+        // the sheet of the plan is not drawn (the plan lies on the ground of its frame) – it stays as the measure of the
+        // area for whoever asks where the plan lies
+        let s = cam ? `<rect class="fp-plane" x="0" y="0" width="${W}" height="${H}"/>` : ''
+        s += deckHitsSVG()
+        for (const it of lay) s += roomSVG(it)
         s += stairsSVG()
-        s += '<!--fp-devshadow-->'   // device shadows: before the walls, so that those cover their edge
-        for (const w of st.plan.walls) {
-          const sel = isSel('wall', w.id), d = pathOf(w)
-          s += `<g class="fp-wall ${sel ? 'sel' : ''}" data-kind="wall" data-id="${HO.esc(w.id)}"><path class="wall" d="${d}"/><path class="hit" d="${d}"/></g>`
+        for (const { w, d } of walls) {
+          s += `<g class="fp-wall ${isSel('wall', w.id) ? 'sel' : ''}" data-kind="wall" data-id="${HO.esc(w.id)}"><path class="wall" d="${d}"/><path class="hit" d="${pathOf(w)}"/></g>`
         }
         for (const o of st.plan.openings) s += openingSVG(o, u, db)
-        if (st.editing) for (const it of lay) s += roomTextSVG(it, rb, u)   // Ansicht: Raum steht oben links (renderTitle)
-        // devices: a docked one is a dot at its element, a plan symbol stands free with a status dot, all others are
-        // the standard bubble – one size for all, only plan symbols can be scaled
-        const R = clamp(st.ppu * 0.6, 8, 15) * u, nfs = clamp(st.ppu * 0.3, 7.5, 11) * u, mark = R * MARK
+        const labels = [], blocks = []   // the names and what they must not cover (fitNames)
+        if (st.editing) {   // Ansicht: Raum steht oben links (renderTitle)
+          for (const it of lay) {
+            s += roomTextSVG(it, rb, u)
+            const fs = clamp(st.ppu * 0.42, 8.5, 11.5) * u, wide = Math.min(textWidth(roomLabel(it.room) || '') * fs, chord(it.face.poly, it.face.label, it.face.holes))
+            if (wide) blocks.push({ key: 'room', x: it.face.label[0], y: it.face.label[1] + fs * 0.3, hw: wide / 2, hh: fs * 1.1 })
+          }
+        }
+        const R = nodePx(st.ppu) * u, nfs = clamp(st.ppu * 0.3, 7.5, 11) * u, mark = R * MARK
+        // Note the node of a device, group or load and its name for fitNames: hw, hh = half its size, `mark` = it carries a
+        // mark (fault, no contact, battery), `active` = it is on, open or plays.
+        const note = (kind, id, x, y, hw, hh, name, mark, active, below) => {
+          const key = kind + ':' + id, chosen = !!st.sel && st.sel.type === kind && st.sel.id === id
+          blocks.push({ key, x, y, hw, hh })
+          if (name && st.plan.show_names) {
+            labels.push({ key, x, y: y + (below || hh) + nfs * 0.85, hw: textWidth(name) * nfs / 2, hh: nfs * 0.55, at: [x, y],
+              rank: chosen ? 0 : mark ? 1 : active ? 2 : 3, fixed: chosen ? 0 : mark ? 1 : 2 })
+          }
+        }
         const nameSVG = (name, below) => st.plan.show_names ? `<text class="fp-device-name" x="0" y="${r3(below + nfs * 1.15)}" font-size="${nfs}" stroke-width="${nfs * 0.28}" text-anchor="middle">${HO.esc(name)}</text>` : ''
         st.dockPos = dockLayout(db, R, u)
-        const mg = st.drag && st.drag.merge, shadows = []
-        st.bubbles = []   // bubbles, dots and marks the inside effects must leave free (indoorNow)
-        st.symbols = []   // plan symbols likewise (since 0.28: bubble and symbol always lie on top)
-        const freeMarks = (list, x, y) => { for (const m of list) st.bubbles.push({ x: x + m.x, y: y + m.y, r: m.r }) }
+        const mg = st.drag && st.drag.merge, css = c => `rgb(${c.map(Math.round).join(',')})`
+        const glows = {}
+        let defs = ''
+        // soft halo of the bulbs: one gradient per colour
+        const glowOf = c => {
+          const key = css(c)
+          if (!glows[key]) {
+            glows[key] = `${ns}glow${Object.keys(glows).length}`
+            defs += `<radialGradient id="${glows[key]}"><stop offset="0" stop-color="${key}" stop-opacity=".85"/><stop offset=".45" stop-color="${key}" stop-opacity=".3"/><stop offset="1" stop-color="${key}" stop-opacity="0"/></radialGradient>`
+          }
+          return `url(#${glows[key]})`
+        }
+        /* The light in a fixture: a small bulb per outlet in the colour it shines (`cols`, several in turn) with a soft
+           halo, an empty one while it is off; a light bar shines along its line, its colours laid out as the strip does. */
+        const bulbsSVG = (box, cols, gmode) => {
+          const out = outletsOf(box).map((l, i) => {
+            if (!l.slot) {
+              const r = r3(Math.min(l.r * 0.85, R * 0.42 / box.m)), at = `cx="${r3(l.x)}" cy="${r3(l.y)}"`, c = cols[i % (cols.length || 1)]
+              return c ? `<circle class="halo" ${at} r="${r3(r * 3.2)}" fill="${glowOf(c)}"/><circle class="bulb" ${at} r="${r}" fill="${css(c)}"/>` : `<circle class="bulb" ${at} r="${r}"/>`
+            }
+            const d = `M${r3(l.a[0])} ${r3(l.a[1])}L${r3(l.b[0])} ${r3(l.b[1])}`, w = r3(Math.min(l.r * 1.1, R * 0.8 / box.m))
+            if (!cols.length) return `<path class="bulb line" d="${d}"/>`
+            let paint = css(cols[0])
+            if (cols.length > 1) {
+              const list = gmode === 'interpolated_palette_mirrored' ? cols.concat(cols.slice(0, -1).reverse()) : cols, id = `${ns}bar${defs.length}`
+              const hard = gmode === 'random_pixelated' || gmode === 'segmented_palette'
+              defs += `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${r3(l.a[0])}" y1="${r3(l.a[1])}" x2="${r3(l.b[0])}" y2="${r3(l.b[1])}">${list.map((c, k) => hard
+                ? `<stop offset="${r3(k / list.length)}" stop-color="${css(c)}"/><stop offset="${r3((k + 1) / list.length)}" stop-color="${css(c)}"/>`
+                : `<stop offset="${r3(k / (list.length - 1))}" stop-color="${css(c)}"/>`).join('')}</linearGradient>`
+              paint = `url(#${id})`
+            }
+            return `<path class="halo" d="${d}" stroke="${paint}" stroke-width="${r3(w * 2.6)}"/><path class="bulb" d="${d}" stroke="${paint}" stroke-width="${w}"/>`
+          })
+          return out.join('')
+        }
+        // The drawing of a plan symbol; `cols` = the colours it shines in ([] = a lamp that is off, null = no light), `id` =
+        // whose it is (it decides how a plant looks, here as in "Spatial").
+        const symbolSVG = (box, id, cols, gmode) => {
+          const hx = Math.max(box.hw, R), hy = Math.max(box.hh, R), at = `transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)"`
+          return `<rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
+            <g class="fp-sym${cols && !box.sym.glow ? ' lamp' : ''}" ${at}>${HO.planSymbolShape(box.key, box.ax, box.ay, HO.planSymbolVariant(box.key, id)).svg}</g>${cols ? `<g class="fp-bulbs" ${at}>${bulbsSVG(box, cols, gmode)}</g>` : ''}`
+        }
+        // The node of a device or load without a plan symbol: a dark disc with its glyph; the bulb of a lamp fills with
+        // the colour it shines in.
+        const glyphSVG = (icon, size, attr) => `<g class="glyph" transform="translate(${r3(-size / 2)} ${r3(-size / 2)}) scale(${(size / 24).toFixed(5)})"${attr || ''}>${HO.iconPaths[icon] || HO.iconPaths.device}</g>`
+        const litStyle = cols => cols && cols.length ? ` style="--lamp:${css(cols[0])}"` : ''
+        const nodeSVG = (icon, cols) => `<circle class="hit" r="${r3(R * 1.35)}"/><circle class="bg" r="${r3(R)}"/>${cols && cols.length ? `<circle class="halo" r="${r3(R * 0.94)}" fill="${glowOf(cols[0])}"/>` : ''}${glyphSVG(icon, R * 1.22)}`
+        // A hub from above: ComfyOS = a square with an inner square, every other one = a ring with its core; the hubs of a
+        // group are one such shape with a second ring.
+        const hubSVG = (core, stack) => core ? `<circle class="hit" r="${r3(R * 1.35)}"/><rect class="bg" x="${r3(-R * 0.9)}" y="${r3(-R * 0.9)}" width="${r3(R * 1.8)}" height="${r3(R * 1.8)}" rx="${r3(R * 0.12)}"/><rect class="core" x="${r3(-R * 0.42)}" y="${r3(-R * 0.42)}" width="${r3(R * 0.84)}" height="${r3(R * 0.84)}" rx="${r3(R * 0.06)}"/>`
+          : `<circle class="hit" r="${r3(R * 1.35)}"/>${stack ? `<circle class="bg" r="${r3(R * 1.3)}"/>` : ''}<circle class="bg" r="${r3(R)}"/><circle class="core" r="${r3(R * 0.38)}"/>`
+        // Where the marks of a symbol sit: the corner of its box, closer in at a round one.
+        const cornerOf = box => box.sym.round ? [box.hw * 0.71, box.hh * 0.71] : [box.hw, box.hh]
+        const more = n => n > 9 ? '9+' : n
+        // What stands on what: furniture lowest, on it what is `portable` (an aquarium, a table lamp), nodes and docked dots
+        // on top – whatever the order in the plan; the topmost is also the one that is tapped.
+        const tiers = ['', '', '']
+        const put = (box, svg) => { tiers[!box ? 2 : box.sym.portable ? 1 : 0] += svg }
+        // loads: like a device – a node with the glyph of their kind or a plan symbol –, but without marks; the status dot
+        // only when they hang on a device and are no lamp. One that carries a board of the pinboard counts what is new
+        // there.
+        for (const l of st.plan.loads) {
+          const carrier = carrierOf(l, db), box = symbolBox(l, u), board = boardOf(l), kind = LOAD_KINDS[l.kind] || LOAD_KINDS.lamp
+          const news = board && !st.editing ? HO.memos.unread(board.id) : 0
+          const glow = isTank(l), on = (kind.light || glow) && loadOn(l, db), cols = on ? [HO.floorplan.loadLight(l).rgb] : kind.light && !glow ? [] : null
+          const cls = `fp-dev fp-load ${loadClass(l, db)} ${isSel('load', l.id) ? 'sel' : ''}`
+          const at = `data-kind="load" data-id="${HO.esc(l.id)}" transform="translate(${l.x} ${l.y})"`
+          note('load', l.id, l.x, l.y, box ? box.hw : R, box ? box.hh : R, l.name, news, loadOn(l, db))
+          if (box && !carrier) blocks.pop()   // plain furniture is a drawing on the floor: a name may lie on it
+          if (box) {
+            const [cx, cy] = cornerOf(box), dot = carrier && (!cols || glow), nx = dot ? -cx : cx   // the count leaves the corner of the status dot to it
+            put(box, `<g class="${cls} symbol" ${at}>${symbolSVG(box, l.id, cols)}
+              ${dot ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${news ? markSVG('count', nx, -cy, R * COUNT_MARK, more(news)) : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`)
+          } else {
+            put(null, `<g class="${cls}${cols ? ' lamp' : ''}" ${at}${litStyle(cols)}>${nodeSVG(loadIcon(l), cols)}
+              ${news ? markSVG('count', R * 0.8, -R * 0.8, R * COUNT_MARK, more(news)) : ''}${l.name ? nameSVG(l.name, R) : ''}</g>`)
+          }
+        }
+        // devices: a docked one is a dot at its element, a plan symbol stands free with a status dot (a lamp shows its
+        // light instead), a hub has its own shape, all others are a node – one size for all
         for (const [id, stored] of Object.entries(st.plan.devices)) {
           const d = db[id]
           if (!d) continue
           const sel = isSel('dev', id) ? 'sel' : '', merge = mg && mg.type === 'dev' && mg.id === id ? 'merge' : ''
           const dp = dockedTo(id) && st.dockPos.get(id), box = !dp && symbolBox(stored, u)
+          const glow = !!box && isTank(stored), cols = glow ? tankColors(stored, [d]) : d.kind === 'light' ? HO.lightColors(d) : null, gmode = d.light && d.light.gmode
+          const at = `data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${stored.x} ${stored.y})"`
+          if (dp) blocks.push({ key: 'dev:' + id, x: dp.p[0], y: dp.p[1], hw: dp.r, hh: dp.r })
+          else note('dev', id, stored.x, stored.y, box ? box.hw : R, box ? box.hh : R, d.name, markedRow(d), d.on === true || d.open === true || soundOf(d, db).plays)
           if (dp) {
             // docked = small dot at the element itself (radiator: on the body, window/door: outside) – in the
             // view and in the editor. In the editor the grab area is larger: dragging the dot away detaches the device.
             const iss = d.alarm || (d.errors && d.errors.length) ? 'ind-bad' : HO.lowBattery(d) || noticed(d) ? 'ind-warn' : ''
-            shadows.push({ p: dp.p, r: dp.r })
-            st.bubbles.push({ x: dp.p[0], y: dp.p[1], r: dp.r })
-            s += `<g class="fp-dev ${HO.devClass(d)} ${sel} docked dock-ind ${iss}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${dp.p[0]} ${dp.p[1]})">
-            <circle class="hit" r="${dp.hit || dp.r * (st.editing ? 3.4 : 2.2)}"/><circle class="bg" r="${dp.r}"/></g>`
+            put(null, `<g class="fp-dev ${HO.devClass(d)} ${sel} docked dock-ind ${iss}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${dp.p[0]} ${dp.p[1]})">
+            <circle class="hit" r="${dp.hit || dp.r * (st.editing ? 3.4 : 2.2)}"/><circle class="bg" r="${dp.r}"/></g>`)
           } else if (box) {
-            // plan symbol: the shape itself stays neutral, the dot at its corner carries the state (same colours as a
-            // docked dot); the grab area is the whole box, at least as large as a bubble
-            const cx = box.sym.round ? box.hw * 0.71 : box.hw, cy = box.sym.round ? box.hh * 0.71 : box.hh
-            const hx = Math.max(box.hw, R * 0.8), hy = Math.max(box.hh, R * 0.8)
-            const shape = HO.planSymbolShape(stored.furniture, box.ax, box.ay)
-            // the shadow takes the outline of the symbol itself, in its stretch and turn (since 0.29, before a disc)
-            shadows.push({ p: [stored.x, stored.y], r: (box.hw + box.hh) * 0.45, sym: { rot: box.rot, m: box.m, parts: shape.parts } })
-            st.symbols.push({ x: stored.x, y: stored.y, key: stored.furniture, rot: box.rot, m: box.m, ax: box.ax, ay: box.ay })
-            st.bubbles.push({ x: stored.x + cx, y: stored.y - cy, r: R * DOT })
-            freeMarks(markSpots(d, cx, cy, mark, true), stored.x, stored.y)
-            s += `<g class="fp-dev symbol ${HO.devClass(d)} ${sel} ${merge}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${stored.x} ${stored.y})">
-            <rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
-            <g class="fp-sym" transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)">${shape.svg}</g>
-            <circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>
-            ${deviceMarks(d, cx, cy, mark, true)}${nameSVG(d.name, box.hh)}
-          </g>`
+            const [cx, cy] = cornerOf(box)
+            put(box, `<g class="fp-dev symbol ${HO.devClass(d)} ${sel} ${merge}" ${at}>${symbolSVG(box, id, cols, gmode)}
+            ${cols && !glow ? '' : `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>`}
+            ${deviceMarks(d, cx, cy, mark, !cols || glow)}${nameSVG(d.name, box.hh)}</g>`)
           } else {
-            const gs = R * 1.22   // edge of the glyph (24 units)
-            shadows.push({ p: [stored.x, stored.y], r: R })
-            st.bubbles.push({ x: stored.x, y: stored.y, r: R })
-            freeMarks(markSpots(d, R * 0.78, R * 0.78, mark, false), stored.x, stored.y)
-            s += `<g class="fp-dev ${HO.devClass(d)} ${d.hub ? 'hub' : ''} ${sel} ${merge}" data-kind="dev" data-id="${HO.esc(id)}" transform="translate(${stored.x} ${stored.y})">
-            <circle class="bg" r="${R}"/><g class="glyph" transform="translate(${-gs / 2} ${-gs / 2}) scale(${gs / 24})">${HO.iconPaths[d.kind] || HO.iconPaths.device}</g>
-            ${deviceMarks(d, R * 0.78, R * 0.78, mark, false)}${nameSVG(d.name, R)}
-          </g>`
+            put(null, `<g class="fp-dev ${HO.devClass(d)} ${d.hub ? 'hub' : ''}${cols ? 'lamp' : ''} ${sel} ${merge}" ${at}${litStyle(cols)}>${d.hub ? hubSVG(d.core) : nodeSVG(d.kind, cols)}
+            ${deviceMarks(d, R * 0.78, R * 0.78, mark, false)}${nameSVG(d.name, R)}</g>`)
           }
         }
-        // loads (since 0.29): like a device – a bubble with the symbol of their kind or a plan symbol, the shadow, the
-        // place on top of the inside layer –, but without marks; the status dot only when they hang on a device. One
-        // that carries a board of the pinboard counts what is new there (since 0.35, the mark of a group; since 0.35.1
-        // also next to a device – the count then sits in the other upper corner)
-        for (const l of st.plan.loads) {
-          const carrier = carrierOf(l, db), box = symbolBox(l, u), board = boardOf(l)
-          const news = board && !st.editing ? HO.memos.unread(board.id) : 0   // what is new on its board (since 0.35)
-          const cls = `fp-dev fp-load ${loadClass(l, db)} ${isSel('load', l.id) ? 'sel' : ''}`
-          const at = `data-kind="load" data-id="${HO.esc(l.id)}" transform="translate(${l.x} ${l.y})"`
-          if (box) {
-            const cx = box.sym.round ? box.hw * 0.71 : box.hw, cy = box.sym.round ? box.hh * 0.71 : box.hh
-            const hx = Math.max(box.hw, R * 0.8), hy = Math.max(box.hh, R * 0.8), shape = HO.planSymbolShape(l.furniture, box.ax, box.ay)
-            shadows.push({ p: [l.x, l.y], r: (box.hw + box.hh) * 0.45, sym: { rot: box.rot, m: box.m, parts: shape.parts } })
-            st.symbols.push({ x: l.x, y: l.y, key: l.furniture, rot: box.rot, m: box.m, ax: box.ax, ay: box.ay })
-            if (carrier) st.bubbles.push({ x: l.x + cx, y: l.y - cy, r: R * DOT })
-            const nx = carrier ? -cx : cx   // the count leaves the corner of the status dot to it (since 0.35.1)
-            if (news) st.bubbles.push({ x: l.x + nx, y: l.y - cy, r: R * COUNT_MARK })
-            s += `<g class="${cls} symbol" ${at}><rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
-              <g class="fp-sym" transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)">${shape.svg}</g>
-              ${carrier ? `<circle class="fp-dot" cx="${r3(cx)}" cy="${r3(-cy)}" r="${r3(R * DOT)}"/>` : ''}${news ? markSVG('count', nx, -cy, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, box.hh) : ''}</g>`
-          } else {
-            const gs = R * 1.22
-            shadows.push({ p: [l.x, l.y], r: R })
-            st.bubbles.push({ x: l.x, y: l.y, r: R })
-            if (news) st.bubbles.push({ x: l.x + R * 0.8, y: l.y - R * 0.8, r: R * COUNT_MARK })
-            s += `<g class="${cls}" ${at}><circle class="bg" r="${R}"/>
-              <g class="glyph" transform="translate(${-gs / 2} ${-gs / 2}) scale(${gs / 24})">${HO.iconPaths[loadIcon(l)] || HO.iconPaths.device}</g>
-              ${news ? markSVG('count', R * 0.8, -R * 0.8, R * COUNT_MARK, news > 9 ? '9+' : news) : ''}${l.name ? nameSVG(l.name, R) : ''}</g>`
-          }
-        }
-        // groups: one bubble for several devices (always the same size), in it a chosen plan symbol, the symbol of a
-        // device kind or the symbols of the first four devices
+        s += tiers.join('')
+        // groups: one symbol for several devices – the plan symbol chosen for them (its outlets shine in the colours of the
+        // members in turn) with their number beside it, or a diamond with the number or with the glyph of a device kind
         for (const g of st.plan.groups) {
           const ms = g.members.map(id => db[id]).filter(Boolean)
           if (!ms.length) continue
-          const r0 = R * GROUP_SCALE, n = ms.length, sel = isSel('group', g.id)
-          const symbol = g.icon && HO.planSymbols[g.icon], kindIcon = g.icon && !symbol && HO.iconPaths[g.icon]
-          let mini
-          if (symbol) {
-            const k = symbol.round ? r0 * 1.5 / symbol.w : r0 * 1.62 / Math.hypot(symbol.w, symbol.h)   // fits into the circle
-            mini = `<g class="fp-sym" transform="scale(${k.toFixed(5)}) translate(-24 -24)">${symbol.svg}</g>`
-          } else if (kindIcon) {
-            const gs = r0 * 1.22
-            mini = `<g class="glyph" transform="translate(${-gs / 2} ${-gs / 2}) scale(${gs / 24})">${kindIcon}</g>`
-          } else {
-            const gs = r0 * (n === 1 ? 1.2 : 0.66), k = r0 * 0.38
-            mini = ms.slice(0, 4).map((d, i) => {
-              const c = n === 1 ? [0, 0] : n === 2 ? [(i ? 1 : -1) * k, 0] : [(i % 2 ? 1 : -1) * k, (i < 2 ? -1 : 1) * k]
-              return `<g class="glyph" transform="translate(${c[0] - gs / 2} ${c[1] - gs / 2}) scale(${gs / 24})">${HO.iconPaths[d.kind] || HO.iconPaths.device}</g>`
-            }).join('')
-          }
+          const n = ms.length, box = symbolBox(g, u), kindIcon = !box && g.icon && HO.iconPaths[g.icon] ? g.icon : '', hubs = !box && !kindIcon && ms.every(d => d.hub)
+          const glow = !!box && isTank(g), cols = glow ? tankColors(g, ms) : ms.some(d => d.kind === 'light') ? [].concat.apply([], ms.map(d => HO.lightColors(d))) : null
           const hasErr = ms.some(d => d.alarm || (d.errors && d.errors.length)), hasOffline = ms.some(d => !d.online), low = ms.some(HO.lowBattery)
-          const edge = r0 * 0.78
-          shadows.push({ p: [g.x, g.y], r: r0 })
-          st.bubbles.push({ x: g.x, y: g.y, r: r0 }, { x: g.x + r0 * 0.8, y: g.y - r0 * 0.8, r: R * COUNT_MARK })
-          if (hasErr || hasOffline || low) st.bubbles.push({ x: g.x + edge, y: g.y + edge, r: mark })
-          if (hasErr && hasOffline) st.bubbles.push({ x: g.x - edge, y: g.y + edge, r: mark })
-          s += `<g class="fp-dev fp-group ${groupClass(ms)} ${sel ? 'sel' : ''} ${mg && mg.type === 'group' && mg.id === g.id ? 'merge' : ''}" data-kind="group" data-id="${HO.esc(g.id)}" transform="translate(${g.x} ${g.y})">
-            <circle class="bg" r="${r0}"/>${mini}
-            ${markSVG('count', r0 * 0.8, -r0 * 0.8, R * COUNT_MARK, n)}
-            ${hasErr ? markSVG('error', edge, edge, mark) : ''}${hasOffline ? markSVG('offline', hasErr ? -edge : edge, edge, mark) : ''}${!hasErr && !hasOffline && low ? markSVG('battery', edge, edge, mark) : ''}
-            ${nameSVG(g.name || 'Gruppe', r0)}
+          const r0 = R * GROUP_SCALE, edge = r0 * 0.74, [cx, cy] = box ? cornerOf(box) : [edge, edge]
+          const countX = box ? cx : hubs ? r0 : r0 * 0.86, countY = box ? -cy : hubs ? -r0 * 0.8 : -r0 * 0.7
+          const count = markSVG('count', countX, countY, R * COUNT_MARK, n)
+          blocks.push({ key: 'group:' + g.id, x: g.x + countX, y: g.y + countY, hw: R * COUNT_MARK, hh: R * COUNT_MARK })
+          const reach = box ? box.hh : r0 * (hubs ? 1 : 1.2)
+          note('group', g.id, g.x, g.y, box ? box.hw : r0, box ? box.hh : r0, g.name || 'Gruppe', hasErr || hasOffline || low, ms.some(d => d.on === true || d.open === true), reach)
+          let body
+          if (box) body = symbolSVG(box, g.id, cols) + count
+          else if (hubs) body = hubSVG(false, true) + count
+          else {
+            const e = r0 * 0.86   // half an edge of the diamond before its turn
+            body = `<circle class="hit" r="${r3(r0 * 1.2)}"/><rect class="bg" x="${r3(-e)}" y="${r3(-e)}" width="${r3(2 * e)}" height="${r3(2 * e)}" rx="${r3(e * 0.16)}" transform="rotate(45)"/>
+              ${cols && cols.length ? `<circle class="halo" r="${r3(r0 * 0.86)}" fill="${glowOf(cols[0])}"/>` : ''}${kindIcon ? glyphSVG(kindIcon, r0 * 1.02) + count
+              : `<g class="fp-badge count in"><text y="${r3(R * 0.38)}" font-size="${r3(R * 1.08)}" text-anchor="middle">${n}</text></g>`}`
+          }
+          s += `<g class="fp-dev fp-group ${box ? 'symbol' : ''} ${cols && !glow ? 'lamp' : ''} ${hubs ? 'hub' : ''} ${groupClass(ms)} ${isSel('group', g.id) ? 'sel' : ''} ${mg && mg.type === 'group' && mg.id === g.id ? 'merge' : ''}" data-kind="group" data-id="${HO.esc(g.id)}" transform="translate(${g.x} ${g.y})"${litStyle(cols)}>
+            ${body}
+            ${hasErr ? markSVG('error', cx, cy, mark) : ''}${hasOffline ? markSVG('offline', hasErr ? -cx : cx, cy, mark) : ''}${!hasErr && !hasOffline && low ? markSVG('battery', cx, cy, mark) : ''}
+            ${nameSVG(g.name || 'Gruppe', reach)}
           </g>`
         }
-        s = s.replace('<!--fp-devshadow-->', devShadowSVG(shadows, lay, R))
-        // Entwurf
-        const dr = st.draft
+        if (defs) s = `<defs>${defs}</defs>` + s
+        // the draft
         if (dr && dr.kind === 'wall' && dr.pts.length) {
           const pts = dr.cur ? [...dr.pts, dr.cur] : dr.pts
           s += `<polyline class="fp-draft" points="${pts.map(p => p.join(',')).join(' ')}"/>`
@@ -2181,44 +2494,50 @@
         // Only rebuild if the image really changes. The home page reports fresh device data every few
         // seconds; mostly everything is as before afterwards – and a rebuild would mean: repaint everything (with shadows and
         // blurs) and start every running animation over.
+        if (b !== st.drawnBase) {
+          base.innerHTML = b
+          st.drawnBase = b
+          pulse.sync()
+        }
         if (s !== st.drawn) {
           svg.innerHTML = s
           st.drawn = s
-          pulse.sync()
         }
         markRooms()
-        const legend = el.querySelector('.fp-legend')
-        if (legend) {
-          const [lo, hi] = heatScale(st.heatRange)   // the same scale as the image
-          legend.querySelector('.fp-lo').textContent = Math.round(lo) + '°'
-          legend.querySelector('.fp-hi').textContent = Math.round(hi) + '°'
-        }
+        fitNames(labels, blocks)
+        pills.legend(heatOn(), st.heatRange)
         renderTitle()
         renderFloorNav()
         renderEffectsBtn()
         syncFx()
       }
       // Buttons in the frame to change the floor (opts.floorNav: floor plan widget) – only with several floors, never in
-      // the editor. Written only on a change.
+      // the editor.
+      const navShown = () => !!opts.floorNav && !st.editing && levels().length > 1
+      // Write them for the floor shown.
       function renderFloorNav() {
-        const show = !!opts.floorNav && !st.editing && levels().length > 1, floor = st.plan.floor
-        const key = show ? [floor.id, floorShort(floor), !!floorAtLevel(floor.level + 1), !!floorAtLevel(floor.level - 1)].join('|') : ''
-        if (key === st.navKey) return
-        st.navKey = key
-        floorNav.classList.toggle('hidden', !show)
-        if (!show) return
-        floorNav.innerHTML = `<button type="button" data-floorstep="1" title="Ein Stockwerk nach oben" aria-label="Ein Stockwerk nach oben" ${floorAtLevel(floor.level + 1) ? '' : 'disabled'}>${HO.icon('chevron', 'sm')}</button>
-          <span title="${HO.esc(floorLabel(floor))}">${HO.esc(floorShort(floor))}</span>
-          <button type="button" data-floorstep="-1" title="Ein Stockwerk nach unten" aria-label="Ein Stockwerk nach unten" ${floorAtLevel(floor.level - 1) ? '' : 'disabled'}>${HO.icon('chevron', 'sm')}</button>`
+        const f = st.plan.floor
+        pills.nav(navShown() ? { label: floorLabel(f), short: floorShort(f), up: floorAtLevel(f.level + 1), down: floorAtLevel(f.level - 1) } : null)
       }
 
       /* ---------- Weather effects (Pro floorplan_weather, weather_fx.js): only in the view, only with weather and rooms */
       const fxAllowed = () => !!HO.weatherFx && HO.can('floorplan_weather') && st.plan.weather !== false && st.plan.fx !== false
       // Position of the sun – one place for shadows and weather effects; `moon` = position and phase of the moon (az, el,
       // phase) or null. Preview (owner/development): force day or night – the night of the preview has a bright moon.
-      // The effect lab (dev/fxlab) sets any position: HO.state.fxTime = {az, el, moon: {az, el, phase}} (skyNow, shared
-      // with the view "Spatial" since 0.42.0).
-      function sunNow() { return skyNow(HO.state.overview && HO.state.overview.geo) }
+      // "Effekte testen" brings its own sky (st.test); skyNow is shared with the view "Spatial".
+      function sunNow() { return st.test ? st.test.sky : skyNow(HO.state.overview && HO.state.overview.geo) }
+      // The weather this drawing shows: the test scene of the effect lab (st.test: {weather, level, sky, sound, shutters},
+      // whatever the switches of the plan say), none in the editor, else the weather of the view.
+      function fxShown() {
+        if (st.test) return HO.weatherFx.preset(st.test.weather, st.test.sky.el > 0)
+        return st.editing ? null : fxNow()
+      }
+      // How far the roller shutters at a window are closed (0…100), null = none there; a test scene may set all of them.
+      function shutOf(o, db) {
+        if (st.test && st.test.shutters != null) return st.test.shutters
+        const at = dockedDevices(o, db).filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
+        return at.length ? Math.max.apply(null, at) : null
+      }
       // Weather for the effects: the real weather of the home page or a chosen preview; null if effects are not
       // allowed or switched off.
       function fxNow() {
@@ -2227,88 +2546,74 @@
         if (pv) return HO.weatherFx.preset(pv, tm ? tm === 'day' : (st.wx ? st.wx.is_day !== false : sunNow().el > 0))
         return st.wx && tm ? Object.assign({}, st.wx, { is_day: tm === 'day' }) : st.wx
       }
-      /* What the effects show inside the rooms (since 0.27, plan units): `windows` = the windows in an outer wall – a, b,
-         n = unit vector into the room, room = index of the room area (as in fxMask().polys), open = share of light a
-         docked roller shutter lets through; `doors` = doors
-         and passages between two rooms that light can pass (since 0.27.1) – a, b, n = unit vector into rooms[0],
-         rooms = the two room indices; a door whose contact reports it closed is left out, one without a contact counts
-         as open; `speakers` = every placed device or group that plays right now – x, y, r = radius of its symbol, room,
-         level = volume 0…1. A muted speaker sends no waves; a floor below the ground has no window light. A further part
-         (surround speaker, sub, second box of a stereo pair) has no capability `playing` of its own: its row names its
-         main device (`part_of`, plugin API revision 8) – it plays exactly when that one plays, with its volume and mute. `bubbles` = device bubbles, group
-         bubbles, docked dots and marks (x, y, r), `symbols` = plan symbols (x, y, key, rot, m = scale, ax/ay = stretch of
-         HO.planSymbolShape, since 0.29) – the inside layer leaves both free, the canvas lies above the SVG (since 0.28
-         symbols too: bubble and symbol always lie on top).
-         `lamps` (since 0.28) = every placed light that is on, or a group with such members – x, y, room, shape of the
-         source (bubble: r; plan symbol: rot, lw, lh, round and – for a halo along its outline – key, m, ax, ay),
-         colours = what the lamp shines right now (HO.lightColors:
+      // The colours of an entry that glows (isTank) while one of its devices `rows` is on: those of its lamps, else its
+      // own; null = dark.
+      function tankColors(entry, rows) {
+        const on = rows.filter(d => d && d.online && d.on === true)
+        const own = [].concat.apply([], on.filter(d => d.kind === 'light').map(d => HO.lightColors(d)))
+        return !on.length ? null : own.length ? own : [HO.floorplan.loadLight(entry).rgb]
+      }
+      /* What the effects show inside the rooms (plan units): `windows` = the windows in an outer wall – a, b, n = unit vector
+         into the room, room = index of the room area (as in fxMask().polys), open = share of light a docked roller shutter
+         lets through (none below the ground); `speakers` = every placed device or group that plays right now (soundOf) – x, y,
+         r = radius of its symbol, room, level = volume 0…1; `lamps` = every placed light that is on, or a group with such
+         members – x, y, room, shape = where it shines from (lampShape), colours = what it shines right now (HO.lightColors:
          white tone, colour or the points of a gradient), level = brightness 0…1, effect = running light effect or null,
-         segs = pixels a running effect plays over. How the light of windows and lamps falls is cast by the effects
-         against `cast` (since 0.33, castNow): walls throw shadows, open doors and windows let it through.
-         Loads (since 0.29, "Verbraucher") take part like devices while the device they hang on is on: a light as a lamp
-         (id `load:<id>`, its white tone or colour and brightness, the effect of its kind), a radio or TV as a speaker.
+         segs = pixels a running effect plays over. How the light falls is cast by the effects against `cast` (castNow):
+         walls throw shadows, open doors and windows let it through.
+         Loads take part like devices while the device they hang on is on: a light as a lamp (id `load:<id>`, its white tone
+         or colour and brightness, the effect of its kind), a radio or TV as a speaker.
          light = false: no window light (Basic, weather effects switched off); the button "Effekte" (st.effects) switches
          lamps and speakers. */
       function indoorNow(light) {
-        const fs = faces(), db = devById(), u = 1 / st.ppu, R = clamp(st.ppu * 0.6, 8, 15) * u
+        const fs = faces(), db = devById(), u = 1 / st.ppu, R = nodePx(st.ppu) * u
         const roomOf = p => fs.findIndex(f => inside(f.poly, p))
-        const windows = [], doors = [], speakers = [], lamps = [], lit = light && !underground(), own = st.effects
-        for (const o of lit || own ? st.plan.openings : []) {
-          if (o.type !== 'door' && o.type !== 'passage') continue
-          const L = dist(o.a, o.b), m = midOf(o.a, o.b)
-          if (L < 0.2) continue
-          const n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L]
-          const rooms = [roomOf([m[0] + n[0] * 0.4, m[1] + n[1] * 0.4]), roomOf([m[0] - n[0] * 0.4, m[1] - n[1] * 0.4])]
-          const contacts = dockedDevices(o, db).filter(d => isContact(d) && d.online)
-          if (rooms[0] < 0 || rooms[1] < 0 || rooms[0] === rooms[1] || (contacts.length && !contacts.some(d => d.open))) continue
-          doors.push({ a: o.a, b: o.b, n, rooms })
-        }
+        const windows = [], speakers = [], lamps = [], lit = light && !underground(), own = st.effects || !!st.test
         for (const o of lit ? st.plan.openings : []) {
           const side = o.type === 'window' ? roomSideOf(o) : null, L = dist(o.a, o.b)
           if (!side || L < 0.2) continue
           const n = [-(o.b[1] - o.a[1]) / L * side, (o.b[0] - o.a[0]) / L * side], m = midOf(o.a, o.b)
           const room = roomOf([m[0] + n[0] * 0.4, m[1] + n[1] * 0.4])
           if (room < 0) continue
-          const shut = dockedDevices(o, db).filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
-          windows.push({ a: o.a, b: o.b, n, room, open: shut.length ? clamp(1 - Math.max.apply(null, shut) / 100, 0, 1) : 1 })
+          windows.push({ a: o.a, b: o.b, n, room, open: clamp(1 - (shutOf(o, db) || 0) / 100, 0, 1) })
         }
         // lamps: what they shine right now – a Home Base lamp without a light model counts as warm white, full brightness
         const shine = d => d && d.kind === 'light' && d.on && d.online ? HO.lightColors(d) : []
         const level = d => clamp(0.3 + 0.7 * (d.brightness == null ? 100 : clamp(+d.brightness || 0, 1, 100)) / 100, 0.3, 1)
         const effectOf = d => { const e = d.light && d.light.effect; return e && e !== 'no_effect' ? String(e) : null }
         for (const [id, pos] of Object.entries(own ? st.plan.devices : {})) {
-          const d = db[id], colors = shine(d)
+          const d = db[id], glow = isTank(pos), colors = (glow ? tankColors(pos, [d]) : shine(d)) || []
           if (!colors.length || dockedTo(id)) continue
           const room = roomOf([pos.x, pos.y]), box = symbolBox(pos, u)
           if (room < 0) continue
-          const shape = box ? { rot: box.rot, lw: box.lw, lh: box.lh, round: !!box.sym.round, key: pos.furniture, m: box.m, ax: box.ax, ay: box.ay } : { r: R }
+          const shape = lampShape(box, pos.x, pos.y)
           // gmode (since 0.30): how a gradient strip lays its colours out – the light follows it (weather_fx.paint)
           // segs (since 0.30.2): pixels a running effect plays over – a gradient strip has several (HO.effectColors)
-          lamps.push({ id, x: pos.x, y: pos.y, room, shape, colors, level: level(d), effect: effectOf(d),
+          lamps.push({ id, x: pos.x, y: pos.y, room, shape, colors, level: level(d) * (glow ? GLOW_FAINT : 1), effect: effectOf(d),
             gmode: (d.light && d.light.gmode) || null, segs: (d.light && d.light.caps && d.light.caps.gradient) || 0 })
         }
         for (const g of own ? st.plan.groups : []) {
-          const members = g.members.map(id => db[id]).filter(d => shine(d).length), room = roomOf([g.x, g.y])
+          const glow = isTank(g), rows = g.members.map(id => db[id]), tank = glow && tankColors(g, rows)
+          const members = rows.filter(d => tank ? d && d.online && d.on === true : shine(d).length), room = roomOf([g.x, g.y])
           if (!members.length || room < 0) continue
-          const colors = [].concat.apply([], members.map(shine)).slice(0, 8)
-          lamps.push({ id: 'group:' + g.id, x: g.x, y: g.y, room, shape: { r: R * GROUP_SCALE }, colors,
-            level: Math.max.apply(null, members.map(level)), effect: members.map(effectOf).filter(Boolean)[0] || null })
+          const colors = (tank || [].concat.apply([], members.map(shine))).slice(0, 8)
+          lamps.push({ id: 'group:' + g.id, x: g.x, y: g.y, room, shape: lampShape(symbolBox(g, u), g.x, g.y), colors,
+            level: Math.max.apply(null, members.map(level)) * (glow ? GLOW_FAINT : 1), effect: members.map(effectOf).filter(Boolean)[0] || null })
         }
         // loads (since 0.29): a light whose device is on shines in its white tone or colour and its brightness; a string
         // of lights twinkles, candles flicker (the effect of its kind)
         for (const l of own ? st.plan.loads : []) {
-          const kind = LOAD_KINDS[l.kind] || LOAD_KINDS.lamp
-          if (!kind.light || !loadOn(l, db)) continue
+          const light = loadOn(l, db) && HO.floorplan.loadLight(l)
+          if (!light) continue
           const room = roomOf([l.x, l.y]), box = symbolBox(l, u)
           if (room < 0) continue
-          const shape = box ? { rot: box.rot, lw: box.lw, lh: box.lh, round: !!box.sym.round, key: l.furniture, m: box.m, ax: box.ax, ay: box.ay } : { r: R }
-          lamps.push({ id: 'load:' + l.id, x: l.x, y: l.y, room, shape, colors: [loadRgb(l)],
-            level: level({ brightness: loadBrightness(l) }), effect: kind.effect || null })
+          const shape = lampShape(box, l.x, l.y)
+          lamps.push({ id: 'load:' + l.id, x: l.x, y: l.y, room, shape, colors: [light.rgb],
+            level: level(light) * (isTank(l) ? GLOW_FAINT : 1), effect: light.effect })
         }
-        // a further part (surround speaker, sub, second box of a stereo pair) sounds with its main device: its state counts
-        const sound = d => d && !HO.caps.has(d, 'playing') && d.part_of && db[d.part_of] ? db[d.part_of] : d
-        const plays = d => { const m = sound(d); return !!m && !!d.online && m.online && HO.caps.has(m, 'playing') && !!m.playing && !m.muted && (m.volume == null || m.volume > 0) }
-        const loud = d => { const m = sound(d); return m.volume == null ? 0.5 : clamp(m.volume / 60, 0.2, 1) }
+        const sound = st.test ? st.test.sound : null   // a test scene lets every speaker of the plan play
+        const plays = d => sound == null ? soundOf(d, db).plays : !!d && (HO.caps.has(d, 'playing') || !!d.part_of)
+        const loud = d => sound == null ? soundOf(d, db).level : sound
         for (const [id, pos] of Object.entries(own ? st.plan.devices : {})) {
           const d = db[id]
           if (!plays(d) || dockedTo(id)) continue
@@ -2317,16 +2622,17 @@
         }
         for (const g of own ? st.plan.groups : []) {
           const playing = g.members.map(id => db[id]).filter(plays), room = roomOf([g.x, g.y])
-          if (playing.length && room >= 0) speakers.push({ x: g.x, y: g.y, r: R * GROUP_SCALE, room, level: Math.max.apply(null, playing.map(loud)) })
+          const box = symbolBox(g, u)
+          if (playing.length && room >= 0) speakers.push({ x: g.x, y: g.y, r: box ? Math.max(box.hw, box.hh) : R * GROUP_SCALE, room, level: Math.max.apply(null, playing.map(loud)) })
         }
         // a radio or TV among the loads (since 0.29) plays while its device is on – at a middle volume, it has none
         for (const l of own ? st.plan.loads : []) {
-          if (!(LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).sound || !loadOn(l, db)) continue
+          if (!(LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).sound || (sound == null && !loadOn(l, db))) continue
           const room = roomOf([l.x, l.y]), box = symbolBox(l, u)
-          if (room >= 0) speakers.push({ x: l.x, y: l.y, r: box ? Math.max(box.hw, box.hh) : R, room, level: 0.5 })
+          if (room >= 0) speakers.push({ x: l.x, y: l.y, r: box ? Math.max(box.hw, box.hh) : R, room, level: sound == null ? 0.5 : sound })
         }
         const cast = windows.length || lamps.length ? castNow(db, fs, roomOf) : null
-        return { windows, doors, speakers, lamps, cast, bubbles: st.bubbles || [], symbols: st.symbols || [] }
+        return { windows, speakers, lamps, cast }
       }
       let castCache = { key: '', val: null, rev: 0 }
       /* What stands in the way of light on the floor shown (since 0.33, plan units) – the effects cast the light of
@@ -2344,8 +2650,7 @@
           const L = dist(o.a, o.b)
           if (L < 0.2) continue
           if (o.type === 'window') {
-            const shut = dockedDevices(o, db).filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
-            if (!shut.length || Math.max.apply(null, shut) < 90) cuts.push({ a: o.a, b: o.b, glass: true })
+            if ((shutOf(o, db) || 0) < 90) cuts.push({ a: o.a, b: o.b, glass: true })
           } else if (o.type === 'door' || o.type === 'passage') {
             const contacts = dockedDevices(o, db).filter(d => isContact(d) && d.online)
             const m = midOf(o.a, o.b), n = [-(o.b[1] - o.a[1]) / L, (o.b[0] - o.a[0]) / L]
@@ -2370,9 +2675,9 @@
         // the editor (since 0.33) shows the light of the lamps and nothing else: a lamp moved there casts its light
         // live – through an open door, against a wall –, so its place can be judged while it is dragged
         const shown = faces().length > 0 && !!HO.weatherFx
-        let fx = shown && !st.editing && !underground() ? fxNow() : null
-        st.indoor = shown ? indoorNow(!st.editing && HO.can('floorplan_weather') && st.plan.fx !== false) : null   // window light is Pro, the devices are not
-        if (st.indoor && st.editing) st.indoor.speakers = []
+        let fx = shown && !underground() ? fxShown() : null
+        st.indoor = shown ? indoorNow(!!st.test || !st.editing && HO.can('floorplan_weather') && st.plan.fx !== false) : null   // window light is Pro, the devices are not
+        if (st.indoor && st.editing && !(st.test && st.test.sound != null)) st.indoor.speakers = []
         renderWind(fx)
         if (!fx && st.indoor && (st.indoor.speakers.length || st.indoor.lamps.length)) fx = INDOOR_ONLY
         if (!fx) { if (st.fxView) { st.fxView.destroy(); st.fxView = null } return }
@@ -2380,33 +2685,33 @@
           st.fxOver = fxOverscan()
           // a plan that has just been opened by a page change shows its effects at once; switched on later (button,
           // weather arriving, the first start of the app) they fade in
-          st.fxView = HO.weatherFx.mount(wrap, { after: svg, overscan: st.fxOver, instant: !!HO.prevTab && performance.now() - born < 1500, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
+          st.fxView = HO.weatherFx.mount(wrap, { after: base, overscan: st.fxOver, instant: !!HO.prevTab && performance.now() - born < 1500, getMask: fxMask, getSun: fxSun, getShift: fxShift, getIndoor: () => st.indoor })
         }
-        st.fxView.update(fx, { level: st.plan.fx_level })
+        st.fxView.update(fx, { level: st.test ? st.test.level : st.plan.fx_level })
       }
-      /* Wind arrow top right in the floor plan (since 0.20.1, only with weather effects): shows where the wind blows to –
-         rotated by the north orientation of the plan, that is the way the wind lines and clouds move. Next to it the speed.
-         Written only on a change. With opts.windBox (view "Home", since 0.35.2) the same arrow is written into that
-         element – the line of the weather – and the pill in the plan stays hidden. */
-      function renderWind(fx) {
-        const outside = opts.windBox || null, box = outside || el.querySelector('.fp-wind')
-        const kmh = fx ? Math.round(typeof fx.wind_kmh === 'number' ? fx.wind_kmh : (fx.wind || 0) * 80) : 0
-        const on = !!fx && typeof fx.wind_dir === 'number' && kmh >= 1
-        const from = on ? ((Math.round(fx.wind_dir) % 360) + 360) % 360 : 0
-        const at = on && !cam && !outside ? placeOf() : null
-        const key = on ? [from, kmh, st.plan.north, at ? at.left + '/' + at.top + '/' + at.width + '/' + at.frame : ''].join('|') : ''
-        wrap.classList.toggle('has-wind', on && !outside)
-        if (key === st.windKey) return
-        st.windKey = key
-        box.classList.toggle('hidden', !on)
-        if (!on) return
-        if (at) { box.style.right = (at.frame - at.left - at.width + 10) + 'px'; box.style.top = (at.top + 10) + 'px' }
-        const label = `Wind aus ${COMPASS[Math.round(from / 22.5) % 16]} mit ${kmh} km/h – der Pfeil zeigt, wohin er weht`
-        box.setAttribute('title', label); box.setAttribute('aria-label', label)
-        box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6.5 10.5 12 5l5.5 5.5"/></svg><span>${kmh} km/h</span>`
-        // wind_dir = where the wind comes from; the arrow points the opposite way, "up" in the plan is rotated by north
-        box.querySelector('svg').style.transform = `rotate(${(st.plan.north + from + 180) % 360}deg)`
+      let lab = null, labWanted = false
+      // Button "Effekte testen" of the editor: open the lab beside the plan or close it. The scene lives in st.test only;
+      // closing brings the plan back as it was.
+      async function toggleLab() {
+        if (lab) { lab.close(); return }
+        if (!labAllowed() || labWanted) return
+        labWanted = true
+        try { await loadLab() } catch (e) { HO.toast(e.message, 'bad'); return } finally { labWanted = false }
+        if (!st.editing || !el.isConnected || !labAllowed()) return
+        lab = HO.fxLab.open({
+          root: el, plan: wrap, geo: HO.state.overview && HO.state.overview.geo, level: st.plan.fx_level === 'subtle' ? 'subtle' : 'normal',
+          show(test) { st.test = test; if (!st.drag) renderSVG() },
+          // the panel is gone: the plan as it was, and the focus back on the button that opened it
+          closed(byUser) {
+            lab = null; st.test = null; render()
+            const button = byUser && tools.querySelector('[data-act="fxlab"]')
+            if (button) button.focus()
+          }
+        })
+        if (lab) render()
       }
+      // Wind arrow top right, turned by the north of the plan – the way the wind lines and clouds move.
+      function renderWind(fx) { pills.wind(fx, st.plan.north, fx && !cam && !opts.windBox ? placeOf() : null, opts.windBox) }
       // building in pixels of the container – holds with zoom and camera (viewBox), cached per section
       let maskCache = { key: null, val: null }
       /* What lies under the floor shown: the room areas of all other floors (plan units). The weather takes it for
@@ -2506,7 +2811,7 @@
         const val = { box: { x: bx, y: by, w: sr.width + over.l + over.r, h: sr.height + over.t + over.b },
           polys: faces().map(f => f.poly.map(T)), walls: st.plan.walls.map(w => flatten(w).map(T)),
           decks: st.plan.decks.map(d => flatten(d).map(T)), covered: covered.map(poly => poly.map(T)),
-          wall: 4.5 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape, ground: fxGround() }
+          wall: 2 * clamp(st.ppu / 30, 0.55, 1) + 2, view: { x: ox, y: oy, s: m.a }, shape, ground: fxGround() }
         maskCache = { key, val }
         return val
       }
@@ -2547,8 +2852,9 @@
         const chosen = !current ? firstLabel : HO.planSymbols[current] ? HO.planSymbols[current].label : named ? named[1] : firstLabel
         const bubbles = icons.map(([key, label]) => button(key, label, HO.icon(key))).join('')
         return `<div class="field mt12"><span>Symbol · ${HO.esc(chosen)}</span><div class="fp-sympick">
-          ${button('', firstLabel, firstIcon)}${Array.isArray(kinds) ? bubbles : ''}${Object.entries(HO.planSymbols).map(([key, symbol]) => button(key, symbol.label, HO.planSymbolIcon(key))).join('')}
-          ${Array.isArray(kinds) ? '' : bubbles}</div></div>`
+          ${button('', firstLabel, firstIcon)}${Array.isArray(kinds) ? bubbles : ''}${HO.planSymbolGroups.map(g => `<span class="fp-symcap">${HO.esc(g.label)}</span>${
+            g.keys.map(key => button(key, HO.planSymbols[key].label, HO.planSymbolIcon(key))).join('')}`).join('')}
+          ${Array.isArray(kinds) || !bubbles ? '' : `<span class="fp-symcap">Zeichen der Geräteart</span>${bubbles}`}</div></div>`
       }
       // Size, width, height and turn of a plan symbol (a device or a load) for the panel – the finger needs no handle.
       // Size keeps the proportion, width and height go on their own (since 0.28), the turn goes to the next 45° (0.29).
@@ -2726,14 +3032,16 @@
       // stay in place invisibly (.fp-toolset.drawing): the toolbar keeps its height and the plan does not jump away
       // under the finger.
       function renderTools() {
-        el.querySelector('.fp-legend').classList.toggle('hidden', !heatOn())
+        pills.legend(heatOn(), st.heatRange)
         tools.classList.toggle('hidden', !st.editing)
         el.classList.toggle('fp-editing', st.editing)
         side.classList.toggle('hidden', !st.editing)
         hintBar.classList.toggle('hidden', !st.editing)
         trayBox.classList.toggle('hidden', !st.editing)
         wrap.classList.toggle('view', !st.editing)
+        if (lab && (!st.editing || !labAllowed())) { lab.close(); return }
         if (!st.editing) return
+        if (lab) lab.below(underground())
         const drawing = st.draft && st.draft.kind === 'wall' && st.draft.pts.length
         tools.innerHTML = `
           <div class="fp-toolscroll"><div class="seg">${TOOLS.map(([id, ic, l]) => `<button data-tool="${id}" class="${st.tool === id ? 'active' : ''}">${HO.icon(ic, 'sm')} ${l}</button>`).join('')}</div></div>
@@ -2745,7 +3053,8 @@
           ${allRooms().length || !st.rooms.some(r => r.room_id) ? '' : `<button class="btn sm" data-act="autorooms" title="Für jeden vorhandenen Raum ein Rechteck anlegen und die Geräte hineinsetzen">${HO.icon('wand', 'sm')} ${HO.roomHub() ? 'Räume aus ' + HO.esc(HO.roomHub()) : 'Räume automatisch anlegen'}</button>`}
           <button class="btn sm" data-act="autoplace" title="Geräte, die noch nicht platziert sind, in ihre Räume setzen">${HO.icon('wand', 'sm')} Geräte verteilen</button>
           ${opts.onRooms ? `<button class="btn sm" data-act="rooms" title="Räume anlegen, umbenennen, löschen" aria-haspopup="dialog">${HO.icon('layers', 'sm')} Räume</button>` : ''}
-          <button class="btn sm" data-act="plansettings" title="Zeichenfläche, Name und Adresse, Wetter, Schatten, Heatmap" aria-haspopup="dialog">${HO.icon('settings', 'sm')} Einstellungen</button></div>
+          <button class="btn sm" data-act="plansettings" title="Zeichenfläche, Name und Adresse, Wetter, Schatten, Heatmap" aria-haspopup="dialog">${HO.icon('settings', 'sm')} Einstellungen</button>
+          ${labAllowed() ? `<button class="btn sm ${lab ? 'on' : ''}" data-act="fxlab" aria-pressed="${!!lab}" title="Wetter, Tageszeit und Licht ausprobieren – nur zur Ansicht">${HO.icon('eye', 'sm')} Effekte testen</button>` : ''}</div>
           ${floorBarHTML()}`
         const db = devById(), it = selItem()
         const unplaced = st.devices.filter(d => !isPlaced(d.id)).sort((a, b) => HO.byName(a.room + a.name, b.room + b.name))
@@ -2820,7 +3129,8 @@
         } else if (st.sel && st.sel.type === 'group' && it) {
           panel = `<div class="fp-panel"><div class="row between"><h4>Gruppe</h4><button class="btn sm" data-act="gdissolve">Auflösen</button></div>
             <label class="field mt10"><span>Name</span><input type="text" data-f="gname" maxlength="40" placeholder="Gruppe" value="${HO.esc(it.name)}"></label>
-            ${symbolPicker(it.icon, 'Geräte anzeigen', HO.icon('grid'), true)}
+            ${symbolPicker(it.icon, 'Raute mit Anzahl', HO.icon('grid'), true)}
+            ${scalable(it) ? symbolControlsHTML(symbolBox(it, 1 / st.ppu)) : ''}
             <div class="fp-gm">${it.members.map(id => db[id] ? `<div class="row between"><span class="row">${HO.icon(db[id].kind, 'sm')}${HO.esc(db[id].name)}</span>
               <button class="btn sm" data-act="gout" data-v="${HO.esc(id)}">Herauslösen</button></div>` : '').join('')}</div>
             <p class="small muted m0 mt10">Gerät auf die Gruppe ziehen = hinzufügen · Herauslösen = wieder einzeln platzieren.</p></div>`
@@ -3335,7 +3645,7 @@
           return render()
         }
         if (kind === 'symscale' && symEntry()) {
-          // frame of a plan symbol (a device or a load): the corner sets the size by its distance to the centre, a side
+          // frame of a plan symbol (a device, a load or a group): the corner sets the size by its distance to the centre, a side
           // the width or the height by the distance along the turned axis of the symbol
           const e = symEntry(), c = target.dataset.c || 'se', box = symbolBox(e, 1 / st.ppu)
           const a = (box ? box.rot : 0) * Math.PI / 180, axis = c === 'e' ? [Math.cos(a), Math.sin(a)] : c === 's' ? [-Math.sin(a), Math.cos(a)] : null
@@ -3630,50 +3940,25 @@
         const rr = roomAt([(e.clientX - m.e) / m.a, (e.clientY - m.f) / m.d])
         setFocus(rr ? rr.id : null)
         const g = e.target.closest('.fp-dev, .fp-open')
+        pointAt(g && g.classList.contains('fp-dev') ? g.dataset.kind + ':' + g.dataset.id : null)
         let d = null, pos = null
-        const place = q => { tip.style.left = (q[0] * m.a + m.e - base.left) + 'px'; tip.style.top = (q[1] * m.d + m.f - base.top - 6) + 'px' }
+        const show = (q, html) => pills.tip(html, q[0] * m.a + m.e - base.left, q[1] * m.d + m.f - base.top - 6, !!(cam && opts.embed))
         if (g && g.dataset.kind === 'group') {
           const gr = groupById(g.dataset.id), ms = gr ? gr.members.map(id => devById()[id]).filter(Boolean) : []
-          if (!gr || !ms.length) { tip.classList.add('hidden'); return }
-          place([gr.x, gr.y])
-          tip.innerHTML = `<b>${HO.esc(gr.name || 'Gruppe')}</b><div class="muted">${ms.length} Geräte</div>
-            ${ms.map(x => `<div class="mt4">${HO.esc(x.name)} <span class="muted">· ${HO.esc(HO.devState(x))}</span></div>`).join('')}`
-          tip.classList.remove('hidden')
-          return
+          return gr && ms.length ? show([gr.x, gr.y], groupTip(gr.name, ms)) : pills.tip()
         }
         if (g && g.dataset.kind === 'load') {
-          // a load: its kind and the device it hangs on with that one's state (since 0.29)
-          const l = loadById(g.dataset.id), carrier = carrierOf(l, devById()), board = boardOf(l)
-          if (!l) { tip.classList.add('hidden'); return }
-          place([l.x, l.y])
-          const news = board ? HO.memos.unread(board.id) : 0
-          // what is still to do on its board, entry by entry (since 0.37) – at most TIP_OPEN, then how many more
-          const open = board ? HO.memos.openOf(board) : [], TIP_OPEN = 5
-          const clip = s => s.length > 60 ? s.slice(0, 59) + '…' : s
-          tip.innerHTML = `<b>${HO.esc(l.name || (LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</b><div class="muted">Objekt · ${HO.esc((LOAD_KINDS[l.kind] || LOAD_KINDS.lamp).label)}</div>
-            ${carrier ? `<div class="mt4">an ${HO.esc(carrier.name)} · ${HO.esc(HO.devState(carrier))}</div>` : ''}
-            ${board ? `<div class="mt4">Board: ${HO.esc(board.name)}${news ? ` · ${news} neu` : ''}</div>
-              ${open.length ? `<div class="mt4 muted">${open.length} offen</div>${open.slice(0, TIP_OPEN).map(c => `<div>· ${HO.esc(clip(HO.memos.labelOf(c)))}</div>`).join('')}
-                ${open.length > TIP_OPEN ? `<div class="muted">und ${open.length - TIP_OPEN} weitere</div>` : ''}` : '<div class="muted">nichts offen</div>'}` : ''}
-            ${carrier || board ? '' : '<div class="mt4">nur Symbol</div>'}`
-          tip.classList.remove('hidden')
-          return
+          const l = loadById(g.dataset.id)
+          return l ? show([l.x, l.y], loadTip(l, carrierOf(l, devById()))) : pills.tip()
         }
         if (g && g.classList.contains('fp-dev')) {
           d = devById()[g.dataset.id]
           const dp = st.dockPos && st.dockPos.get(g.dataset.id), q = st.plan.devices[g.dataset.id]
           pos = dp ? dp.p : q && [q.x, q.y]
         } else if (g) { const o = st.plan.openings.find(x => x.id === g.dataset.id); d = o && dockedDevices(o, devById())[0]; pos = o && midOf(o.a, o.b) }
-        if (!d || !pos) { tip.classList.add('hidden'); return }
-        place(pos)
-        tip.innerHTML = `<b>${HO.esc(d.name)}</b><div class="muted">${HO.esc(d.room)}${d.hub ? '' : ' · ' + HO.esc(HO.kindLabel[d.kind] || 'Gerät')}</div>
-          <div class="mt4">${HO.esc(HO.devState(d))}</div>
-          ${d.battery != null ? `<div class="${HO.lowBattery(d) ? '' : 'muted'}" style="${HO.lowBattery(d) ? 'color:var(--warn)' : ''}">Batterie ${d.battery} %</div>` : ''}
-          ${!d.online && d.status_detail ? `<div class="muted">${HO.esc(String(d.status_detail).slice(0, 70))}</div>` : ''}
-          ${d.last_seen ? `<div class="muted">Zuletzt gesehen ${HO.relTime(d.last_seen)}</div>` : ''}`
-        tip.classList.remove('hidden')
+        if (d && pos) show(pos, deviceTip(d)); else pills.tip()
       }
-      svg.addEventListener('pointerleave', e => { tip.classList.add('hidden'); if (e.pointerType === 'mouse') setFocus(null) })
+      svg.addEventListener('pointerleave', e => { pills.tip(); pointAt(null); if (e.pointerType === 'mouse') setFocus(null) })
 
       /* ---------- Drag & drop from "Nicht platziert" */
       let tray = null
@@ -3754,6 +4039,7 @@
         else if (act === 'flooredit') { floorSheet(); return }
         else if (act === 'plansettings') { planSettingsSheet(); return }
         else if (act === 'rooms') { opts.onRooms(); return }
+        else if (act === 'fxlab') { toggleLab(); return }
         else if (act === 'selall') { selectAll(); return }
         else if (act === 'selnone') { st.msel = []; render(); return }
         else if (act === 'delete') deleteSelection()
@@ -3764,18 +4050,18 @@
         else if (act === 'sym') {
           // symbol picker: plan symbol of the selected device (empty = standard bubble) or symbol of the selected group
           const key = t.dataset.v || '', entry = st.sel && symEntryOf(st.sel), load = st.sel && st.sel.type === 'load'
-          if (entry && HO.planSymbols[key]) { entry.furniture = key; delete entry.icon }
+          if (entry && entry.members) { entry.icon = key; if (!symKey(entry)) SYM_FIELDS.forEach(f => delete entry[f]) }
+          else if (entry && HO.planSymbols[key]) { entry.furniture = key; delete entry.icon }
           else if (entry) {
             // the standard bubble – for a load (since 0.29.1) also with a symbol of its own (`icon`)
             delete entry.furniture; delete entry.size; delete entry.rot; delete entry.stretch
             if (load && key && HO.iconPaths[key]) entry.icon = key; else delete entry.icon
           }
-          else if (it && st.sel.type === 'group') it.icon = key
           else return
           save(); render()
         }
         else if (['symsize', 'symwidth', 'symheight', 'symturn', 'symratio'].includes(act)) {
-          const entry = st.sel && symEntryOf(st.sel), box = entry && symbolBox(entry, 1 / st.ppu)
+          const entry = symEntry(), box = entry && symbolBox(entry, 1 / st.ppu)
           if (!box) return
           const by = t.dataset.v === '-1' ? -SYMBOL_STEP : SYMBOL_STEP
           if (act === 'symsize') setSymbolSize(entry, box.size + by)
@@ -3995,7 +4281,7 @@
           devs.forEach((d, i) => {
             let q = [snap(bb.x + 0.2 + cell / 2 + (i % cols) * cell), snap(bb.y + bb.h - 0.75 - Math.floor(i / cols) * cell)]
             if (!inArea(poly, face.holes, q) || dist(q, c) < 1) q = [snap(c[0] + (i % 3 - 1) * cell), snap(c[1] + 1.2 + Math.floor(i / 3) * cell * 0.8)]
-            st.plan.devices[d.id] = { x: q[0], y: q[1] }
+            st.plan.devices[d.id] = Object.assign(freshPlace(d.id), { x: q[0], y: q[1] })
             n++
           })
         }
@@ -4054,7 +4340,7 @@
           if (on) applyTurn(0)     // the editor works on the plan as drawn
           st.editing = on; st.sel = null; st.msel = []; st.armed = null; st.tool = 'select'; st.draft = null
           frame = null; place = null
-          tip.classList.add('hidden'); render()
+          pills.tip(); render()
         },
         // the plan as stored – a turned view hands it out turned back
         get plan() { return planOut() },
@@ -4105,7 +4391,7 @@
         // effects of the devices on/off (button "Effekte", since 0.28): light of the lamps and sound waves of the
         // speakers – remembered per browser (`ho.fpEffects`), nothing is saved in the plan
         get effects() { return st.effects },
-        toggleEffects() { st.effects = !st.effects; writePref(EFFECTS_PREF, st.effects); renderEffectsBtn(); syncFx(); return st.effects },
+        toggleEffects() { setEffects(!st.effects); return st.effects },
         resize() { frame = null; place = null; render() },
         // weather of the home page (fx from /api/weather) – weather effects and building shadows follow
         setWeather(fx) {
@@ -4115,12 +4401,16 @@
         get fx() { return st.fxView },
         // Tear down: unregister tick, weather image, observers and keys.
         destroy() {
+          st.editing = false   // a lab still loading does not open any more
+          if (lab) { lab.close(true); lab = null }
           pulse.stop()
           if (liveFrame) cancelAnimationFrame(liveFrame)
           if (st.fxView) { st.fxView.destroy(); st.fxView = null }
           if (ro) ro.disconnect(); document.removeEventListener('keydown', onKey)
           document.removeEventListener('pointermove', trayMove); document.removeEventListener('pointerup', trayUp); document.removeEventListener('pointercancel', trayUp)
           if (memoOff) memoOff()
+          effectsOff()
+          offLive(); Object.keys(sparks).forEach(id => clearTimeout(sparks[id]))
           st.drag = null   // a save still due goes through instead of waiting for a drag that never ends (_flush)
         }
       }

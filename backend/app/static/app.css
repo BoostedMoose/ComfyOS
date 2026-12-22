@@ -198,14 +198,19 @@ body.chromeless .preview-bar { display: none; }
 .mt-stat b { font-size: 17px; }
 .mt-block > summary { display: flex; align-items: center; }
 .room-switch.part { opacity: .6; }
-/* Tabs of the System page (since 0.19.3): Einstellungen | Plugins */
-.sys-tabs button { padding: 0 16px; }
-/* three tabs on a phone (since 0.40): as wide as their words, without the icons – they must not push the page wider */
-@media (max-width: 480px) {
-  .sys-tabs { grid-auto-columns: auto; max-width: 100%; }
-  .sys-tabs button { min-width: 0; padding: 0 10px; }
-  .sys-tabs button svg { display: none; }
+/* Tabs of the System page (since 0.19.3); below 1100 px as wide as their words */
+.sys-tabs .tab-short { display: none; }
+@media (max-width: 1099px) { .sys-tabs { grid-auto-columns: auto; max-width: 100%; } }
+/* four tabs on a phone: without the icons and with the short word; on a very narrow one they scroll inside the bar */
+@media (max-width: 560px) {
+  .sys-tabs { overflow-x: auto; scrollbar-width: none; }
+  .sys-tabs::-webkit-scrollbar { display: none; }
+  .seg.sys-tabs button { padding: 0 8px; }
+  .sys-tabs button svg, .sys-tabs .tab-long { display: none; }
+  .sys-tabs .tab-short { display: inline; }
 }
+@media (max-width: 374px) { .seg.sys-tabs button { padding: 0 6px; } }
+.sys-watch { align-items: start; }
 /* Arranging: over every tile a surface with handle, name and arrows; empty columns take tiles */
 .mz.arranging .mz-col { min-height: 120px; border-radius: var(--r-lg); outline: 1px dashed var(--line-2); outline-offset: 4px; }
 .mz.arranging .mz-col > * { position: relative; }
@@ -638,53 +643,67 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 /* Home page, view (since 0.19.1): the frame of the floor plan reaches from tile edge to tile edge – beyond the
    padding of the tile; floorplan.js fills the width (size). In the editor it stays inside the padding. */
 #fpHost .fp-wrap.view:not(.cam) { width: auto; margin-left: calc(-1 * var(--card-pad, 16px)); margin-right: calc(-1 * var(--card-pad, 16px)); }
-#fpHost .fp-wrap.view:not(.cam) .fp-svg { border-left: 0; border-right: 0; border-radius: 0; }
+#fpHost .fp-wrap.view:not(.cam) .fp-svg, #fpHost .fp-wrap.view:not(.cam) .fp-base { border-left: 0; border-right: 0; border-radius: 0; }
 .fp-wrap.view.zoomed { touch-action: none; cursor: grab; }
 .fp-wrap.view.zoomed:active { cursor: grabbing; }
 /* Gesture at the floor plan (floorplan.js, live): the painted image and the weather image move along by a transform, the
    frame stays in place. In the view the frame takes over background and clipping of the SVG meanwhile. */
 .fp-wrap.fp-moving { overflow: hidden; }
-.fp-wrap.fp-moving .fp-svg, .fp-wrap.fp-moving .fp-fx { transform-origin: 0 0; will-change: transform; }
-.fp-wrap.fp-moving .fp-svg { overflow: visible; }
+.fp-wrap.fp-moving .fp-svg, .fp-wrap.fp-moving .fp-base, .fp-wrap.fp-moving .fp-fx { transform-origin: 0 0; will-change: transform; }
+.fp-wrap.fp-moving .fp-svg, .fp-wrap.fp-moving .fp-base { overflow: visible; }
 .fp-wrap.view.fp-moving:not(.cam) { background: var(--bg-2); }
-.fp-wrap.view.fp-moving:not(.cam) .fp-svg { background: none; border-color: transparent; }
-.fp-svg { display: block; margin: 0 auto; border-radius: var(--r); background: var(--bg-2); border: 1px solid var(--line); }
+.fp-wrap.view.fp-moving:not(.cam) .fp-base { background: none; border-color: transparent; }
+/* The plan in three layers (since 0.45, floorplan.js): .fp-base = the ground with floors, shadow, heat and data lines,
+   above it the canvas of the effects (.fp-fx), on top .fp-svg with everything that stands on the floor or can be tapped.
+   Look: the view "Spatial" seen from above – thin lines of --text, faint faces, openings and devices in the accent. */
+.fp-svg, .fp-base { display: block; margin: 0 auto; border-radius: var(--r); border: 1px solid transparent; }
+.fp-svg { position: relative; }
+.fp-base { position: absolute; top: 0; left: 0; right: 0; background: var(--bg-2); border-color: var(--line); pointer-events: none; }
 .fp-grid-dot { fill: var(--line-2); }
-.fp-room .body { stroke: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.fp-room .floor { fill: var(--bg-2); stroke: none; }   /* the floor of a room covers the dotted ground (since 0.33) */
-.fp-room.sel .body { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; fill-opacity: 1; }
-.fp-wall .wall { fill: none; stroke: var(--fp-wall); stroke-width: calc(4.5px * var(--fp-k, 1)); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.fp-wall.sel .wall { stroke: var(--accent); }
-/* Floor plan, since 0.25. Balconies and terraces (.fp-deck): a floor of planks – fine lines with staggered joints, the
+/* floor of a room: covers the ground, on it a breath of light or the tint of its temperature (fill attribute) */
+.fp-ground { fill: var(--bg-2); }
+.fp-floor:not([fill]) { fill: var(--text); fill-opacity: .03; }
+.fp-room .body { fill: transparent; stroke: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.fp-room.sel .body { stroke: var(--accent-text); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.fp-wall .wall { fill: none; stroke: var(--fp-wall); stroke-width: calc(2px * var(--fp-k, 1)); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fp-wall.sel .wall { stroke: var(--accent-text); stroke-width: 2.5px; }
+.fp-wallglow path { fill: none; stroke: var(--text); stroke-opacity: .015; stroke-linejoin: round; stroke-linecap: round; }   /* widths in plan units */
+/* data lines on the floor: quiet; the one of a device that reports or is switched lights up for a moment */
+.fp-traces path { fill: none; stroke: var(--accent-text); stroke-opacity: .16; stroke-width: calc(1px * var(--fp-k, 1)); stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.fp-traces .back { stroke-opacity: .28; stroke-width: calc(1.5px * var(--fp-k, 1)); }
+.fp-traces .way { stroke-opacity: 0; stroke-width: calc(1.25px * var(--fp-k, 1)); transition: stroke-opacity var(--t-ambient) ease; }
+.fp-traces .lit { stroke-opacity: .6; transition: none; }
+@media (prefers-reduced-motion: reduce) { .fp-traces .way { transition: none; } }
+/* Floor plan, since 0.25. Balconies and terraces (.fp-deckfloor in the base, .fp-deck = hit area): a floor of planks – fine lines with staggered joints, the
    pattern is in plan units – inside a thin railing line; quieter than a wall, because a deck is outside. .fp-under: the
    neighbouring floor shining through in the editor. */
-.fp-deck .floor { fill: var(--text); fill-opacity: .05; stroke: none; }
-.fp-deck .planks { stroke: none; pointer-events: none; }
-.fp-plank { fill: none; stroke: var(--text); stroke-opacity: .2; stroke-width: .035; }
-.fp-deck .rail { fill: none; stroke: var(--text); stroke-opacity: .5; stroke-width: calc(1.6px * var(--fp-k, 1)); stroke-linejoin: round;
-  vector-effect: non-scaling-stroke; pointer-events: none; }
-.fp-deck.sel .rail { stroke: var(--accent); stroke-opacity: 1; }
+.fp-deck .body { fill: transparent; }
+.fp-deckfloor .floor { fill: var(--text); fill-opacity: .03; stroke: none; }
+.fp-deckfloor .planks { stroke: none; }
+.fp-plank { fill: none; stroke: var(--text); stroke-opacity: .14; stroke-width: .03; }
+.fp-deckfloor .rail { fill: none; stroke: var(--text); stroke-opacity: .36; stroke-width: calc(1.2px * var(--fp-k, 1)); stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fp-deckfloor.sel .rail { stroke: var(--accent-text); stroke-opacity: 1; }
 /* Stairs (.fp-stair): on its own floor its treads – the way up. On the floor above the same
    place is the stairwell (.well): a pit with lighter side walls and narrowing treads, all under a shade that deepens
    towards the foot – that gives it depth – the way down. In the view both change the floor on a tap. */
-.fp-stair .body { fill: var(--text); fill-opacity: .06; stroke: var(--text); stroke-opacity: .55; stroke-width: calc(1.4px * var(--fp-k, 1));
+.fp-stair .body { fill: var(--text); fill-opacity: .05; stroke: var(--text); stroke-opacity: .4; stroke-width: calc(1.2px * var(--fp-k, 1));
   stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.fp-stair .tread { fill: none; stroke: var(--text); stroke-opacity: .42; stroke-width: calc(1.1px * var(--fp-k, 1)); vector-effect: non-scaling-stroke; pointer-events: none; }
+.fp-stair .tread { fill: none; stroke: var(--text); stroke-opacity: .28; stroke-width: calc(1px * var(--fp-k, 1)); vector-effect: non-scaling-stroke; pointer-events: none; }
 /* a staircase is small on a phone: an invisible border makes it easier to hit with a finger */
 .fp-stair .hit { fill: none; stroke: transparent; stroke-width: 14; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
-.fp-stair.sel .body { stroke: var(--accent); stroke-opacity: 1; }
+.fp-stair.sel .body { stroke: var(--accent-text); stroke-opacity: 1; }
 .fp-stair.draft { opacity: .7; pointer-events: none; }
 .fp-stair.well .pit { fill: black; fill-opacity: .1; stroke: none; }
 .fp-stair.well .shade, .fp-stair.well .side { stroke: none; pointer-events: none; }
-.fp-stair.well .side { fill: var(--text); fill-opacity: .16; }
-.fp-stair.well .tread { stroke-opacity: 1; }
-.fp-stair.well .rim { fill: none; stroke: var(--text); stroke-opacity: .6; stroke-width: calc(1.4px * var(--fp-k, 1)); stroke-linejoin: round;
+.fp-stair.well .side { fill: var(--text); fill-opacity: .1; }
+.fp-stair.well .tread { stroke-opacity: .6; }
+.fp-stair.well .rim { fill: none; stroke: var(--text); stroke-opacity: .4; stroke-width: calc(1.2px * var(--fp-k, 1)); stroke-linejoin: round;
   vector-effect: non-scaling-stroke; pointer-events: none; }
 .fp-wrap.view .fp-stair { cursor: pointer; }
 .fp-under { pointer-events: none; }
-.fp-under path { fill: none; stroke: var(--text); stroke-opacity: .17; stroke-width: calc(3px * var(--fp-k, 1)); stroke-linecap: round;
+.fp-under path { fill: none; stroke: var(--text); stroke-opacity: .2; stroke-width: calc(2px * var(--fp-k, 1)); stroke-linecap: round;
   stroke-linejoin: round; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
-.fp-under .deck { stroke-width: calc(1.4px * var(--fp-k, 1)); stroke-dasharray: none; }
+.fp-under .deck { stroke-width: calc(1.2px * var(--fp-k, 1)); stroke-dasharray: none; }
 /* Buttons of the editor toolbar. While a wall or a deck is drawn, the three buttons of the draft (.fp-drawbar) lie over
    the usual ones, which keep their place invisibly – the toolbar keeps its height, the plan does not jump. */
 .fp-toolset { position: relative; min-width: 0; }
@@ -707,6 +726,8 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 .fp-floornav button { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--text); cursor: pointer; }
 @media (hover: hover) { .fp-floornav button:not(:disabled):hover { background: var(--card-3); } }
+.fp-row .fp-floornav { flex-direction: row; }
+.fp-slim .fp-floornav span { display: none; }
 .fp-floornav span { max-width: 104px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
 /* Effects switch in the frame of the floor plan widget (since 0.30): a bubble like the floor buttons, bottom left */
 .fp-fxbtn { position: absolute; z-index: 4; left: 8px; bottom: 8px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
@@ -715,22 +736,26 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 .fp-fxbtn.on { color: var(--accent-text); border-color: var(--accent-2); }
 @media (hover: hover) { .fp-fxbtn:not(.on):hover { color: var(--text); } }
 /* with the switch shown, the heat map legend of the widget moves aside instead of lying under it */
-.fp-wrap.cam.embed .fp-fxbtn:not(.hidden) ~ .fp-legend { left: 52px; }
+.fp-wrap.cam.embed .fp-fxbtn:not(.hidden) ~ .fp-legend, .sp-compact .fp-fxbtn:not(.hidden) ~ .fp-legend { left: 52px; }
+.fp-slim .fp-legend i { width: 32px; }
 .fp-wall .hit, .fp-open .hit { fill: none; stroke: transparent; stroke-width: 16; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.fp-open .cut { stroke: var(--bg-2); stroke-width: calc(7px * var(--fp-k, 1)); vector-effect: non-scaling-stroke; }
-.fp-open .win, .fp-open .leaf { stroke: var(--fp-line); stroke-width: 1.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.fp-open .leaf { stroke-width: 1.8; }
-.fp-open .swing { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.fp-open .sash { stroke: var(--fp-line); stroke-width: 1.8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.fp-open.door.is-closed .leaf { stroke-width: 2.6; }
-.fp-open.sel .win, .fp-open.sel .leaf { stroke: var(--accent-text); }
+/* windows and doors in the accent, in the colour of attention while they stand open; the wall is left out where they are */
+.fp-open { --open: var(--accent-text); }
+.fp-open.is-open { --open: var(--warn); }
+.fp-open .win { fill: var(--open); fill-opacity: .14; stroke: var(--open); stroke-opacity: .8; stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fp-open .leaf, .fp-open .sash { stroke: var(--open); stroke-opacity: .8; stroke-width: 1.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.fp-open .swing { fill: none; stroke: var(--open); stroke-opacity: .4; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.fp-open.is-open .win, .fp-open.is-open .leaf, .fp-open.is-open .sash { stroke-opacity: 1; }
+.fp-open.sel { --open: var(--accent-text); }
+.fp-open.sel .win, .fp-open.sel .leaf, .fp-open.sel .jamb { stroke: var(--accent-text); stroke-opacity: 1; stroke-width: 2.5; }
 .fp-open.draft { opacity: .85; pointer-events: none; }
-.fp-open .rad { fill: var(--card-3); stroke: var(--fp-line); stroke-width: 1.3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.fp-open .fin { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.fp-open.radiator.is-heat .rad { fill: var(--accent-2); fill-opacity: .45; stroke: var(--accent-text); animation: rad-glow calc(3s - var(--heat, 0) * 1.5s) ease-in-out infinite alternate; }
-.fp-open.radiator.is-heat .fin { stroke: var(--accent-text); }
+/* a radiator: a thin body, glowing in the colour of the valve while it heats */
+.fp-open .rad { fill: var(--text); fill-opacity: .05; stroke: var(--text); stroke-opacity: .42; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.fp-open .fin { stroke: var(--text); stroke-opacity: .2; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fp-open.radiator.is-heat .rad { fill: var(--valve); fill-opacity: .2; stroke: var(--valve); stroke-opacity: .9; animation: rad-glow calc(3s - var(--heat, 0) * 1.5s) ease-in-out infinite alternate; }
+.fp-open.radiator.is-heat .fin { stroke: var(--valve); stroke-opacity: .5; }
 @keyframes rad-glow { from { opacity: .65; } to { opacity: 1; } }
-.fp-open.radiator.sel .rad { stroke: var(--accent); stroke-width: 2; }
+.fp-open.radiator.sel .rad { stroke: var(--accent-text); stroke-opacity: 1; stroke-width: 2; }
 .fp-rlabel { pointer-events: none; }
 .fp-rlabel .rn { fill: var(--muted); font-weight: 400; letter-spacing: .01em; }
 .fp-rlabel .rt { fill: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -777,9 +802,9 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 .chart-tip .pw-tip-row i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .chart-tip .pw-tip-row b { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; }
 .pw-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-/* Weather effects: canvas above the floor plan, catches no input */
+/* Weather effects: canvas above the floors and below everything that stands on them, catches no input */
 .fp-fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity var(--t-ambient) ease; }
-@media (prefers-reduced-motion: reduce) { .fp-fx { transition: none; } }   /* right after the SVG: title, legend, tip lie on top */
+@media (prefers-reduced-motion: reduce) { .fp-fx { transition: none; } }
 .pw-val { flex: none; font-variant-numeric: tabular-nums; color: var(--accent-text); }
 .dev-row.off .pw-val { color: var(--muted); }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; font: inherit; font-size: 13px;
@@ -799,15 +824,6 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 .fp-mhandle[data-c="e"], .fp-mhandle[data-c="w"] { cursor: ew-resize; }
 .fp-marquee { fill: var(--accent-soft); stroke: var(--accent-line); stroke-width: 1px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .fp-shadow rect { fill: rgba(0, 0, 0, 1); pointer-events: none; }
-.fp-devshadow { pointer-events: none; }
-.fp-devshadow:not(.soft) circle { fill: rgba(0, 0, 0, .75); }   /* economical devices (.soft): the circle's own fill attribute, a per-mount gradient (floorplan.js) */
-/* the shadow of a plan symbol is its own outline (since 0.29): opaque inside, the group sets the strength, so the
-   parts lying on each other do not darken; without a blur (economical devices) fainter and a little wider */
-.fp-devshadow .sym { opacity: .75; }
-.fp-devshadow .sym path { fill: black; stroke: black; stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.fp-devshadow .sym .l { fill: none; }
-.fp-devshadow.soft .sym { opacity: .3; }
-.fp-devshadow.soft .sym path { stroke-width: 6px; }
 .fp-shadow { pointer-events: none; }
 .fp-compass { flex: none; width: 34px; height: 34px; transition: transform var(--t-fast); }
 .fp-compass circle { fill: var(--card-2); stroke: var(--line-2); stroke-width: 1; }
@@ -820,6 +836,7 @@ button.stat[disabled], .status-pill[disabled] { opacity: 1; cursor: default; }  
 polyline.fp-draft { fill: none; }
 .fp-tip { position: absolute; z-index: 5; min-width: 180px; max-width: 260px; padding: 10px 12px; border-radius: var(--r-md); background: var(--card-3);
   border: 1px solid var(--line-2); box-shadow: var(--shadow); font-size: 13px; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); }
+.fp-tip.below { transform: translate(-50%, 14px); }
 .fp-tip b { display: block; font-size: 14px; } .fp-tip .muted { font-size: 12px; }
 .fp-title { position: absolute; z-index: 4; left: 10px; top: 10px; display: flex; align-items: baseline; gap: 6px; max-width: calc(100% - 20px);
   padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--glass); color: var(--text-2);
@@ -851,7 +868,7 @@ polyline.fp-draft { fill: none; }
    – the drawing area stands in its middle, since 0.40.3 it fills the width, and where the height limits it the ground beside it has the colour of the plan (no dark strips). The hint of the tool in use is one quiet line right below the plan; on a wide screen the panel of the selection floats over the
    plan (in its grid cell, on the side away from the selection) instead of taking a column of its own */
 .fp-editing > .fp-wrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); }
-.fp-editing > .fp-wrap .fp-svg { border: 0; border-radius: 0; }
+.fp-editing > .fp-wrap .fp-svg, .fp-editing > .fp-wrap .fp-base { border: 0; border-radius: 0; }
 .fp-hintbar { display: grid; gap: 4px; margin-top: 8px; }
 .fp-hint { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .fp-hint svg { flex: 0 0 auto; margin-top: 1px; }
@@ -867,6 +884,24 @@ polyline.fp-draft { fill: none; }
   .fp-editing > .fp-side.left { justify-self: start; }
   .fp-editing > .fp-side.empty { display: none; }
   .fp-editing > .fp-side > :first-child { margin-top: 0; }
+}
+/* effect lab ("Effekte testen", owner licence): below the plan, from 1100 px beside it in a column of its own */
+.fp-lab { margin-top: 12px; padding: 14px; border-radius: var(--r); background: var(--card-2); border: 1px solid var(--line); }
+.fp-lab > * + * { margin-top: 12px; }
+.fp-lab h4 { margin: 0; }
+.fp-lab .mgroup { background: var(--card); }
+.fp-lab .mgroup + .mgroup { margin-top: 8px; }
+.fp-labgroup { padding: 2px 14px 14px; }
+.fp-labgroup > * + * { margin-top: 12px; }
+.fp-lab .field b { font-variant-numeric: tabular-nums; }
+.fp-labbelow { display: none; }
+.fp-lab.below .fp-labbelow { display: block; }
+.fp-labsign { position: absolute; z-index: 4; left: 10px; top: 10px; pointer-events: none; }
+@media (min-width: 1100px) {
+  .fp-editing.fp-testing { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto auto auto 1fr;
+    grid-template-areas: "tools tools" "plan lab" "hint lab" "tray lab"; }
+  .fp-editing > .fp-lab { grid-area: lab; align-self: start; min-width: 0; margin: 0 0 0 12px;
+    position: sticky; top: 86px; max-height: calc(100vh - 100px); overflow-y: auto; }
 }
 .fp-tray-head { margin: 0 2px 6px; gap: 8px; }
 .fp-tray-head h4 { margin: 0; }
@@ -958,12 +993,11 @@ polyline.fp-draft { fill: none; }
 .fp-legend { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px;
   background: var(--veil); font-size: 11px; color: var(--text-2); pointer-events: none; }
 .fp-legend i { width: 80px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--accent)); opacity: .68; }
-.fp-badge circle { stroke: var(--bg-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.fp-badge circle { stroke: var(--bg); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .fp-badge path, .fp-badge rect { fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .fp-badge.battery circle { fill: var(--warn); } .fp-badge.battery rect { stroke: var(--bg); stroke-width: 1.2; }
 .fp-badge.offline circle { fill: var(--bad); }
 .fp-badge.error circle { fill: var(--warn); }
-.fp-badge.battery circle, .fp-badge.offline circle, .fp-badge.error circle { filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); }
 .fp-badge.alarm circle { animation: pulse 1.2s ease-in-out infinite; }
 .fp-ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -120%); box-shadow: var(--shadow); }
 .fp-wrap.drop .fp-svg { outline: 2px dashed var(--accent-line); outline-offset: 3px; }
@@ -986,27 +1020,34 @@ polyline.fp-draft { fill: none; }
 .tile.is-on .dev-ic { border-color: var(--ok); }
 .t-issue { font-size: 12px; font-weight: 600; color: var(--bad); margin-top: -4px; }
 .https-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.fp-open .jamb { stroke: var(--fp-wall); stroke-width: calc(2.2px * var(--fp-k, 1)); stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.fp-open .jamb { stroke: var(--fp-wall); stroke-width: calc(1.6px * var(--fp-k, 1)); stroke-linecap: round; vector-effect: non-scaling-stroke; }
 
 
 /* ---------- Floor plan: devices (floorplan.js sets the state classes of HO.devClass)
-   One look for every symbol: the frame of a bubble or the dot of a docked device or plan symbol carries the state –
-   accent = idle, --ok = active (on, heating, open, motion), grey = no contact. Problems never recolour the frame, they
-   are marks (.fp-badge). The standard bubble has one size; only plan symbols (.fp-sym) are scaled by the user. */
-.fp-device-name { font-family: var(--font); font-weight: 400; fill: var(--text-2); paint-order: stroke; stroke: var(--bg); stroke-linejoin: round; pointer-events: none; }
+   A device without a plan symbol is a node: a small dark disc with a thin rim and its glyph. The rim – or the dot of a
+   docked device or plan symbol – carries the state: accent = idle, --ok = active (on, heating, open, motion), grey = no
+   contact. A lamp (.lamp) shows its light instead: a bulb in the colour it shines (--lamp), an empty one while it is off.
+   Problems never recolour the rim, they are marks (.fp-badge). Only plan symbols (.fp-sym) are scaled by the user. */
+.fp-device-name { font-family: var(--font); font-weight: 400; fill: var(--text-2); paint-order: stroke; stroke: var(--bg); stroke-linejoin: round; pointer-events: none;
+  transition: opacity var(--t-fast); }
+.fp-device-name.quiet { opacity: 0; }   /* no room at this scale (floorplan.js fitNames): still there for screen readers */
 .fp-dev { cursor: pointer; }
 .fp-dev .hit { fill: transparent; stroke: none; }
-.fp-dev .bg { fill: var(--card-3); stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.fp-dev .glyph { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.fp-group .glyph { stroke-width: 2.2; }
-.fp-dev.on .bg, .fp-dev.heat .bg, .fp-dev.open .bg, .fp-dev.motion .bg { stroke: var(--ok); stroke-width: 2px; }
-.fp-dev.off .bg { fill: var(--off); stroke: var(--off-line); } .fp-dev.off .glyph { stroke: var(--off-ink); }
-.fp-dev.sel .bg { stroke-width: 3px; }
-/* marker of a hub (since 0.40): no device – a calm ring in the accent, grey without connection */
-.fp-dev.hub .bg { fill: var(--bg-2); stroke-dasharray: 1 3; stroke-linecap: round; }
-.fp-dev.merge .bg { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
+.fp-dev .bg { fill: var(--bg); stroke: var(--accent-text); stroke-opacity: .8; stroke-width: 1.25px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fp-dev .glyph { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fp-dev.on .bg, .fp-dev.heat .bg, .fp-dev.open .bg, .fp-dev.motion .bg { stroke: var(--ok); stroke-opacity: 1; stroke-width: 1.5px; }
+.fp-dev.lamp .bg { stroke: var(--text); stroke-opacity: .5; stroke-width: 1.25px; }
+.fp-dev.lamp.on .bg { stroke: var(--lamp, var(--ok)); stroke-opacity: 1; }
+.fp-dev.lamp.on .glyph { fill: var(--lamp, none); }
+.fp-dev.off .bg { fill: var(--off); stroke: var(--off-ink); stroke-opacity: 1; } .fp-dev.off .glyph { stroke: var(--off-ink); }
+.fp-dev .halo, .fp-dev .glyph { pointer-events: none; }
+.fp-dev.sel .bg { stroke: var(--accent-text); stroke-opacity: 1; stroke-width: 2.5px; }
+/* marker of a hub (since 0.40): no device – a calm shape in the accent with its core, grey without connection */
+.fp-dev.hub .core { fill: var(--accent-text); fill-opacity: .6; stroke: none; }
+.fp-dev.hub.off .core { fill: var(--off-ink); }
+.fp-dev.merge .bg { stroke: var(--accent-text); stroke-width: 2.5px; stroke-dasharray: 4 3; }
 /* status dot: a docked device (.dock-ind .bg) and the corner of a plan symbol (.fp-dot) */
-.fp-dev.dock-ind .bg, .fp-dev .fp-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.fp-dev.dock-ind .bg, .fp-dev .fp-dot { fill: var(--accent-text); stroke: var(--bg); stroke-opacity: 1; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .fp-dev.dock-ind.heat .bg, .fp-dev.dock-ind.on .bg, .fp-dev.dock-ind.open .bg, .fp-dev.dock-ind.motion .bg,
 .fp-dev.heat .fp-dot, .fp-dev.on .fp-dot, .fp-dev.open .fp-dot, .fp-dev.motion .fp-dot { fill: var(--ok); stroke: var(--bg); stroke-width: 1.5px; }
 .fp-dev.off.dock-ind .bg, .fp-dev.off .fp-dot { fill: var(--off-ink); stroke: var(--bg); }
@@ -1014,35 +1055,48 @@ polyline.fp-draft { fill: none; }
 /* Motion: live = the detector reports right now, otherwise a short afterglow (HO.MOTION_HOLD) */
 .fp-dev.motion.live .bg, .fp-dev.motion.live .fp-dot { animation: pulse 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .fp-dev.motion.live .bg, .fp-dev.motion.live .fp-dot, .dev-ic.motion.live { animation: none; } }
-/* plan symbols (floorplan_symbols.js): bodies with an outline, .f = a face on a body, .l = a line, .k = solid ink.
-   The line keeps its width at every size of the symbol. */
-.fp-sym * { fill: var(--card-3); stroke: var(--text); stroke-width: calc(1.5px * var(--fp-k, 1)); stroke-linecap: round; stroke-linejoin: round;
+/* plan symbols (floorplan_symbols.js), translucent like the bodies in "Spatial": .f = a face on a body, .l = a line,
+   .k = ink. The line keeps its width at every size. Furniture is quieter than a device; a lamp is a dark fixture. */
+.fp-sym * { fill: var(--text); fill-opacity: .06; stroke: var(--text); stroke-opacity: .72; stroke-width: calc(1.2px * var(--fp-k, 1)); stroke-linecap: round; stroke-linejoin: round;
   vector-effect: non-scaling-stroke; }
-.fp-sym .f { fill: var(--line-2); }
-.fp-sym .l { fill: none; }
-.fp-sym .k { fill: var(--text); stroke: none; }
-.fp-group .fp-sym * { stroke-width: 1.3px; }
-.fp-dev.off .fp-sym * { fill: var(--off); stroke: var(--off-ink); } .fp-dev.off .fp-sym .f { fill: var(--off-line); }
-.fp-dev.off .fp-sym .l { fill: none; } .fp-dev.off .fp-sym .k { fill: var(--off-ink); stroke: none; }
-.fp-dev.symbol.merge .hit { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.fp-sym .f { fill-opacity: .08; }
+.fp-sym .l { fill: none; stroke-opacity: .45; }
+.fp-sym .k { fill-opacity: .7; stroke: none; }
+.fp-sym .g { fill: var(--bg); fill-opacity: .85; stroke: none; }   /* the ground of a thing: hides the furniture it stands on */
+.fp-sym.lamp * { fill: var(--bg); fill-opacity: .9; stroke-opacity: .6; }
+.fp-sym.lamp .l { fill: none; stroke-opacity: .4; }
+.fp-sym.lamp .k { fill: var(--text); fill-opacity: .5; }
+.fp-dev.off .fp-sym * { stroke: var(--off-ink); stroke-opacity: 1; } .fp-dev.off .fp-sym .k { fill: var(--off-ink); }
+/* the light of a lamp: its bulb and the soft halo around it */
+.fp-bulbs { pointer-events: none; }
+.fp-bulbs .bulb:not([fill]):not([stroke]) { fill: none; stroke: var(--text); stroke-opacity: .5; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.fp-bulbs path { fill: none; stroke-linecap: round; }
+.fp-bulbs path.halo { stroke-opacity: .28; }
+.fp-dev.off .fp-bulbs .bulb:not([fill]):not([stroke]) { stroke: var(--off-ink); }
+.fp-dev.symbol.merge .hit { fill: var(--accent-soft); stroke: var(--accent-text); stroke-width: 2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .fp-mhandle[data-kind="symscale"] { cursor: nwse-resize; }
 .fp-mhandle[data-kind="symscale"][data-c="e"] { cursor: ew-resize; }
 .fp-mhandle[data-kind="symscale"][data-c="s"] { cursor: ns-resize; }
 .fp-mhandle[data-kind="symrot"] { cursor: grab; }   /* turn a plan symbol (since 0.29) */
 .fp-rotarm { fill: none; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .fp-symlabel { min-width: 52px; }
-/* loads without a device (since 0.35): only a picture – dashed frame, quiet ink, no state; one that carries a board of
-   the pinboard keeps the look of a device at rest and shows what is new there with the count mark */
-.fp-load.passive .bg { fill: var(--card-2); stroke: var(--line-2); stroke-dasharray: 4 3; }
-.fp-load.passive .glyph { stroke: var(--text-2); }
-.fp-load.passive .fp-sym * { fill: var(--card-2); stroke: var(--text-2); }
-.fp-load.passive .fp-sym .f { fill: var(--line); }
-.fp-load.passive .fp-sym .l { fill: none; }
-.fp-load.passive .fp-sym .k { fill: var(--text-2); stroke: none; }
+/* loads without a device (since 0.35): only a picture – quiet ink, a node with a dashed rim, no state; one that carries a
+   board of the pinboard keeps the look of a device at rest and shows what is new there with the count mark */
+.fp-load.passive .bg { stroke: var(--text); stroke-opacity: .4; stroke-dasharray: 4 3; }
+.fp-load.passive .glyph { stroke: var(--text-2); stroke-opacity: .8; }
+.fp-load.passive .fp-sym * { stroke-opacity: .46; }
+.fp-load.passive .fp-sym .l { stroke-opacity: .3; }
+.fp-load.passive .fp-sym .k { fill-opacity: .42; }
 /* the Objekt a board dragged from "Nicht verknüpft" snaps onto (since 0.35.1) – the mark of a group target, also over a passive one */
-.fp-load.merge .bg { stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 4 3; }
-.fp-badge.count circle { fill: var(--accent); }
+.fp-load.merge .bg { stroke: var(--accent-text); stroke-opacity: 1; stroke-width: 2.5px; stroke-dasharray: 4 3; }
+.fp-badge.count circle { fill: var(--accent-fill); }
 .fp-badge.count text { fill: var(--on-accent); font-weight: 700; }
+/* the number of a group: in its diamond, or beside its symbol with the state as its rim */
+.fp-group .fp-badge.count circle { fill: var(--bg); stroke: var(--accent-text); stroke-width: 1.25; }
+.fp-group.on .fp-badge.count circle, .fp-group.heat .fp-badge.count circle, .fp-group.open .fp-badge.count circle, .fp-group.motion .fp-badge.count circle { stroke: var(--ok); }
+.fp-group.lamp.on .fp-badge.count circle { stroke: var(--lamp, var(--ok)); }
+.fp-group.off .fp-badge.count circle { stroke: var(--off-ink); }
+.fp-group .fp-badge.count text { fill: var(--text); }
 /* symbol picker of the editor */
 .fp-sympick { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
 .fp-sympick button { display: grid; place-items: center; min-width: 0; height: 46px; padding: 0; border-radius: var(--r-md); border: 1px solid var(--line-2);
@@ -1050,6 +1104,8 @@ polyline.fp-draft { fill: none; }
 .fp-sympick button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 @media (hover: hover) { .fp-sympick button:hover { background: var(--card-2); } }
 .fp-sympick .fp-sym-pic { width: 34px; height: 34px; }
+.fp-sympick .fp-symcap { grid-column: 1 / -1; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.fp-sym-pic .fp-sym *:not(.k) { stroke-opacity: .85; }
 .fp-symsize { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .fp-room.hl .body { fill: var(--accent-soft); stroke: var(--accent-line); stroke-width: 1.5; }
 
@@ -1066,7 +1122,7 @@ body.chromeless #toasts { left: auto; right: 66px; width: min(calc(100vw - 78px)
 .fp-wrap.view.cam { overflow: hidden; touch-action: none; overscroll-behavior: none; cursor: grab;
   background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px); }
 .fp-wrap.view.cam:active { cursor: grabbing; }
-.fp-wrap.cam .fp-svg { margin: 0; border: 0; border-radius: 0; background: none; }
+.fp-wrap.cam .fp-svg, .fp-wrap.cam .fp-base { margin: 0; border: 0; border-radius: 0; background: none; }
 .fp-plane { fill: none; stroke: none; pointer-events: none; }   /* the sheet is not drawn since 0.33: the plan lies on the ground of its frame */
 .fp-wrap.cam .fp-legend { left: 16px; bottom: calc(var(--safe-b) + 16px); }
 .pv-bar { position: absolute; z-index: 3; display: flex; align-items: center; gap: 8px; pointer-events: none; }
@@ -1404,7 +1460,7 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 .btn-icon.is-locked { opacity: .4; cursor: not-allowed; }
 @media (hover: hover) { .btn-icon.is-locked:hover { opacity: .55; } }
 .t-flag.lock { background: var(--card-3); color: var(--text-2); }
-.fp-badge.lock circle { fill: var(--card-3); filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+.fp-badge.lock circle { fill: var(--card-3); }
 .fp-badge.lock rect, .fp-badge.lock path { stroke: var(--text); }
 .lt-lamp { display: flex; align-items: center; gap: 8px; border-radius: var(--r-md); }
 .lt-lamp.off { opacity: .55; }
@@ -1762,11 +1818,15 @@ input.lt-bri.sm { height: 22px; width: calc(100% - 16px); margin: 2px 8px 8px; }
 @media (hover: hover) { .wg-board:not(.editing) .wg-s-card:hover, .wg-board:not(.editing) .wg-s-glass:hover { border-color: var(--line-2); } }
 
 /* floor plan as a widget: the camera view fills the tile; labels sit at its edge, a still plan lets the page scroll */
-.wg-type-floorplan > .wg-body { padding: 0; }
+.wg-type-floorplan > .wg-body, .wg-type-spatial > .wg-body { padding: 0; }
 .wg-plan, .wg-plan .fp-wrap.cam { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-.fp-wrap.cam.embed .fp-title { left: 8px; top: 8px; min-height: 30px; padding: 0 11px; font-size: 13px; box-shadow: none; }
-.fp-wrap.cam.embed .fp-wind { right: 8px; top: 8px; min-height: 30px; padding: 0 11px 0 8px; font-size: 13px; box-shadow: none; }
-.fp-wrap.cam.embed .fp-legend { left: 8px; bottom: 8px; }
+/* "Spatial" as a small widget: the temperatures alone stand at the rooms, their names would cover each other (read aloud they stay) */
+.wg-type-spatial:not([data-sz=l]) .sp-lb span:not(:last-child), .sp-flat .sp-lb span:not(:last-child) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.fp-wrap.cam.embed .fp-title, .sp-compact .fp-title { left: 8px; top: 8px; min-height: 30px; padding: 0 11px; font-size: 13px; box-shadow: none; }
+.fp-wrap.cam.embed .fp-wind, .sp-compact .fp-wind { right: 8px; top: 8px; min-height: 30px; padding: 0 11px 0 8px; font-size: 13px; box-shadow: none; }
+.sp-compact .fp-title { align-items: center; max-width: calc(100% - 16px); }
+.fp-wrap.cam.embed.has-wind .fp-title, .sp-compact.has-wind .fp-title { max-width: calc(100% - 114px); }
+.fp-wrap.cam.embed .fp-legend, .sp-compact .fp-legend { left: 8px; bottom: 8px; }
 .fp-wrap.view.cam.still, .fp-wrap.view.cam.still:active { touch-action: auto; overscroll-behavior: auto; cursor: default; }
 
 /* editor: every widget carries a surface with handle, tools and a corner for its size */
@@ -1893,6 +1953,9 @@ body[data-conn=bad] .cp-live { background: var(--bad); }
 .sp-scene { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .sp-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; cursor: grab;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* the scene as a widget (`compact`): while it stands (.sp-still) the wheel and the finger scroll the page */
+.sp-still .sp-canvas { touch-action: auto; cursor: pointer; }
+.sp-compact .sp-lb { min-height: 28px; }
 .sp-labels { position: absolute; top: 0; left: 0; width: 0; height: 0; transition: opacity var(--t-move), visibility var(--t-move); }
 /* while the floors are pulled apart the names of the rooms step back – every floor carries its own name then (hidden,
    not only clear since 0.42.0: the keyboard does not reach what cannot be seen) */
@@ -1984,20 +2047,28 @@ html.perf-low .sp-read { background: var(--glass-2); backdrop-filter: none; -web
    panel stands above it on a veil like the readout (the button comes first for the keyboard, the panel shows above) */
 .sp-lg { position: absolute; z-index: 4; left: var(--cp-inset); bottom: var(--cp-inset); display: grid; justify-items: start; gap: 10px; }
 .sp-lg-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.sp-lg-panel { order: -1; display: grid; gap: 10px; width: 264px; padding: 14px; border-radius: var(--r); border: 1px solid var(--line-2);
+.sp-lg-panel { order: -1; display: grid; gap: 10px; width: 300px; max-width: calc(100vw - 2 * var(--cp-inset)); padding: 14px; border-radius: var(--r); border: 1px solid var(--line-2);
   background: var(--veil); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 html.perf-low .sp-lg-btn, html.perf-low .sp-lg-panel { background: var(--glass-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .sp-lg-btn.on, html.perf-low .sp-lg-btn.on { background: var(--accent-soft); }
 .sp-lg-panel select, .sp-lg-panel input[type=range] { width: 100%; }
 .sp-lg-panel .stepper { justify-content: space-between; }
 .sp-lg-panel .stepper .btn-icon { width: 44px; height: 44px; }
-.sp-lg-panel .btn.sm { justify-self: start; }
+.sp-lg-head { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .sp-lg-hint { margin: 0; font-size: 12px; color: var(--text-2); }
 .sp-lg-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-/* while lamps are set, the names of the rooms, the satellites and the readout step back; apart, there is no mode */
+.sp-lg-foot > :nth-child(3) { grid-column: 1 / -1; }
+/* while heights are set, the names of the rooms, the satellites and the readout step back; apart, there is no mode */
 .sp-lg-on .sp-labels, .sp-lg-on .sp-sats { opacity: 0; visibility: hidden; pointer-events: none; }
 .sp-lg-on .sp-read, .sp-apart .sp-lg { display: none; }
-@media (max-width: 699px) { .sp-lg-on .sp-floors { display: none; } }
+/* phone: stepper and slider share a line, the home moves up above the panel */
+@media (max-width: 699px) {
+  .sp-lg-on .sp-floors, .sp-lg-on .sp-inst { display: none; }
+  .sp-lg-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100vw; }
+  .sp-lg-panel > * { grid-column: 1 / -1; }
+  .sp-lg-panel > .stepper { grid-column: 1; }
+  .sp-lg-panel > input[type=range] { grid-column: 2; align-self: center; }
+}
 .sp-hint { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: var(--cp-inset); margin: 0; font-size: 12px; color: var(--text-2); text-align: center;
   text-shadow: 0 1px 6px var(--bg); pointer-events: none; }
 .sp-focus .sp-inst-r { display: none; }
@@ -2029,7 +2100,7 @@ html.perf-low .sp-brief { backdrop-filter: none; -webkit-backdrop-filter: none; 
 /* the chevron says where the list goes: up to open it, down to fold it away (also in the head of the open list) */
 .sp-brief-list .ic { -webkit-transform: rotate(-90deg); transform: rotate(-90deg); transition: transform var(--t-fast); }
 .sp-brief-list[aria-expanded=true] .ic, .sp-fold .ic { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
-.sp-brief-on .sp-hint, .sp-apart .sp-brief, .sp-lg-on .sp-brief { display: none; }
+.sp-brief-on .sp-hint, .sp-lg-on .sp-hint, .sp-apart .sp-brief, .sp-lg-on .sp-brief { display: none; }
 .sp-read .pull-grip { display: none; }
 .sp-read.pulling { transition: none; }
 .sp-read.settling { transition: transform var(--t-fast) ease-out; }
@@ -2203,7 +2274,6 @@ html.perf-low .wg-glow, html.perf-low .wg-cover, html.perf-low .wg-aura { displa
 html.perf-low .wg-tinted > .wg-body::before { content: none; }
 html.perf-low * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.perf-low .rc-glow, html.perf-low .rg-glow, html.perf-low .pv-glow, html.perf-low .sc-preview span { display: none; }
-html.perf-low .fp-badge circle { filter: none; }
 html.perf-low .cp-live { animation: none; }
 html.perf-low .cp-stage { background: var(--bg-2); }
 

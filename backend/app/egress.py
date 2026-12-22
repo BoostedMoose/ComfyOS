@@ -9,6 +9,7 @@ Plugins that do not speak HTTP (MQTT, reachability) get their TCP connection thr
 with the same limits: LAN targets only into the home network, internet targets only to the declared hosts.
 UDP exists only in the home network (open_datagram(), ssdp_search(); since 0.22): sender and receiver must
 be home network addresses, size and send rate are limited – ComfyOS never becomes an amplifier in the LAN.
+A broadcast (Wake on LAN) needs a socket of its own that can send nowhere else (open_broadcast(), since 0.45).
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import os
 import socket
 import ssl
 import struct
+import sys
 import threading
 import time
 from collections import deque
@@ -94,6 +96,13 @@ STREAM_TIMEOUT_MAX = 30.0
 # (port, multicast, deliver) and returns an object with sendto(data, address) and close(); whatever the peer
 # "sends" it hands to deliver(data, sender).
 _datagram_factory: Callable[[int, str | None, Callable[[bytes, tuple], None]], Any] | None = None
+# The same for broadcasts (open_broadcast): returns an object with sendto(data, address) and close().
+_broadcast_factory: Callable[[], Any] | None = None
+BROADCAST = "255.255.255.255"       # reaches the own network segment only – no router passes it on
+MAX_BROADCAST = 512                 # bytes; a magic packet has 102
+BROADCAST_SEND_PER_SECOND = 10      # every device in the home network has to look at each of them
+_broadcasts_sent: deque[float] = deque()    # shared by all broadcast sockets: opening another one does not lift the limit
+_HOME_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 MAX_DATAGRAM = 9000                 # Bytes je Datagramm (mDNS erlaubt bis 9000, SSDP bleibt weit darunter)
 DATAGRAM_SEND_PER_SECOND = 40       # a socket sends at most this many datagrams per second
 SSDP_GROUP, SSDP_PORT = "239.255.255.250", 1900
@@ -242,9 +251,51 @@ def register(entry: Egress) -> None:
     REGISTRY[entry.id] = entry
 
 
+class _LanTransport(httpx.AsyncBaseTransport):
+    """Connections of `lan_client`: a name must also resolve into the home network, and the connection goes to exactly
+    the checked address (no DNS rebinding). Public addresses of a name are left out – a FRITZ!Box also names the
+    global IPv6 address of a device."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport):
+        """`inner` opens the connections."""
+        self.inner = inner
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Resolve the name, keep its addresses in the home network and try them in turn, IPv4 first."""
+        url = request.url
+        if is_local_ip(url.host):
+            return await self.inner.handle_async_request(request)
+        port = url.port or (443 if url.scheme == "https" else 80)
+        limit = (request.extensions.get("timeout") or {}).get("connect")
+        try:
+            found = await asyncio.wait_for(resolve(url.host, port), limit)
+        except asyncio.TimeoutError as exc:
+            raise httpx.ConnectTimeout("Name nicht auflösbar", request=request) from exc
+        except OSError as exc:
+            raise httpx.ConnectError(f"Name nicht auflösbar ({type(exc).__name__})", request=request) from exc
+        ips = sorted((ip for ip in found if is_local_ip(ip) and "%" not in ip), key=lambda ip: ":" in ip)[:3]
+        if not ips:
+            raise EgressBlocked(f"{url.host} zeigt nicht ins Heimnetz.", request=request)
+        extensions = {**request.extensions, "sni_hostname": url.host} if url.scheme == "https" else request.extensions
+        for ip in ips:
+            # a request of its own: cookies and redirects of the client keep the name
+            pinned = httpx.Request(request.method, url.copy_with(host=ip), headers=request.headers, stream=request.stream,
+                                   extensions=extensions)
+            try:
+                return await self.inner.handle_async_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if ip == ips[-1]:
+                    raise
+
+    async def aclose(self) -> None:
+        """Close the connections."""
+        await self.inner.aclose()
+
+
 def lan_client(**kwargs: Any) -> httpx.AsyncClient:
     """AsyncClient for devices in the home network (plugins with `"scope": "lan"`): reaches only local addresses and
-    names – after redirects too. The home network is not in the register; this client never gets outside."""
+    names – after DNS resolution and redirects too. The home network is not in the register; this client never gets
+    outside."""
     async def check(request: httpx.Request) -> None:
         if not is_local_host(request.url.host or ""):
             raise EgressBlocked(f"{request.url.host} liegt nicht im Heimnetz.", request=request)
@@ -252,6 +303,9 @@ def lan_client(**kwargs: Any) -> httpx.AsyncClient:
     if _lan_transport is not None:
         kwargs.setdefault("transport", _lan_transport)
         kwargs.pop("verify", None)
+    elif "transport" not in kwargs:
+        options = {key: kwargs.pop(key) for key in ("verify", "cert", "http1", "http2", "limits") if key in kwargs}
+        kwargs["transport"] = _LanTransport(httpx.AsyncHTTPTransport(trust_env=False, **options))
     timeout = kwargs.pop("timeout", 8.0)
     if not isinstance(timeout, httpx.Timeout):
         timeout = httpx.Timeout(float(timeout), connect=4.0)
@@ -341,21 +395,24 @@ class LanDatagram:
     """UDP socket of a plugin in the home network (`context.open_datagram`).
 
     Sending only goes to IP addresses in the home network, at most MAX_DATAGRAM bytes and DATAGRAM_SEND_PER_SECOND
-    datagrams per second. What arrives from outside the home network or is too large never reaches the plugin."""
+    datagrams per second. What arrives from outside the home network or is too large never reaches the plugin.
+    With `broadcast` it is the opposite kind of socket: it sends to BROADCAST and nowhere else, and receives nothing."""
 
-    def __init__(self) -> None:
-        """Without a line yet; `open_datagram` attaches the socket (or the peer of a test)."""
+    def __init__(self, broadcast: bool = False) -> None:
+        """Without a line yet; `open_datagram`/`open_broadcast` attach the socket (or the peer of a test)."""
+        self._broadcast = broadcast
         self._wire: Any = None
         self._callbacks: list[Callable[[bytes, tuple[str, int]], None]] = []
-        self._sent: deque[float] = deque()
+        self._sent: deque[float] = _broadcasts_sent if broadcast else deque()
         self.closed = False
 
     def send(self, data: bytes, address: tuple[str, int]) -> None:
         """Send a datagram. Raises DatagramBlocked: socket closed, no target in the home network, too large, too fast."""
         if self.closed or self._wire is None:
             raise DatagramBlocked("Der UDP-Socket ist geschlossen.")
-        if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= MAX_DATAGRAM:
-            raise DatagramBlocked(f"Ein Datagramm darf höchstens {MAX_DATAGRAM} Bytes haben.")
+        limit = MAX_BROADCAST if self._broadcast else MAX_DATAGRAM
+        if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= limit:
+            raise DatagramBlocked(f"Ein Datagramm darf höchstens {limit} Bytes haben.")
         try:
             host, port = str(address[0]).strip("[]"), address[1]
         except (TypeError, IndexError, KeyError):
@@ -364,10 +421,12 @@ class LanDatagram:
             raise DatagramBlocked("Ungültiger Port.")
         if not is_local_ip(host):          # IP addresses only: a name could be bent after the check
             raise DatagramBlocked("UDP geht nur an IP-Adressen im Heimnetz.")
+        if self._broadcast != (host == BROADCAST):
+            raise DatagramBlocked(f"Ein Rundruf geht nur an {BROADCAST} und nur über einen Socket mit „broadcast“.")
         now = time.monotonic()
         while self._sent and now - self._sent[0] > 1.0:
             self._sent.popleft()
-        if len(self._sent) >= DATAGRAM_SEND_PER_SECOND:
+        if len(self._sent) >= (BROADCAST_SEND_PER_SECOND if self._broadcast else DATAGRAM_SEND_PER_SECOND):
             raise DatagramBlocked("Zu viele Datagramme je Sekunde.")
         self._sent.append(now)
         self._wire.sendto(bytes(data), (host, port))
@@ -444,6 +503,102 @@ async def open_datagram(port: int = 0, multicast: str | None = None) -> LanDatag
         sock.close()
         raise
     channel._wire = transport
+    return channel
+
+
+class _BroadcastWire:
+    """One socket per own address in the home network: every datagram leaves through all of them."""
+
+    def __init__(self, sockets: list[socket.socket]):
+        """`sockets` are bound to the own addresses and may broadcast."""
+        self._sockets = sockets
+
+    def sendto(self, data: bytes, address: tuple[str, int]) -> None:
+        """Send through every interface. Raises DatagramBlocked only if none of them took the datagram."""
+        taken = 0
+        for sock in self._sockets:
+            try:
+                sock.sendto(data, address)
+                taken += 1
+            except OSError:
+                continue   # this interface is down right now; the others count
+        if not taken:
+            raise DatagramBlocked("Das Heimnetz nimmt gerade keinen Rundruf an.")
+
+    def close(self) -> None:
+        """Close all sockets."""
+        for sock in self._sockets:
+            sock.close()
+
+
+def _interface_addresses() -> set[str]:
+    """IPv4 address of every interface on Linux that is up and can broadcast (no loopback, no tunnel such as a VPN).
+    Empty elsewhere: Python has no portable list of interfaces."""
+    found: set[str] = set()
+    if not sys.platform.startswith("linux"):
+        return found
+    import fcntl
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        for _, name in socket.if_nameindex():
+            request = struct.pack("256s", name.encode()[:15])
+            try:
+                flags = struct.unpack("H", fcntl.ioctl(probe.fileno(), 0x8913, request)[16:18])[0]    # SIOCGIFFLAGS
+                if flags & 0x1B != 0x03:       # up and broadcast, neither loopback (8) nor point-to-point (16)
+                    continue
+                found.add(socket.inet_ntoa(fcntl.ioctl(probe.fileno(), 0x8915, request)[20:24]))      # SIOCGIFADDR
+            except OSError:
+                continue   # an interface without an IPv4 address
+    return found
+
+
+def own_addresses() -> list[str]:
+    """IPv4 addresses of this machine in private networks (_HOME_NETWORKS), sorted. Blocks for a moment (name
+    lookup): call it in a thread."""
+    found: set[str] = set()
+    try:
+        found = _interface_addresses()
+    except OSError:
+        pass   # the list of interfaces is not readable: the ways below remain
+    if not found:
+        try:
+            found = {str(info[4][0]) for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+        except OSError:
+            pass   # the own name does not resolve: the default route remains
+        found.add(own_address_towards("10.255.255.255") or "")
+    return sorted(a for a in found if a and any(ipaddress.ip_address(a) in net for net in _HOME_NETWORKS))
+
+
+def _broadcast_socket(address: str) -> socket.socket:
+    """UDP socket that broadcasts through the interface with this own address: Linux and Windows choose the interface
+    of a broadcast by the address the socket is bound to."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.bind((address, 0))
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+async def open_broadcast() -> LanDatagram:
+    """UDP socket for broadcasts into the home network (`context.open_datagram(…, broadcast=True)`): sends to
+    BROADCAST only, through every interface with a private address, and receives nothing. Raises DatagramBlocked if
+    this machine is in no home network."""
+    channel = LanDatagram(broadcast=True)
+    if _broadcast_factory is not None:
+        channel._wire = _broadcast_factory()
+        return channel
+    sockets = []
+    for address in await asyncio.to_thread(own_addresses):
+        try:
+            sockets.append(_broadcast_socket(address))
+        except OSError:
+            continue   # the address vanished just now (cable unplugged)
+    if not sockets:
+        raise DatagramBlocked("ComfyOS findet gerade kein Heimnetz für den Rundruf.")
+    channel._wire = _BroadcastWire(sockets)
     return channel
 
 

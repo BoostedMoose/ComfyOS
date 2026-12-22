@@ -6,7 +6,8 @@ Checks per browser (desktop/Chromium, iPhone/Chromium, iPhone/WebKit): the home 
 the widget view and the device remembers it across a reload; "Mit Vorschlag starten" fills the grid without overlaps
 and without sticking out over the screen; the editor adds a widget from the catalogue, its settings apply at once; on
 the desktop a widget is dragged to another cell and resized with the keys and the sidebar can be hidden; everything is saved on the server; a widget
-switches a lamp through the handlers of the home page; the phone uses its own narrow grid; back to classic the floor
+switches a lamp through the handlers of the home page; the widget "Spatial" (since 0.45) draws, takes a tap, leaves the
+page scrollable and nothing behind, and gives way to a hint without its feature; the phone uses its own narrow grid; back to classic the floor
 plan is there again. Screenshots in tests/shots/.
 """
 import sys
@@ -29,7 +30,7 @@ floorplan_store.save({"width": 24, "height": 14, "weather": False,
                                 {"id": "r2", "name": "Wohnzimmer", "room_id": "wohnen", "x": 14.5, "y": 7}],
                       "openings": [], "devices": {}})
 
-from playwright.sync_api import sync_playwright  # noqa: E402
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright  # noqa: E402
 
 server, PORT = ui.serve(main.app)
 mock = g["MockHB"]("https://qivicon", "", "x")
@@ -50,6 +51,59 @@ LAYOUT_JS = """() => {
   return { count: rects.length, overlaps, outside: rects.filter(r => r.left < host.left - 1 || r.right > host.right + 1).length,
     wide: document.documentElement.scrollWidth > window.innerWidth + 1, tiny: rects.filter(r => r.width < 60 || r.height < 40).length,
     empty: [...document.querySelectorAll('#wgHost .wg .wg-body')].filter(b => !b.innerHTML.trim()).length }
+}"""
+# has the scene of the widget Spatial drawn anything?
+PAINTED_JS = """() => {
+  const c = document.querySelector('#wgHost .wg-type-spatial canvas')
+  if (!c || !c.width || !c.height) return false
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+  let n = 0
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++
+  return n > 500
+}"""
+# the frame of both plan widgets (title, buttons, legend) and what of it lies on the floor of the home in Spatial
+FRAME_JS = """(type) => {
+  const el = document.querySelector('#wgHost .wg-type-' + type), q = s => el.querySelector(s), shown = s => { const n = q(s); return !!n && !n.classList.contains('hidden') }
+  return { title: q('.fp-title b').textContent, mean: q('.fp-title span').textContent, room: q('.fp-title').classList.contains('room'), nav: shown('.fp-floornav'),
+    legend: shown('.fp-legend'), effects: q('.fp-fxbtn').getAttribute('aria-pressed') }
+}"""
+# both plan widgets in a tile of 275 x 212 px: do buttons, title or legend cover the home?
+SMALL_JS = """async () => {
+  const out = {}, ov = HO.state.overview
+  for (const kind of ['mountPlan', 'mountSpace']) {
+    const box = document.createElement('div')
+    box.style.cssText = 'position:fixed;left:0;top:0;width:275px;height:212px;z-index:99'
+    box.innerHTML = '<div class="wg-plan"></div>'
+    document.body.appendChild(box)
+    const ctl = HO.home[kind](box.firstChild, { still: true, heat: true, floorNav: true, weather: null })
+    await new Promise(done => setTimeout(done, 700))
+    const root = box.getBoundingClientRect(), rects = [...box.querySelectorAll('.fp-title, .fp-floornav, .fp-fxbtn, .fp-legend')].filter(n => !n.classList.contains('hidden')).map(n => n.getBoundingClientRect())
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+    let covered = 0
+    const parts = kind === 'mountPlan' ? [...box.querySelectorAll('.fp-room')].map(n => n.getBoundingClientRect()) : [...box.querySelectorAll('.sp-lb b')].map(n => n.getBoundingClientRect())
+    for (const r of rects) for (const p of parts) if (hit(r, p)) covered++
+    for (let i = 0; i < rects.length; i++) for (let k = 0; k < i; k++) if (hit(rects[i], rects[k])) covered++
+    out[kind] = { parts: parts.length > 0, frame: rects.length, covered, inside: rects.every(r => r.left >= root.left && r.right <= root.right && r.top >= root.top && r.bottom <= root.bottom) }
+    ctl.destroy(); box.remove()
+  }
+  return out
+}"""
+# the widget Spatial without a floor plan, in Basic with one, and taken out of the page: canvases in it each time
+GATE_JS = """() => {
+  const box = document.createElement('div'), can = HO.can, none = { ov: Object.assign({}, HO.state.overview, { floorplan: null }), home: HO.home }, ctx = { ov: HO.state.overview, home: HO.home }, w = { opts: {} }
+  box.style.cssText = 'position:relative;width:300px;height:300px'
+  document.body.appendChild(box)
+  const count = () => box.querySelectorAll('canvas').length, out = {}
+  HO.can = () => false
+  const ctl = HO.widgets.get('spatial').mount(box, w, none)
+  out.empty = [count(), box.textContent.includes('Pro')]
+  ctl.update(w, ctx)
+  out.open = count() ? 1 : 0
+  HO.can = can
+  ctl.destroy()
+  out.gone = count()
+  box.remove()
+  return out
 }"""
 STORED_JS = "async () => (await HO.api('widgets')).pages"
 
@@ -196,6 +250,48 @@ def run(p, engine, name, **ctx_args):
     count = page.locator("#wgHost .wg").count()
     if count != len(after[0]["widgets"]) or page.locator("#fpHost").count():
         problems.append(f"{name}: after a reload {count} widgets instead of {len(after[0]['widgets'])} (or the classic view)")
+    # the widget "Spatial" (since 0.45): from the catalogue, stored, its scene drawn beside the floor plan widget
+    page.click('#wgBar [data-wg-bar="edit"]')
+    page.click('#wgBar [data-wg-bar="add"]')
+    page.click('.sheet .wg-cat[data-type="spatial"]')
+    page.wait_for_selector("#wgHost .wg-type-spatial canvas", timeout=8000)
+    stored_when(page, lambda pages: any(w["type"] == "spatial" for w in pages[0]["widgets"]), "the widget Spatial", name)
+    page.click('#wgBar [data-wg-bar="done"]')
+    page.wait_for_selector("#wgHost:not(.editing) .wg-type-spatial canvas")
+    page.locator("#wgHost .wg-type-spatial").scroll_into_view_if_needed()
+    try:
+        page.wait_for_function(PAINTED_JS, timeout=8000)
+    except PlaywrightTimeout:
+        problems.append(f"{name}: the scene of the widget Spatial stays empty")
+    lay = page.evaluate(LAYOUT_JS)
+    if lay["overlaps"] or lay["outside"] or lay["wide"]:
+        problems.append(f"{name}: layout broken with the widget Spatial: {lay}")
+    page.locator("#wgHost .wg-type-spatial").screenshot(path=str(SHOTS / f"widgets-{name}-6-spatial.png"))
+    # the same frame as the floor plan widget: title, floor buttons, effects switch – and one switch for both
+    plan, space = page.evaluate(FRAME_JS, "floorplan"), page.evaluate(FRAME_JS, "spatial")
+    if space["mean"] != plan["mean"] or not space["mean"] or space["nav"] != plan["nav"] or space["effects"] != "true" or space["room"]:
+        problems.append(f"{name}: the frame of the widget Spatial differs from the floor plan: {space} / {plan}")
+    for state in ("false", "true"):
+        page.locator("#wgHost .wg-type-spatial .fp-fxbtn").click()
+        got = [page.evaluate(FRAME_JS, kind)["effects"] for kind in ("floorplan", "spatial")]
+        if got != [state, state]:
+            problems.append(f"{name}: the effects switch of the widget Spatial does not reach both widgets: {got}")
+    small = page.evaluate(SMALL_JS)
+    if any(not s["parts"] or s["frame"] < 3 or s["covered"] or not s["inside"] for s in small.values()):
+        problems.append(f"{name}: the frame covers the home in a small tile: {small}")
+    # still: the wheel and the finger belong to the page; a tap on a room opens its dialog at once
+    if page.evaluate("() => getComputedStyle(document.querySelector('#wgHost .wg-type-spatial canvas')).touchAction") == "none":
+        problems.append(f"{name}: the still widget Spatial keeps the finger from scrolling the page")
+    page.locator("#wgHost .wg-type-spatial [data-sp-room]").first.click()
+    page.wait_for_selector(".sheet", timeout=5000)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".sheet", state="detached")
+    if not page.evaluate(FRAME_JS, "spatial")["room"]:
+        problems.append(f"{name}: the tapped room does not stand in the title of the widget Spatial")
+    # without the feature a hint, with it the scene again; taken out, nothing stays
+    gate = page.evaluate(GATE_JS)
+    if gate != {"empty": [0, False], "open": 1, "gone": 0}:
+        problems.append(f"{name}: the widget Spatial without a plan and in Basic: {gate}")
     # back to classic: the floor plan is there again, the choice is remembered
     page.click('#viewBar [data-homeview="classic"]')
     page.wait_for_selector("#fpHost .fp-wrap svg .fp-room", timeout=10000)

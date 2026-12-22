@@ -100,6 +100,7 @@ PAGES = [
     ("ereignisse", "#events", ".section, .card", 800),
     ("system", "#settings", "#sysGrid", 3500),
     ("plugins", "#settings?tab=plugins", "[data-plugin]", 3500),
+    ("alarm", "#settings?tab=alarm", "#alarmCard .mgroups", 1200),
     ("grundriss", "#plan", ".pv .fp-svg", 1200),
 ]
 problems, notes = [], []
@@ -150,6 +151,10 @@ def run(p, engine, name, **ctx_args):
         if label == "flow-editor":
             for page in (normal, old):
                 page.keyboard.press("0")
+                page.wait_for_timeout(500)
+        if label == "alarm":                 # the rows inside the groups too – a closed group keeps an old layout in Chromium
+            for page in (normal, old):
+                page.evaluate("() => document.querySelectorAll('#page details').forEach(d => { d.open = true })")
                 page.wait_for_timeout(500)
         a, b = normal.evaluate(RECTS), old.evaluate(RECTS)
         for path, rb in b.items():                       # hide the size of compensated containers on both sides

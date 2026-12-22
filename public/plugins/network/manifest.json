@@ -1,14 +1,14 @@
 {
   "id": "network",
   "name": "Netzwerk",
-  "description": "Anwesenheit über die Erreichbarkeit im Heimnetz – zum Beispiel „Handy im WLAN“.",
-  "version": "1.0.0",
+  "description": "Anwesenheit über die Erreichbarkeit im Heimnetz – zum Beispiel „Handy im WLAN“ – und Computer mit Wake on LAN aufwecken.",
+  "version": "1.1.0",
   "api": 1,
-  "api_revision": 2,
+  "api_revision": 11,
   "entry": "__init__:setup",
   "id_prefixes": ["network:"],
   "egress": [
-    {"key": "hosts", "desc": "Geräte im Heimnetz (Erreichbarkeit prüfen)", "scope": "lan"}
+    {"key": "hosts", "desc": "Geräte im Heimnetz (Erreichbarkeit prüfen, Computer aufwecken)", "scope": "lan", "udp": true, "broadcast": true}
   ],
   "settings": [
     {"key": "interval", "widget": "number", "label": "Prüfen alle … Sekunden", "default": 30, "min": 10, "max": 600, "step": 5},

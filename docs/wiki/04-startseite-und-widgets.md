@@ -1,6 +1,6 @@
 # Startseite und Widgets
 
-Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Spatial** (Pro), **Klassisch** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy bei Klassisch bleibt. Unter *System → Einstellungen → Startansicht* legst du fest, womit die Startseite auf diesem Gerät öffnet – oder lässt sie bei der zuletzt genutzten Ansicht. Ohne eigene Wahl öffnet sie mit Klassisch im Vollbild, solange noch kein Grundriss gezeichnet ist, mit der klassischen Seite.
+Die Startseite gibt es in drei Ansichten. Oben schaltest du zwischen **Spatial**, **Klassisch** und **Widgets** um. Jedes Gerät merkt sich die Wahl: Das Wand-Tablet kann Widgets zeigen, während das Handy bei Klassisch bleibt. Unter *System → Einstellungen → Startansicht* legst du fest, womit die Startseite auf diesem Gerät öffnet – oder lässt sie bei der zuletzt genutzten Ansicht. Ohne eigene Wahl öffnet sie mit Klassisch im Vollbild, solange noch kein Grundriss gezeichnet ist, mit der klassischen Seite.
 
 ## Ansicht „Klassisch“
 
@@ -24,7 +24,7 @@ Tippst du auf den Kopf einer Raumkarte, öffnet sich die Lichteinstellung des Ra
 - **Automatisch drehen** (*Schaltzentrale → Ansicht*): dreht den Plan um 90°, wenn er so größer auf den Bildschirm passt – praktisch am Handy. Norden, Sonne und Wind drehen mit; jedes Gerät merkt sich die Wahl.
 - **Ansicht** (in der Schaltzentrale) blendet Heatmap, Gerätenamen, Wetter und Effekte ein und aus und führt zum Editor (*System → Grundriss*).
 
-## Ansicht „Spatial“ (Pro)
+## Ansicht „Spatial“
 
 Dein Zuhause als räumliches Modell auf dunklem Grund – zum Ansehen ebenso wie zum Schalten.
 
@@ -34,8 +34,9 @@ Dein Zuhause als räumliches Modell auf dunklem Grund – zum Ansehen ebenso wie
 - **Leitungen:** Von jedem Gerät läuft eine Leitung zu seinem Hub (Home Base, Hue Bridge, FRITZ!Box …), von dort weiter zu ComfyOS. Die Leitungen liegen am Boden und führen durch Türen und Durchgänge von Raum zu Raum. Jede Geräteart hat eine Leitung – eine für die Lampen, eine für die Heizungen … –, von der die Geräte abzweigen; nur zu Lampen und Rauchmeldern an der Decke steigen sie an der Wand hoch, zu einer Stehlampe geht es vom Boden gerade hinauf. Durch Türen laufen die Leitungen mittig und im rechten Winkel, nie außen ums Haus. In Ruhe sind die Leitungen dunkel; eine Leitung leuchtet auf, solange etwas darauf unterwegs ist. Ein Schaltbefehl wandert als Lichtpunkt zum Gerät, eine Meldung zurück; löst ein Flow aus, pulsiert ComfyOS.
 - **Anzeigen am Rand:** Verbrauch und größte Verbraucher, **Klima** (Mittel der Räume, wie viele Heizkörper heizen, wie viele Fenster offen stehen), **Netz** (Meldungen der letzten Minute und jeder Hub mit seinen Geräten), Flows und der Verlauf der letzten Meldungen.
 - **Hubs** stehen dort, wo du sie im Grundriss-Editor hingestellt hast ([Grundriss](05-grundriss.md#hubs)). Solange „ComfyOS“ keinen Platz im Plan hat, bleiben die Leitungen aus.
-- **Möbel und Objekte** stehen als schlichte Körper an ihrem Platz – Tisch, Sofa, Bett, Kühlschrank und alle anderen Symbole aus dem Grundriss. Über einem Objekt an einem Gerät zeigt ein Punkt, ob es läuft (mit der Leistung), ein Ring, dass es aus ist. Hängt ein Board der [Pinnwand](14-pinnwand.md) daran, steht ein Zettel mit der Zahl der offenen Einträge darüber; ein Tipp zeigt sie, „Board öffnen“ öffnet das Board.
-- **Lampen** erscheinen in ihrer Form aus dem Grundriss (Pendel, Decke, Stehlampe, Lichtleiste, Spots), ihr Licht fällt entsprechend. **Lampen ausrichten** (runder Knopf unten links) stellt die Höhe einzelner Lampen ein; unter 1,50 m steht eine Lampe auf einem Stiel, darüber hängt sie an der Decke.
+- **Alles aus dem Grundriss** steht an seinem Platz: Möbel und Objekte als schlichte Körper, dazu Treppen, Balkone, Türen und Rollläden. Heatmap, Gerätenamen, Wetter und Effekte schaltest du in der Schaltzentrale unter **Ansicht**. Über einem Objekt an einem Gerät zeigt ein Punkt, ob es läuft (mit der Leistung), ein Ring, dass es aus ist. Hängt ein Board der [Pinnwand](14-pinnwand.md) daran, steht ein Zettel mit der Zahl der offenen Einträge darüber; ein Tipp zeigt sie, „Board öffnen“ öffnet das Board.
+- **Lampen** erscheinen in ihrer Form aus dem Grundriss (Pendel, Decke, Stehlampe, Lichtleiste, Spots), ihr Licht fällt entsprechend.
+- **Höhen einstellen** (runder Knopf unten links): etwas antippen oder aus der Liste wählen, dann mit − und +, dem Regler oder durch Ziehen mit der Maus die Höhe setzen. **Auf den Boden** und **Auf das Möbel** gehen mit einem Tipp, **Zurücksetzen** stellt die automatische Höhe wieder her. **Fertig** speichert.
 - **Wetter:** Regen, Schnee, Wolken, Nebel und Gewitter ums Haus; der Wind zieht seitlich daran vorbei. Boden, Schatten, Sonne und Mond folgen dem Wetter. Ins Haus fällt kein Wetter, im Keller ist es gedämpft.
 - **Boden:** Ein dezentes Punkteraster im Tagesring zeigt die Erdoberfläche – der Keller liegt darunter.
 - **Kennzahlen auf dem Tagesring:** Was gerade zählt – Licht, offene Fenster, Leistung, Wiedergabe, Hinweise – zieht als kleine Knöpfe langsam um das Zuhause. Ein Tipp lässt Linien zu den betroffenen Geräten einblenden, ihre Leitungen leuchten, und unten steht eine schmale Leiste mit Name und Wert. **Liste** klappt die Geräte zum Schalten auf und wieder zu (am Handy auch durch Herunterziehen), ✕ hebt die Auswahl auf. Geräte auf einem anderen Stockwerk bekommen ihre Linie dorthin; ein Tipp darauf oder „Stockwerk öffnen“ in der Liste bringt dich hin. Das Haus-Symbol öffnet die Schaltzentrale. Wartet ein Update, kreist ein Knopf dafür mit; hat ein Board an einem Objekt offene Einträge, auch die Pinnwand – mit Linien zu ihren Objekten.
@@ -60,7 +61,7 @@ Hier stellst du die Seite selbst zusammen. Widgets liegen frei auf einem Raster,
 
 | Gruppe | Widgets |
 |---|---|
-| Übersicht | Uhr, Grundriss, Raum, Geräte und Wächter, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand, Alarmanlage |
+| Übersicht | Uhr, Grundriss, Spatial, Raum, Geräte und Wächter, Fenster und Türen, Anwesenheit, Ereignisse, Verbindungen, Pinnwand, Alarmanlage |
 | Daten | Wetter, Messwert (Zahl, Rundanzeige oder Balken), Stromverbrauch, Heizung |
 | Aktionen | Zuhause/Abwesend, Licht, Hausszene, Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe |
 | Gestaltung | Notiz, Überschrift |

@@ -341,8 +341,10 @@ with TestClient(main.app) as client:
     assert lic.apply()["preview"]["plan"] == "basic"
     st = code(client.post("/api/license/preview", json={"plan": "pro"}))
     assert st["plan"] == "pro" and not fe.engine.paused and client.get("/api/power/export").status_code == 200
+    assert client.get("/api/entitlements").json()["plan"] == "pro"    # what the interface goes by: the effect lab hides too
     st = code(client.delete("/api/license/preview"))
     assert st["plan"] == "owner" and st["preview"] is None and st["enforce"] is False and not ents.enforcing()
+    assert client.get("/api/entitlements").json()["plan"] == "owner"
     assert not lic.PREVIEW_FILE.exists() and not fe.engine.paused
     code(client.post("/api/license/preview", json={"plan": "basic", "minutes": 5}))
     assert ents.current_plan() == "basic" and ents.enforcing()

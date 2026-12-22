@@ -23,8 +23,8 @@ from typing import Any, Mapping
 
 from .plugin_api import (DEFAULT_WHITE_RANGE, PRESS_SHORT, STATE_ALARM, STATE_BRIGHTNESS, STATE_HUMIDITY, STATE_ILLUMINANCE,
                          STATE_MOTION, STATE_MUTED, STATE_ON, STATE_OPEN, STATE_PLAYING, STATE_POSITION, STATE_PRESENT,
-                         STATE_TARGET, STATE_TEMPERATURE, STATE_VOLUME, Button, Capability, Device, LightCapabilities,
-                         LightState, MediaState, Plugin, PluginError, hex_to_xy, kelvin_to_mirek)
+                         STATE_TARGET, STATE_TEMPERATURE, STATE_VOLUME, STATE_WAKE, WAKE_STARTING, Button, Capability,
+                         Device, LightCapabilities, LightState, MediaState, Plugin, PluginError, hex_to_xy, kelvin_to_mirek)
 
 PLUGIN_ID = "demo"
 NAME = "Demo-Wohnung"
@@ -35,6 +35,7 @@ ROOMS = {"wohnen": "Wohnzimmer", "kueche": "Küche", "schlafen": "Schlafzimmer",
          "arbeit": "Arbeitszimmer", "bad": "Bad", "flur": "Flur", "studio": "Dachstudio",
          "gast": "Gästezimmer", "duschbad": "Duschbad", "galerie": "Galerie",
          "hobby": "Hobbyraum", "technik": "Technikraum", "waschkeller": "Waschkeller"}
+COMPUTER_STARTS_IN = 12      # s – the computer answers this long after it was woken
 MOTION_EVERY = 180            # s – the motion detector reports motion at the start of every such window …
 MOTION_FOR = 25               # s – … for this long
 FAVORITES = ("Radio Musterstadt", "Jazz am Abend", "Nachrichten")
@@ -51,6 +52,8 @@ _START: dict[str, dict[str, Any]] = {
                  "light": "color", "xy": [0.46, 0.41]},
     "kueche": {"name": "Küchenlicht", "kind": "light", "room": "kueche", "on": False, "brightness": 100,
                "light": "white", "mirek": 250},
+    "theke": {"name": "Spots Theke", "kind": "light", "room": "kueche", "on": True, "brightness": 60,
+              "light": "white", "mirek": 370},
     "nachttisch": {"name": "Nachttisch", "kind": "light", "room": "schlafen", "on": False, "brightness": 30,
                    "light": "white", "mirek": 450},
     "nachtlicht": {"name": "Nachtlicht", "kind": "light", "room": "kind", "on": True, "brightness": 20,
@@ -64,6 +67,7 @@ _START: dict[str, dict[str, Any]] = {
     "tv": {"name": "Stecker TV", "kind": "switch", "room": "wohnen", "on": True, "watts": 84.0, "kwh": 31.4},
     "kaffee": {"name": "Kaffeemaschine", "kind": "switch", "room": "kueche", "on": False, "watts": 0.0, "kwh": 12.8},
     "pc": {"name": "Stecker Schreibtisch", "kind": "switch", "room": "arbeit", "on": True, "watts": 46.0, "kwh": 58.2},
+    "rechner": {"name": "Computer Arbeitszimmer", "kind": "computer", "room": "arbeit", "on": False},
     "waschmaschine": {"name": "Waschmaschine", "kind": "switch", "room": "bad", "on": True, "watts": 380.0, "kwh": 96.5},
     "heizung-wohnen": {"name": "Heizung Wohnzimmer", "kind": "thermostat", "room": "wohnen", "temperature": 21.1,
                        "target": 21.5},
@@ -199,6 +203,11 @@ class DemoPlugin(Plugin):
             jitter = round(watts * 0.04 * math.sin(now / 37), 1) if watts else 0.0
             return Device(**base, state={STATE_ON: values["on"]}, capabilities=[Capability(STATE_ON, writable=True)],
                           power_w=round(watts + jitter, 1), energy_kwh=values["kwh"])
+        if kind == "computer":
+            if values.get("woken_at") and now - values["woken_at"] >= COMPUTER_STARTS_IN:
+                values["on"], values["woken_at"] = True, None
+            return Device(**base, state={STATE_ON: values["on"], STATE_WAKE: WAKE_STARTING if values.get("woken_at") else None},
+                          capabilities=[Capability(STATE_ON, writable=True)])
         if kind == "thermostat":
             return Device(**base, state={STATE_TEMPERATURE: self._drift(values, now), STATE_TARGET: values["target"]},
                           capabilities=[Capability(STATE_TEMPERATURE, "number", unit="°C"),
@@ -259,6 +268,10 @@ class DemoPlugin(Plugin):
             if key == "kaffee":
                 values["watts"] = 1150.0 if values["on"] else 0.0
             return {STATE_ON: values["on"]}
+        if kind == "computer" and state.get(STATE_ON) is True:
+            if not values["on"]:
+                values["woken_at"] = time.time()
+            return {STATE_ON: values["on"], STATE_WAKE: None if values["on"] else WAKE_STARTING}
         if kind == "thermostat" and state.get(STATE_TARGET) is not None:
             values["target"] = max(5.0, min(30.0, round(float(state[STATE_TARGET]) * 2) / 2))
             return {STATE_TARGET: values["target"]}
@@ -373,25 +386,29 @@ PLAN: dict[str, Any] = {
         _id("fenster-kueche"): {"x": 26.5, "y": 12.5}, _id("heizung-kueche"): {"x": 23.5, "y": 14.5},
         _id("haustuer"): {"x": 26.5, "y": 8.5},
         # living room (its name stands in the wide part on the left, so the devices keep clear of it); since 0.42.0 the
-        # lamps show their forms in the view "Spatial": a floor lamp, the pendant over the table lowered to 1.6 m, a rail
-        # of spots in the kitchen and a light bar at the mirror of the bath
+        # lamps show their forms in the view "Spatial": a floor lamp, the pendant over the table lowered to 1.6 m
+        # and a light bar at the mirror of the bath
         _id("stehlampe"): {"x": 3.2, "y": 13.6, "furniture": "floor-lamp", "size": 0.8}, _id("esstisch"): {"x": 17, "y": 12, "height": 1.6},
         _id("tv"): {"x": 8, "y": 15.3, "furniture": "tv", "size": 1.4, "rot": 180}, _id("lautsprecher"): {"x": 11.5, "y": 13.2, "furniture": "speaker"},
         _id("rollladen-wohnen"): {"x": 15, "y": 14.5}, _id("taster"): {"x": 7.8, "y": 10.8},
         # kitchen
-        _id("kueche"): {"x": 22.6, "y": 10.9, "furniture": "spot-3"}, _id("bewegung"): {"x": 20.9, "y": 13.6}, _id("kaffee"): {"x": 26, "y": 10.9, "furniture": "coffee", "size": 0.8},
+        _id("bewegung"): {"x": 20.9, "y": 13.6}, _id("kaffee"): {"x": 26, "y": 10.9, "furniture": "coffee", "size": 0.8},
         _id("lautsprecher-kueche"): {"x": 25.6, "y": 13.7, "furniture": "speaker"},
         # bedroom, bath, children's room, study, hallway
         _id("nachttisch"): {"x": 2.4, "y": 3}, _id("klima"): {"x": 5, "y": 6}, _id("rollladen"): {"x": 5, "y": 1.5},
         _id("spiegel"): {"x": 10.2, "y": 2.4, "furniture": "light-bar", "size": 0.8}, _id("klima-bad"): {"x": 12.8, "y": 2.4},
         _id("waschmaschine"): {"x": 10.6, "y": 6, "furniture": "washer"},
         _id("nachtlicht"): {"x": 15.4, "y": 2.8}, _id("rauchmelder-kind"): {"x": 17.4, "y": 6},
-        _id("schreibtisch"): {"x": 22, "y": 2.2}, _id("pc"): {"x": 21.6, "y": 5.6, "furniture": "computer"},
+        _id("schreibtisch"): {"x": 22, "y": 2.2}, _id("pc"): {"x": 24.2, "y": 3.0},
+        _id("rechner"): {"x": 21.6, "y": 5.6, "furniture": "computer"},
         _id("flurlicht"): {"x": 12.5, "y": 8.5}, _id("rauchmelder"): {"x": 21.5, "y": 8.5},
         _id("bewegung-flur"): {"x": 9, "y": 8.5},
         # the hubs (since 0.40): the box of the sample devices in the hallway, ComfyOS itself in the study
         "hub:" + PLUGIN_ID: {"x": 24, "y": 8.5}, "hub:comfyos": {"x": 24.6, "y": 6.2}},
-    "groups": [{"id": "g1", "name": "Licht Sofa", "x": 4.6, "y": 8.4, "members": [_id("decke"), _id("strip")]}],
+    "groups": [{"id": "g1", "name": "Licht Sofa", "x": 4.6, "y": 8.4, "members": [_id("decke"), _id("strip")]},
+               # since 0.45: a group drawn as the fixture it is – the rail of spots in the kitchen, a little longer than standard
+               {"id": "g2", "name": "Spots", "x": 23.4, "y": 12.2, "members": [_id("kueche"), _id("theke")], "icon": "spot-3",
+                "size": 0.9, "stretch": 1.3}],
     "decks": [{"id": "d1", "pts": [[12, 15], [19, 15], [19, 17.5], [12, 17.5], [12, 15]]}],
     "stairs": [{"id": "s1", "a": [20.2, 8.5], "b": [16.6, 8.5], "width": 1.6}],   # in the hallway, up to the studio
     # a load (since 0.29): a reading lamp without intelligence on the plug of the desk – it glows while that one is on
@@ -405,7 +422,11 @@ PLAN: dict[str, Any] = {
               {"id": "l4", "x": 17, "y": 12.2, "kind": "appliance", "furniture": "table", "size": 0.9},
               {"id": "l5", "x": 3.6, "y": 3.6, "kind": "appliance", "furniture": "bed"},
               {"id": "l6", "x": 22.2, "y": 3.4, "kind": "appliance", "name": "Schreibtisch", "board": "bdemofamilie",
-               "furniture": "desk"}],
+               "furniture": "desk"},
+              # since 0.45: a few more pieces, so that the rooms read at a glance
+              {"id": "l8", "x": 18.8, "y": 14, "kind": "appliance", "furniture": "plant", "size": 0.8},
+              {"id": "l9", "x": 23.7, "y": 10.7, "kind": "appliance", "name": "Herd", "furniture": "stove", "size": 0.8},
+              {"id": "l10", "x": 19.2, "y": 4.4, "kind": "appliance", "furniture": "single-bed"}],
     "floor_id": "wohnung", "floor_name": "Erdgeschoss",
     "floors": [{
         "id": "keller", "name": "Keller", "level": -1,
@@ -446,6 +467,9 @@ PLAN: dict[str, Any] = {
                     _id("heizung-duschbad"): {"x": 17.5, "y": 4.2}, _id("galerie-licht"): {"x": 13, "y": 11.4},
                     _id("rauchmelder-og"): {"x": 19, "y": 12.6}},
         "groups": [], "decks": [],
+        "loads": [{"id": "l11", "x": 8.6, "y": 3.2, "kind": "appliance", "furniture": "bed"},
+                  {"id": "l12", "x": 3.2, "y": 10, "kind": "appliance", "furniture": "armchair", "rot": 315},
+                  {"id": "l13", "x": 2, "y": 13.8, "kind": "appliance", "furniture": "plant"}],
         "stairs": [{"id": "us1", "a": [20.2, 9.6], "b": [16.6, 9.6], "width": 1.6}]}, {
         "id": "dach", "name": "Dachgeschoss", "level": 2,
         "walls": [{"id": "dw1", "pts": [[13, 1], [24, 1], [27, 4], [27, 10], [13, 10], [13, 1]]}],
@@ -457,6 +481,7 @@ PLAN: dict[str, Any] = {
         "devices": {_id("fenster-studio"): {"x": 18, "y": 1.5}, _id("heizung-studio"): {"x": 26.5, "y": 7},
                     _id("studio-licht"): {"x": 19, "y": 6.5}},
         "groups": [],
+        "loads": [{"id": "l14", "x": 21.5, "y": 9, "kind": "appliance", "furniture": "sofa", "stretch": 1.3, "rot": 180}],
         "decks": [{"id": "dd1", "pts": [[3, 2], [13, 2], [13, 10], [3, 10], [3, 2]], "surface": "tiles"}]}],
 }
 
@@ -593,4 +618,5 @@ def _widget_page() -> dict[str, Any]:
         widget("device", 0, 11, 2, 2, device=_id("stehlampe")),
         widget("value", 2, 11, 2, 2, device=_id("klima"), prop="humidity"),
         widget("openings", 4, 11, 4, 3),
-        widget("events", 8, 11, 4, 3)]}
+        widget("events", 8, 11, 4, 3),
+        widget("spatial", 0, 14, 12, 6, interact=True, fx=True)]}

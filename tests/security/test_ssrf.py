@@ -7,6 +7,8 @@ Attacks:
 Basic protection:
   6   flow HTTP connects to exactly the checked address
   7   webhook: the same response for unknown and wrong tokens, rate limit
+  8   broadcasts (Wake on LAN): only declared, only 255.255.255.255, only through private networks, limited
+  10  home network clients of the plugins: DNS names and redirects to the outside, the address of the local model
 
     python tests/security/test_ssrf.py [path-to-comfyos]
 """
@@ -149,5 +151,165 @@ with TestClient(main.app, raise_server_exceptions=False) as client:
     codes = [anon.post("/api/flows/hook/gibtsnicht").status_code for _ in range(35)]
     assert 429 in codes and codes.count(404) <= 30, codes
     print("7 webhook: unknown/wrong token equally 404; webhook without an origin check; rate limit 429")
+
+    from app import plugins
+
+    # 8) Broadcasts: a socket of their own that reaches nothing else, only through interfaces in a private network
+    real_socket, real_own, made = egress._broadcast_socket, egress.own_addresses, []
+
+    class FakeSocket:
+        """Records what would leave through one interface."""
+
+        def __init__(self, address):
+            """`address` is the own address the socket is bound to."""
+            self.address, self.sent, self.closed = address, [], False
+            made.append(self)
+
+        def sendto(self, data, target):
+            """Record a datagram; the interface 10.0.0.2 is down."""
+            if self.address == "10.0.0.2":
+                raise OSError("network is down")
+            self.sent.append((data, target))
+
+        def close(self):
+            """Close the socket."""
+            self.closed = True
+
+    async def attack(broadcast):
+        """Try targets, sizes and rate on a socket; returns what was let through."""
+        context = plugins.active("network").context
+        sock = await context.open_datagram("hosts", broadcast=broadcast)
+        passed = []
+        for target in ("8.8.8.8", "255.255.255.255", "192.168.1.255", "192.168.1.5", "224.0.0.251", "0.0.0.0", "pc.fritz.box", "::ffff:255.255.255.255"):
+            try:
+                sock.send(b"x", (target, 9))
+                passed.append(target)
+            except plugins.PluginError:
+                pass
+        for size in (egress.MAX_BROADCAST, egress.MAX_BROADCAST + 1):
+            try:
+                sock.send(b"x" * size, (egress.BROADCAST, 9))
+                passed.append(size)
+            except plugins.PluginError:
+                pass
+        flood = 0
+        try:
+            for _ in range(100):
+                sock.send(b"x", (egress.BROADCAST, 9))
+                flood += 1
+        except plugins.PluginError:
+            pass
+        sock.close()
+        return passed, flood
+
+    egress._broadcast_socket, egress.own_addresses = FakeSocket, lambda: ["10.0.0.2", "192.168.1.2"]
+    wire = type("Wire", (), {"sendto": lambda self, data, target: None, "close": lambda self: None})
+    egress._datagram_factory = lambda port, multicast, deliver: wire()
+    egress._broadcasts_sent.clear()
+    passed, flood = client.portal.call(attack, True)
+    check(passed == [egress.BROADCAST, egress.MAX_BROADCAST], f"8 a broadcast socket let through {passed}")
+    check(flood == egress.BROADCAST_SEND_PER_SECOND - 2, f"8 {flood} broadcasts in a row")
+    check([len(s.sent) for s in made] == [0, egress.BROADCAST_SEND_PER_SECOND] and all(s.closed for s in made), "8 one interface down: the other one sends")
+    passed, _ = client.portal.call(attack, False)
+    check(egress.BROADCAST not in passed and "8.8.8.8" not in passed, f"8 an ordinary socket broadcasts: {passed}")
+
+    async def refused(call):
+        """Is opening this socket refused?"""
+        try:
+            await call()
+        except plugins.PluginError:
+            return True
+        return False
+    context = plugins.active("network").context
+
+    async def reopen():
+        """Try to get around the send rate with a new socket each time; returns how many broadcasts went out."""
+        egress._broadcasts_sent.clear()
+        passed = 0
+        for _ in range(50):
+            sock = await context.open_datagram("hosts", broadcast=True)
+            try:
+                sock.send(b"x", (egress.BROADCAST, 9))
+                passed += 1
+            except plugins.PluginError:
+                pass
+            sock.close()
+        egress._broadcasts_sent.clear()
+        return passed
+    check(client.portal.call(reopen) == egress.BROADCAST_SEND_PER_SECOND, "8 a new socket lifts the send rate")
+
+    async def many_at_once():
+        """Open sockets at the same time, and one while the plugin stops; returns how many stay open, and the latecomer's."""
+        results = await asyncio.gather(*(context.open_datagram("hosts", broadcast=True) for _ in range(12)), return_exceptions=True)
+        opened = [r for r in results if not isinstance(r, Exception)]
+        plugins._close_datagrams("network")
+        late = asyncio.create_task(context.open_datagram("hosts", broadcast=True))
+        await asyncio.sleep(0)
+        plugins._close_datagrams("network")
+        await asyncio.gather(late, return_exceptions=True)
+        return len(opened)
+    made.clear()
+    check(client.portal.call(many_at_once) == plugins.MAX_DATAGRAM_SOCKETS, "8 more sockets than allowed, opened at the same time")
+    check(made and all(s.closed for s in made), "8 a socket outlives the stop of its plugin")
+    check(client.portal.call(refused, lambda: plugins.active("sonos").context.open_datagram("speakers", broadcast=True)), "8 broadcast without a declaration")
+    check(client.portal.call(refused, lambda: context.open_datagram("hosts", 9, broadcast=True)), "8 broadcast on a fixed port")
+    egress.own_addresses = lambda: []
+    check(client.portal.call(refused, lambda: context.open_datagram("hosts", broadcast=True)), "8 broadcast without a home network")
+    egress._broadcast_socket, egress.own_addresses, egress._datagram_factory = real_socket, real_own, None
+    real_interfaces, real_info = egress._interface_addresses, egress.socket.getaddrinfo
+    egress._interface_addresses = lambda: {"192.168.1.2", "100.64.0.7", "203.0.113.9", "169.254.3.4", "127.0.0.1", "10.1.2.3", "172.32.0.1"}
+    check(egress.own_addresses() == ["10.1.2.3", "192.168.1.2"], f"8 broadcasts through foreign networks: {egress.own_addresses()}")
+    egress._interface_addresses = real_interfaces
+    print("8 broadcasts: only with a declaration, only to 255.255.255.255, only through own private networks; size and rate limited")
+
+    # 9) Inputs of Wake on LAN: nothing that is no MAC address or no address at home is stored
+    route = "/api/plugins/network/targets"
+    for change in ({"mac": "FF:FF:FF:FF:FF:FF"}, {"mac": "../../etc/passwd"}, {"mac": "02:00:5E:10:00:0A; reboot"}, {"mac": "x" * 5000}, {"mac": 7},
+                   {"host": "8.8.8.8"}, {"host": "http://192.168.1.5/"}):
+        answer = client.post(route, json={"name": "PC", "host": "192.168.1.5", "port": 9, "wake": True, "mac": "02:00:5E:10:00:0A", **change})
+        check(answer.status_code in (400, 422), f"9 accepted {str(change)[:60]}: {answer.status_code}")
+    check(client.get(route).json()["targets"] == [], "9 a refused entry was stored")
+    check(anon.put(route + "/abcd1234", json={}).status_code == 401, "9 changing an entry without login")
+    print("9 Wake on LAN: invalid MAC addresses and addresses outside the home network are never stored")
+
+    # 10) Clients of the plugins for the home network: a name must also resolve to there, and the connection goes to exactly
+    # the checked address; redirects do not lead outside, a key stays with its host
+    reached = []
+
+    def lan_machine(request):
+        reached.append((request.url.host, request.headers.get("host"), request.extensions.get("sni_hostname")))
+        if request.url.path == "/away":
+            return httpx.Response(307, headers={"location": "https://api.example.com/x"})
+        return httpx.Response(200)
+
+    async def lan_names():
+        dns = {"llm.local": ["93.184.216.34"], "pc.fritz.box": ["2001:db8:1::5", "93.184.216.34", "192.168.178.20"], "gone.lan": []}
+
+        async def lookup(host, port):
+            return dns[host]
+        before, egress.resolve = egress.resolve, lookup
+        try:
+            transport = egress._LanTransport(httpx.MockTransport(lan_machine))
+            async with egress.lan_client(transport=transport, follow_redirects=True) as c:
+                for url in ("http://llm.local/v1", "http://gone.lan/", "http://93.184.216.34/", "https://api.example.com/", "http://pc.fritz.box/away"):
+                    try:
+                        await c.get(url)
+                        check(False, f"10 the home network client reached {url}")
+                    except egress.EgressBlocked:
+                        pass
+                check([entry[0] for entry in reached] == ["192.168.178.20"], f"10 reached: {reached}")
+                await c.get("https://pc.fritz.box:8443/v1")
+                check(reached[-1] == ("192.168.178.20", "pc.fritz.box:8443", "pc.fritz.box"), f"10 not pinned: {reached[-1]}")
+                await c.get("http://192.168.178.21/")
+                check(reached[-1][0] == "192.168.178.21", "10 an address in the home network is blocked")
+        finally:
+            egress.resolve = before
+    asyncio.run(lan_names())
+    # the local model of the AI assistant: only addresses in the home network are searched or stored
+    for address in ("93.184.216.34", "https://api.example.com/v1", "http://user:pw@192.168.1.5", "file:///etc/passwd", "192.168.1.5/?x=1", "8.8.8.8:11434"):
+        for method, path, more in (("POST", "local/search", {}), ("PUT", "local", {"model": "m", "exact": True})):
+            r = client.request(method, f"/api/plugins/assistant/{path}", headers=own, json={"address": address, **more})
+            check(r.status_code == 400, f"10 assistant {path} takes {address}: {r.status_code}")
+    print("10 home network clients: names that resolve outside, redirects to the outside and foreign addresses blocked; address pinned")
 
 finish("SPRINGBOARD: all checks OK")

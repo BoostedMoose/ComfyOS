@@ -100,6 +100,21 @@ with TestClient(main.app) as client:
     with_load = code(client.put("/api/floorplan", json={**plan(rooms=6), "loads": [lamp]}), 200)
     assert with_load["loads"] == [lamp], with_load
     pro_required(client.put("/api/floorplan", json={**plan(rooms=6), "loads": [{**lamp, "furniture": "floor-lamp"}]}), "custom_appearance")
+    # the symbol of a group was always Basic and stays so; a scaled or turned one (since 0.45) counts – and what is
+    # there can be moved, taken back and deleted
+    icon = {**grp, "icon": "spot-3"}
+    code(client.put("/api/floorplan", json=plan(rooms=6, groups=[icon])), 200)
+    for change in ({"size": 1.5}, {"rot": 45}, {"stretch": 2}):
+        pro_required(client.put("/api/floorplan", json=plan(rooms=6, groups=[{**icon, **change}])), "custom_appearance")
+    floorplan_store.save(plan(rooms=6, groups=[{**icon, "size": 1.5}]))
+    kept = code(client.put("/api/floorplan", json=plan(rooms=6, groups=[{**icon, "size": 1.5, "x": 9}])), 200)
+    assert kept["groups"][0]["size"] == 1.5 and kept["groups"][0]["x"] == 9, kept["groups"]
+    code(client.put("/api/floorplan", json=plan(rooms=6, groups=[icon])), 200)
+    # a height (set in the view "Spatial") carries no gate of its own – on a device, a load or a group, 0 included
+    tall = {**plan(rooms=6, groups=[{**grp, "members": ["dev:1"], "height": 0}]), "loads": [{**lamp, "height": 0}]}
+    tall["devices"]["dev:2"]["height"] = 1.5
+    high = code(client.put("/api/floorplan", json=tall), 200)
+    assert (high["groups"][0]["height"], high["loads"][0]["height"], high["devices"]["dev:2"]["height"]) == (0, 0, 1.5), high
     # Schatten nach Sonnenstand + Nordrichtung: Basic, Standard an/0°, Grad begrenzt
     assert saved["shadow"] is True and saved["north"] == 0, saved
     sh = code(client.put("/api/floorplan", json={**plan(rooms=6), "north": 725, "shadow": False}), 200)
@@ -201,6 +216,12 @@ with TestClient(main.app) as client:
     # 9) Owner: everything, future features too; unknown plan = Basic
     ents.use_plan("owner")
     assert ents.granted() == frozenset(ents.FEATURES) and ents.plan_limit("history_hours") is None
+    # the effect lab of the editor asks for the plan itself ("owner"), not for a feature – customers never see an entry of it
+    shown = lambda: code(client.get("/api/entitlements"), 200)  # noqa: E731
+    assert shown()["plan"] == "owner" and not any("lab" in k or "Effekte testen" in str(f) for k, f in shown()["features"].items())
+    for name in ("basic", "pro"):
+        ents.use_plan(name)
+        assert shown()["plan"] == name
     ents.use_plan("gibt-es-nicht")
     assert ents.current_plan() == "basic"
     print("9 Owner = all features without limits; unknown plan -> Basic")
@@ -212,7 +233,8 @@ with TestClient(main.app) as client:
     code(client.put("/api/floorplan", json=plan(rooms=14, windows=4)), 200)
     eng.reload()
     assert not eng.paused and {"flow_pro_nodes", "floorplan_rooms", "floorplan_elements", "flows_paused"} <= set(ents.shadow_hits), ents.shadow_hits
-    assert code(client.get("/api/entitlements"), 200)["enforce"] is False
+    st = code(client.get("/api/entitlements"), 200)
+    assert st["enforce"] is False and st["plan"] == "basic", "shadow mode must still name the real plan (effect lab)"
     history.series, history.room_series = orig_series, orig_rooms
     print("10 shadow mode: nothing blocked, hits logged")
 

@@ -360,3 +360,25 @@ trips to a real Home Base and in the mobile network, which the sample home does 
 | overview requests under way at once (page change + timer + sync + "reload") | any number, the last answer won | one, plus one after it |
 
 Guards: `core/test_devices` 7, `qivicon/tests/test_qivicon_plugin` (session).
+
+## 0.45.0 – Firefox: "Spatial" off the software path
+
+0.44.0 against 0.45.0 in the installed Firefox 161 (WebDriver BiDi, empty profile), demo home at night with eleven
+lamps on, window 1281 × 955 at 150 %, short rounds in turn, other programs running. Frame gap median / 95 % / worst and
+median time in the script per frame:
+
+| | 0.44.0 | 0.45.0 |
+|---|---|---|
+| Spatial at rest | 167 / 233 / 233 ms, script 165 ms | 17 / 33 / 67 ms, script 4.9 ms |
+| Spatial turning | 150 / 217 / 250 ms, script 147 ms | 17 / 33 / 50 ms, script 4.8 ms |
+| Spatial zooming | 250 / 367 / 783 ms, script 245 ms | 17 / 33 / 54 ms, script 4.9 ms |
+| Spatial in rain, at rest | 67 / 117 / 117 ms, script 4.6 ms | 33 / 50 / 50 ms, script 5.4 ms |
+| 2D plan with heat map, panning | 17 / 33 / 50 ms, script 0.2 ms | 17 / 33 / 67 ms, script 0.2 ms |
+| editor, dragging a device | 17 / 50 / 83 ms, script 12.6 ms | 17 / 33 / 67 ms, script 8.5 ms |
+
+Three causes: the dashed outlines of the other floors were strokes of hundreds of pieces (`dashed`, 80 at a time);
+every light, wall and halo was filled with a canvas gradient (now small images: `gradOf`, `rampFill`, `halo`) – with
+them Firefox often gave the whole canvas up to software; and the pulsing heat map was a pattern of a canvas on the
+graphics card, read back at 30 ms a time. Small images that are only copied from get `willReadFrequently`.
+
+**Still open:** Spatial in rain stays at about 30 frames/s; an old iPad was not measured.

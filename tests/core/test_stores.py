@@ -15,7 +15,9 @@ existing installations: there are no conversion routines, so a format must never
     7  loads ("Verbraucher", since 0.29): only stored when a floor has any, checked and limited, ids unique across floors
     8  the place of a docked dot along its element (since 0.29.1): only when docked, the middle is not stored
     9  hubs and tethers (since 0.40): a hub marker is placed like a device and joins groups (since 0.40.1), `tethers` is only stored when there are any
-   10  the height of a lamp (since 0.42.0): optional on a placed device, in metres, limited
+   10  the height (lamps since 0.42.0, everything since 0.45): optional on devices, loads and groups, in metres, limited; 0 is
+       kept, a removed one is gone
+   11  size, turn and stretch of a group's symbol (since 0.45): only next to an icon, limited, standards not stored
 
     python tests/core/test_stores.py [path-to-comfyos]
     python tests/core/test_stores.py [path-to-comfyos] --write   # regenerate the sample files – only after a
@@ -562,7 +564,7 @@ lamps = fps.clean({"devices": {"dev:spots": {"x": 2, "y": 2, "furniture": "spot-
                                "dev:text": {"x": 5, "y": 5, "height": "oben"}, "dev:ohne": {"x": 6, "y": 6}},
                    "floors": [{"id": "og", "name": "OG", "level": 1, "devices": {"dev:oben": {"x": 1, "y": 1, "height": 2.2}}}]})
 if [lamps["devices"][k].get("height") for k in ("dev:spots", "dev:tief", "dev:hoch", "dev:text", "dev:ohne")] != \
-        [1.86, fps.LAMP_HEIGHT[0], fps.LAMP_HEIGHT[1], None, None] or lamps["floors"][0]["devices"]["dev:oben"].get("height") != 2.2:
+        [1.86, 0, 4, None, None] or lamps["floors"][0]["devices"]["dev:oben"].get("height") != 2.2:
     problems.append(f"height of a lamp: optional, in metres, limited, kept on every floor: {lamps['devices']} {lamps['floors']}")
 if lamps["devices"]["dev:spots"].get("furniture") != "spot-3" or fps.clean(lamps) != lamps:
     problems.append("the height of a lamp takes its symbol away, or cleaning it twice does not give the same")
@@ -572,8 +574,65 @@ odd = fps.clean({"devices": {"dev:nan": {"x": 1, "y": 1, "height": float("nan")}
                              "dev:wahr": {"x": 3, "y": 3, "height": True}}})["devices"]
 if any("height" in odd[k] for k in odd):
     problems.append(f"a height that is no finite number is kept: {odd}")
+# a number too large for a float and NaN (Python reads both from JSON) are no value: the standard counts, nothing breaks
+for number in (10 ** 400, float("nan")):
+    values = {"size": number, "rot": number, "stretch": number, "height": number}
+    wild = fps.clean({"devices": {"dev:a": {"x": 1, "y": 1, "furniture": "tv", **values}},
+                      "groups": [{"id": "g", "name": "G", "x": 1, "y": 1, "members": ["dev:b", "dev:c"], "icon": "spot-3", **values}],
+                      "loads": [{"id": "l", "x": 1, "y": 1, "kind": "appliance", "furniture": "bed", **values}],
+                      "walls": [{"id": "w", "pts": [[10 ** 400, 1], [1, 1], [2, 2]]}]})
+    if any(key in entry for entry in (wild["devices"]["dev:a"], wild["groups"][0], wild["loads"][0]) for key in values):
+        problems.append(f"a number that is none is kept: {wild['devices']} {wild['groups']} {wild['loads']}")
 settle()
-print("10 height of a lamp: optional, in metres, limited, kept on every floor, a plan without it stays as it was")
+# since 0.45 loads and groups too (a group with or without an icon), on every floor; 0 = on the floor survives saving and
+# reading, a height taken out is really gone, text, true/false and NaN are none
+HEIGHTS = ((0, 0), (0.0, 0), (1.234, 1.23), (4, 4), (99, 4), (-1, 0), (None, None), ("1", None), (False, None), (float("nan"), None))
+
+
+def raised(values) -> dict:
+    """A plan whose devices, loads and groups (every other one with an icon) carry the given heights, the same on two floors."""
+    def content(tag: str) -> dict:
+        """What one floor holds; `tag` keeps its ids apart from those of the other."""
+        return {"devices": {f"dev:{tag}{n}": {"x": 1, "y": 1, "height": v} for n, v in enumerate(values)},
+                "loads": [{"id": f"l{tag}{n}", "x": 1, "y": 1, "kind": "appliance", "furniture": "plant", "height": v} for n, v in enumerate(values)],
+                "groups": [{"id": f"g{tag}{n}", "x": 1, "y": 1, "members": [f"dev:{tag}m{n}"], "height": v, **({"icon": "spot-3"} if n % 2 else {})}
+                           for n, v in enumerate(values)]}
+    return {**content("a"), "floors": [{"id": "og", "name": "OG", "level": 1, **content("b")}]}
+
+
+fps.save(raised([v for v, _ in HEIGHTS]))
+kept = fps.get()
+for floor in fps.floors(kept):
+    for kind, items in (("devices", list(floor["devices"].values())), ("loads", floor["loads"]), ("groups", floor["groups"])):
+        if [x.get("height") for x in items] != [w for _, w in HEIGHTS] or any(x.get("height", 0) is None for x in items):
+            problems.append(f"height of {kind} on {floor['id']}: {[x.get('height') for x in items]}")
+if fps.save(kept) != kept:
+    problems.append("a plan with heights changes when it is saved again")
+for floor in fps.floors(kept):
+    for item in [*floor["devices"].values(), *floor["loads"], *floor["groups"]]:
+        item.pop("height", None)
+fps.save(kept)
+if any("height" in x for f in fps.floors(fps.get()) for x in [*f["devices"].values(), *f["loads"], *f["groups"]]):
+    problems.append("a height taken out is still there")
+settle()
+print("10 height: optional on devices, loads and groups, in metres, limited, 0 kept, a removed one gone, on every floor")
+
+# 11) A group with a symbol of its own is scaled and turned like a device (since 0.45): only next to an icon, by the same
+#     limits, the standards are not stored; a group from before stays as it was, on every floor and through turning back
+shape = {"size": 1.456, "rot": 90.4, "stretch": 99}
+raw_groups = [{"id": f"g{n}", "name": "", "x": 2, "y": 2, "members": [f"dev:{n}"], **extra} for n, extra in enumerate((
+    {"icon": "spot-3", **shape}, shape, {"icon": "light"}, {"icon": "spot-2", "size": 1, "rot": 360, "stretch": 1},
+    {"icon": "spot-2", "size": "groß", "rot": None, "stretch": []}, {"icon": ["spot-2"], **shape}))]
+upstairs = {"id": "og", "name": "OG", "level": 1, "groups": [{**raw_groups[0], "id": "go", "members": ["dev:oben"]}]}
+scaled = fps.clean({"groups": raw_groups, "floors": [upstairs]})
+want = [{"icon": "spot-3", "size": 1.46, "rot": 90, "stretch": fps.SYMBOL_STRETCH[1]}, {}, {"icon": "light"}, {"icon": "spot-2"}, {"icon": "spot-2"}, {}]
+extras = [{k: v for k, v in g.items() if k not in ("id", "name", "x", "y", "members")} for g in fps.groups(scaled)]
+if extras != want + want[:1]:
+    problems.append(f"size, turn and stretch of a group: only next to an icon, limited, standards not stored: {extras}")
+if fps.save(scaled) != scaled or fps.get() != scaled:
+    problems.append("a scaled group changes when it is saved and read")
+settle()
+print("11 group symbols: size, turn and stretch only next to an icon, limited, standards not stored, kept on every floor")
 
 if found:
     sys.exit(f"{len(found)} Befunde")

@@ -4,6 +4,7 @@
   let fp = null, timer = null, filter = 'all', gen = 0, heat = null
   let editor = null                                // the floor plan editor mounted in the tab "Grundriss" of the System page (since 0.40)
   let space = null                                 // the mounted view "Spatial" (spatial.js)
+  const tileSpaces = []                            // the scenes mounted in widgets (mountSpace)
   let mode = 'home', peek = null   // mode: 'home' (Startseite) | 'plan' (Grundriss im Vollbild)
   let alive = false                                // home or full-screen page currently open
   let view = (() => { try { return localStorage.getItem('ho.view') || 'tiles' } catch (e) { return 'tiles' } })()
@@ -24,11 +25,9 @@
   let homeView = startView || (viewChosen ? stored('ho.homeView') : 'classic')
   // the form of "Klassisch" shown last ('classic' or its full screen 'plan'): its button in the switch leads back to it
   let classicForm = homeView === 'plan' || homeView === 'classic' ? homeView : stored('ho.homeClassic') === 'plan' ? 'plan' : 'classic'
-  // nothing chosen on this device: the plan if there is one, else the details (nothing is stored for it); and the
-  // view "Spatial" belongs to Pro – without it the home page falls back the same way
+  // nothing chosen on this device: the plan if there is one, else the details (nothing is stored for it)
   const defaultView = () => {
     const ov = HO.state.overview
-    if (homeView === 'spatial' && !HO.can('spatial_view')) viewChosen = false
     if (!viewChosen && ov && ov.floorplan) homeView = HO.floorplan.hasWalls(ov.floorplan) ? 'plan' : 'classic'
   }
   /* Floor of the floor plan this device shows (since 0.25, localStorage ho.fpFloor): home page and full screen open on
@@ -432,6 +431,7 @@
         <button class="btn-icon sm down" data-cmd="cover" data-v="down" data-id="${HO.esc(d.id)}" aria-label="Schließen" title="Schließen">${HO.icon('chevron', 'sm')}</button></div>`
       else if (d.kind === 'thermostat') act = `<div class="t-act"><button class="btn-icon sm" data-cmd="delta" data-v="-0.5" data-id="${HO.esc(d.id)}" aria-label="Kälter">${HO.icon('minus', 'sm')}</button><button class="btn-icon sm" data-cmd="delta" data-v="0.5" data-id="${HO.esc(d.id)}" aria-label="Wärmer">${HO.icon('plus', 'sm')}</button></div>`
       else if (d.kind === 'light' || d.kind === 'switch') act = `<button class="btn-icon sm ${d.on ? 'on' : ''} ${d._busy ? 'busy' : ''}" data-cmd="toggle" data-on="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" aria-label="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>`
+      else if (d.kind === 'computer') act = HO.wakeBtn(d, 'btn-icon sm')
       else if (HO.caps.has(d, 'playing', true)) act = `<button class="btn-icon sm ${d.playing ? 'on' : ''}" data-media-act="playing" data-on="${d.playing ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.playing}" aria-label="${d.playing ? 'Pause' : 'Wiedergabe'}">${HO.icon(d.playing ? 'pause' : 'play', 'sm')}</button>`
     }
     const lit = d.on || HO.playingNow(d)     // a speaker that plays stands out like a lamp that is on
@@ -489,7 +489,7 @@
   // The room tiles of the page in their order: [id of the tile, its HTML].
   function roomCards(ov) {
     const match = d => filter === 'all' ? true : filter === 'heat' ? ['thermostat', 'sensor'].includes(d.kind)
-      : filter === 'power' ? ['light', 'switch', 'media'].includes(d.kind) : filter === 'contact' ? ['contact', 'motion', 'smoke', 'cover', 'sensor', 'presence'].includes(d.kind)
+      : filter === 'power' ? ['light', 'switch', 'computer', 'media'].includes(d.kind) : filter === 'contact' ? ['contact', 'motion', 'smoke', 'cover', 'sensor', 'presence'].includes(d.kind)
         : HO.devIssues(d).length > 0
     const rooms = Object.fromEntries((ov.rooms || []).filter(r => r.room_id).map(r => [r.room_id, r]))
     const groups = {}
@@ -620,7 +620,7 @@
     const leave = homeView === 'plan' ? `<button type="button" class="btn-icon round cp-refresh" data-act="cpLeave" title="Vollbild verlassen" aria-label="Vollbild verlassen">${HO.icon('minimize')}</button>` : ''
     const reload = refresh ? `${leave}<button type="button" class="btn-icon round cp-refresh${leave ? ' cp-fit' : ''}" data-act="fpFit" title="${homeView === 'spatial' ? 'Ansicht zurücksetzen' : 'Ganzen Grundriss zeigen'}" aria-label="${homeView === 'spatial' ? 'Ansicht zurücksetzen' : 'Ganzen Grundriss zeigen'}">${HO.icon('fit')}</button><button type="button" class="btn-icon round cp-refresh" data-act="cpRefresh" title="Aktualisieren" aria-label="Aktualisieren">${HO.icon('refresh')}</button>` : ''
     return `<div class="view-bar ${solo ? 'solo' : 'with-bar'}" id="viewBar"><div class="row g6 view-switch">${nav}<div class="seg view-seg" role="tablist" aria-label="Ansicht der Startseite">
-      ${button('spatial', 'spatial', 'Spatial', HO.proTag('spatial_view'))}${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}</div>${reload}</div></div>`
+      ${button('spatial', 'spatial', 'Spatial')}${button('classic', 'home', 'Klassisch')}${button('widgets', 'grid', 'Widgets')}</div>${reload}</div></div>`
   }
   /* Sidebar in the widget view (since 0.24): it can be hidden on a wide screen – remembered on this device
      (localStorage ho.navHidden). It only applies while the widget view is shown; every other page keeps its sidebar. */
@@ -649,7 +649,6 @@
   function setHomeView(next, page) {
     if (next === homeView || HOME_VIEWS.indexOf(next) < 0) return
     if (next === 'plan' || next === 'classic') { classicForm = next; try { localStorage.setItem('ho.homeClassic', next) } catch (e) { } }
-    if (next === 'spatial' && !HO.can('spatial_view')) return HO.upsell({ title: 'Ansicht Spatial', message: 'Die Ansicht „Spatial“ – das Zuhause im Raum, mit Licht, Wärme und Datenwegen in Bewegung – gehört zu ComfyOS Pro.' })
     if (space) { space.destroy(); space = null }
     homeView = next
     viewChosen = true
@@ -747,7 +746,7 @@
     weather: () => wxNow(), warnings: () => wxWarnings(), fx: () => wxFx(),
     // The views of the home page for the choice "Startansicht" (System): [{id, label, pro}], and the one chosen on
     // this device ('' = the view shown last).
-    views: () => [{ id: 'spatial', label: 'Spatial', pro: 'spatial_view' }, { id: 'classic', label: 'Klassisch' }, { id: 'plan', label: 'Klassisch im Vollbild' }, { id: 'widgets', label: 'Widgets' }],
+    views: () => [{ id: 'spatial', label: 'Spatial' }, { id: 'classic', label: 'Klassisch' }, { id: 'plan', label: 'Klassisch im Vollbild' }, { id: 'widgets', label: 'Widgets' }],
     startView: () => { const v = stored('ho.homeStart'); return HOME_VIEWS.indexOf(v) >= 0 ? v : '' },
     // Choose the view this device opens the home page with ('' = the one shown last); it applies at once.
     setStartView(id) {
@@ -770,6 +769,30 @@
         onDeviceClick: d => deviceSheet(d), onRoomClick: (r, info) => roomSheet(r, info), onGroupClick: g => groupSheet(g, plan)
       })
       return plan
+    },
+    // Mount the view "Spatial" into a widget (since 0.45), fed by the same data as the big view. `still`, `floor` and
+    // `floorNav` as in mountPlan; `heat`, `weather` = what it shows. Returns { update(o), setFloor, resize, destroy }.
+    // A scene that is scrolled out of sight stands still – several of them on one page cost only what is seen.
+    mountSpace(el, o) {
+      const box = HO.spatial.mount(el, Object.assign(tileData(o), {
+        compact: true, ring: false, still: !!o.still, floor: o.floor || '', floorNav: !!o.floorNav,
+        onDevice: d => deviceSheet(d), onGroup: g => groupSheet(g), onRoom: spatialRoom
+      }))
+      tileSpaces.push(box)
+      const seen = window.IntersectionObserver ? new IntersectionObserver(list => box.pause(!list[list.length - 1].isIntersecting), { rootMargin: '160px' }) : null
+      if (seen) seen.observe(el)
+      return {
+        update(next) { box.update(tileData(next)) },
+        setFloor(id) { box.setFloor(id) },
+        resize() { box.resize() },
+        // Take the scene out of the page: observer, live messages and the scene itself.
+        destroy() {
+          if (seen) seen.disconnect()
+          const i = tileSpaces.indexOf(box)
+          if (i >= 0) tileSpaces.splice(i, 1)
+          box.destroy()
+        }
+      }
     }
   }
 
@@ -875,8 +898,9 @@
   }
   // Switch the effects of the devices on or off.
   function toggleEffects(btn, cls) {
-    if (!fp) return
-    const on = fp.toggleEffects()
+    if (!fp && !space) return
+    const on = !HO.floorplan.effectsOn()
+    HO.floorplan.setEffects(on)
     btn.classList.toggle(cls, on); btn.setAttribute('aria-pressed', on)
     HO.toast(on ? 'Effekte an' : 'Effekte aus')
   }
@@ -887,13 +911,25 @@
     if (!HO.can('floorplan_weather')) return HO.upsell({ title: 'Wettereffekte', message: 'Wettereffekte rund um den Grundriss gehören zu ComfyOS Pro.' })
     if (!plan.address) return HO.toast('Für Wettereffekte zuerst die Adresse eintragen: System → Grundriss → „Einstellungen“.', 'warn', 6000)
     if (plan.weather === false) return HO.toast('Für Wettereffekte zuerst das Wetter einschalten: System → Grundriss → „Einstellungen“ → „Außentemperatur und Wetter anzeigen“.', 'warn', 6000)
-    if (!fp) return
-    const on = fp.toggleFx()
-    plan.fx = on   // at once, so that a reload before saving does not jump back
+    if (!fp && !space) return
+    const on = fp ? fp.toggleFx() : plan.fx === false
+    if (fp) plan.fx = on   // at once, so that a reload before saving does not jump back
+    else changePlan({ fx: on })
     btn.classList.toggle(cls, on); btn.setAttribute('aria-pressed', on)
     HO.toast(on ? 'Wettereffekte an' : 'Wettereffekte aus')
   }
 
+  let planJob = Promise.resolve()      // the last change of changePlan
+  // Change a switch of the plan while no floor plan is mounted (view "Spatial"): shown at once, then saved into the
+  // plan as it is on the server now – this page may be open for days, and another device may have edited it since.
+  // One after the other, so that two quick changes do not overwrite each other.
+  function changePlan(change) {
+    const ov = HO.state.overview
+    ov.floorplan = Object.assign({}, ov.floorplan, change)
+    if (space) space.update(spatialData(ov))
+    planJob = planJob.then(() => HO.api('floorplan')).then(plan => savePlan(Object.assign(plan, change)),
+      e => HO.toast('Grundriss nicht gespeichert: ' + e.message, 'bad'))
+  }
   // Save the floor plan and take over the stored state; after a changed address or weather setting fetch the weather
   // anew.
   async function savePlan(plan) {
@@ -1126,7 +1162,7 @@
       if (m.type === 'reload') return refreshSoon()
       if (m.type === 'alerts' || m.type === 'alarm') return schedulePartial()     // alerts.js keeps ov.alerts (since 0.36)
       // the view "Spatial" shows what travels: a report of a device, a press of a button, a step of a flow
-      if (space && alive && (m.type === 'device' || m.type === 'button' || m.type === 'flow')) space.signal(m)
+      if (alive && (m.type === 'device' || m.type === 'button' || m.type === 'flow')) signalSpaces(m)
       if (m.type !== 'device' && m.type !== 'scenes' && m.type !== 'effects') return
       if (missed) missed.push(m)     // a request is under way: its answer is older than this message (refresh)
       const d = applyLive(ov, m)
@@ -1151,7 +1187,7 @@
     const own = (adjusted[m.id] || 0) > Date.now()     // just set by hand here: older light values do not count
     for (const k of HO.LIVE_FIELDS) {
       if (own && (k === 'light' || k === 'brightness')) continue
-      if (m[k] !== undefined && (m[k] !== null || k === 'alarm' || k === 'locked')) d[k] = m[k]
+      if (m[k] !== undefined && (m[k] !== null || k === 'alarm' || k === 'locked' || k === 'wake')) d[k] = m[k]
     }
     return d
   }
@@ -1162,9 +1198,10 @@
   // message names the reason.
   async function command(id, state, label) {
     const d = (HO.state.overview.devices || []).find(x => x.id === id)
+    if ('on' in state && d && d.kind === 'computer') return wakeComputer(d, state.on)
     // already running or tapped just now – catch an accidental double tap (nothing is sent, so nothing travels either)
     if ('on' in state && d && (d._busy || Date.now() - (lastTap[id] || 0) < 700)) return
-    if (space) space.signal({ type: 'command', id })     // the view "Spatial" shows the command on its way
+    signalSpaces({ type: 'command', id })     // the view "Spatial" shows the command on its way
     if ('on' in state && d) {
       lastTap[id] = Date.now()
       const prev = d.on
@@ -1190,6 +1227,27 @@
       setTimeout(() => refresh(true), 1200)
       return r
     } catch (e) { HO.toast(e.message, 'bad') }
+  }
+
+  // Wake a computer. It is on once it answers, so the page shows "Startet …" instead of a tapped "on".
+  async function wakeComputer(d, on) {
+    if (!on) return HO.toast(`${d.name} lässt sich nur aufwecken – ausschalten geht nur am Computer selbst.`, 'warn', 5000)
+    if (d._busy || Date.now() - (lastTap[d.id] || 0) < 700) return
+    signalSpaces({ type: 'command', id: d.id })
+    lastTap[d.id] = Date.now()
+    const prev = d.wake
+    d.wake = 'starting'; d._busy = true
+    schedulePartial()
+    try {
+      return await HO.api(`devices/${encodeURIComponent(d.id)}/command`, { method: 'POST', body: { state: { on: true } }, timeout: CMD_TIMEOUT })
+    } catch (e) {
+      const cur = (HO.state.overview.devices || []).find(x => x.id === d.id)
+      if (cur) cur.wake = prev
+      HO.toast(e.message, 'bad')
+      if (e.network) refreshSoon()
+    } finally {
+      doneBusy([d])
+    }
   }
 
   // Switch all lamps (roomIds = null) or the lamps of a room; show the state at once
@@ -1346,7 +1404,7 @@
   // Dialog of a device: state, controls, details of the source, history, change room and name, lock, remove.
   function deviceSheet(d) {
     const extras = (d.caps || []).filter(c => c.label && (c.writable || d[c.key] != null))
-    const kv = [['Typ', HO.kindLabel[d.kind] || d.raw_type], ['Status', d.online ? 'Online' : 'Kein Kontakt'],
+    const kv = [['Typ', HO.kindLabel[d.kind] || d.raw_type], ['Status', !d.online ? 'Kein Kontakt' : d.kind === 'computer' && !d.on ? 'Offline' : 'Online'],
       d.battery != null ? ['Batterie', d.battery + ' %' + (HO.lowBattery(d) ? ' – schwach' : '')] : null,
       d.last_seen ? ['Zuletzt gesehen', HO.relTime(d.last_seen)] : null, d.vendor ? ['Hersteller', d.vendor] : null,
       d.source && d.control && d.control.plugin === d.source.plugin
@@ -1372,6 +1430,9 @@
       ctl = `<div class="mb14">${HO.lights.controlHTML(d)}</div>`
     } else if (d.online && d.control_item && HO.caps.has(d, 'playing', true)) {
       ctl = `<div id="devMedia" class="mb14">${HO.media.cardHTML(d)}</div>`
+    } else if (d.online && d.control_item && d.kind === 'computer') {
+      ctl = d.on ? '<p class="small muted m0 mb14">Ausschalten geht nur am Computer selbst – ComfyOS kann ihn nur aufwecken.</p>'
+        : `<button class="btn primary w100 mb14" data-t="1"${d.wake === 'starting' ? ' disabled' : ''}>${HO.icon('power', 'sm')} ${d.wake === 'starting' ? 'Startet …' : 'Aufwecken'}</button>`
     } else if (d.online && d.control_item && (HO.caps.has(d, 'on') || !extras.length)) {
       ctl = `<button class="btn ${d.on ? '' : 'primary'} w100 mb14" data-t="${d.on ? 0 : 1}">${HO.icon('power', 'sm')} ${d.on ? 'Ausschalten' : 'Einschalten'}</button>`
     }
@@ -1737,7 +1798,8 @@
           <button class="btn sm" data-gall="0">${HO.icon('power', 'sm')} Alle aus</button></div>` : ''}
         <div class="list">${ds.map(d => `<div class="dev-row ${d.online ? '' : 'off'}" data-gdev="${HO.esc(d.id)}" role="button" tabindex="0"><div class="dev-ic ${HO.devClass(d)}">${HO.icon(d.kind)}</div>
           <div class="r-main"><div class="r-name">${HO.esc(d.name)}</div><div class="r-state">${HO.esc(HO.devState(d))}</div></div>
-          <div class="row">${groupSwitchable(d) ? `<button class="btn-icon sm ${d.on ? 'on' : ''}" data-gon="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" title="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>` : ''}
+          <div class="row">${groupSwitchable(d) ? `<button class="btn-icon sm ${d.on ? 'on' : ''}" data-gon="${d.on ? 0 : 1}" data-id="${HO.esc(d.id)}" aria-pressed="${!!d.on}" title="${d.on ? 'Ausschalten' : 'Einschalten'}">${HO.icon('power', 'sm')}</button>`
+              : d.kind === 'computer' && HO.canControl(d) ? HO.wakeBtn(d, 'btn-icon sm', `data-gon="1" data-id="${HO.esc(d.id)}"`) : ''}
             ${split ? `<button class="btn sm ghost" data-gout="${HO.esc(d.id)}" title="Aus der Gruppe nehmen und einzeln platzieren">Herauslösen</button>` : ''}</div></div>`).join('')}</div>
         ${real ? '<p class="small muted m0 mt12">Gruppen legst du unter System → Grundriss an: ein Gerät auf ein anderes ziehen.</p>' : ''}`
     }
@@ -1946,8 +2008,19 @@
      data lines between them, everything in motion (spatial.js). It shares the frame of the view "Grundriss": the line
      of text at the top and the whole window; the capsule's figures circle the scene as satellites (since 0.41.0). Nothing is edited here. */
   // What the scene is drawn from, taken from the state of the home right now.
-  const spatialData = ov => ({ plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, power: ov.power, weather: wxFx(),
-    geo: ov.geo, heatRange: ov.heat_range, away: (ov.home || {}).state === 'AWAY', facts: spatialFacts(ov), marks: spatialMarks() })
+  // `heat`, `names` and `effects` are the switches of the floor plan (dialog "Ansicht"), the weather reads its own from the plan.
+  const sceneData = ov => ({ plan: ov.floorplan, devices: ov.devices, rooms: ov.rooms, power: ov.power, weather: wxFx(),
+    geo: ov.geo, heatRange: ov.heat_range, away: (ov.home || {}).state === 'AWAY', effects: HO.floorplan.effectsOn() })
+  const spatialData = ov => Object.assign(sceneData(ov), { heat: !!heat, names: ov.floorplan.show_names !== false, facts: spatialFacts(ov), marks: spatialMarks() })
+  // … and for a widget: what it shows is a matter of its own settings; it has neither satellites nor the ring of the day.
+  const tileData = o => Object.assign(sceneData(HO.state.overview), { heat: !!o.heat, names: false, weather: o.weather || null })
+  // a room of the scene opens the room dialog of the floor plan with all its controls (since 0.43.0)
+  const spatialRoom = (key, name) => roomSheet({ key, name }, (HO.state.overview.rooms || []).find(x => x.room_id === key))
+  // Hand a live message or a command to every scene shown: the big view and the widgets.
+  function signalSpaces(m) {
+    if (space) space.signal(m)
+    tileSpaces.forEach(box => box.signal(m))
+  }
   let heatMarks = []     // the switching points of the heating plan today, read once per visit of the view
   // What stands at its time on the ring of the day (since 0.41.0): the weather warnings of today as spans of hours,
   // the switching points of the active heating plan (loadSpatialHeat) and the entries of the pinboard of today.
@@ -2032,6 +2105,7 @@
   // Write the frame of the view "Spatial" and mount the scene; drawSpatial() keeps it up to date.
   function renderSpatial(page) {
     const ov = HO.state.overview, hasPlan = HO.floorplan.hasWalls(ov.floorplan)
+    if (heat === null) heat = !!ov.floorplan.heatmap
     if (board) { board.destroy(); board = null }
     if (rgrid) { rgrid.destroy(); rgrid = null }
     if (fp) { fp.destroy(); fp = null }
@@ -2052,8 +2126,7 @@
     if (!hasPlan) return
     space = HO.spatial.mount(page.querySelector('#spStage'), Object.assign(spatialData(ov), {
       pad: PANEL_PAD, floor: planFloor, onFloor: floorChanged, onDevice: d => deviceSheet(d), onGroup: g => groupSheet(g),
-      // a room opens the room dialog of the floor plan with all its controls (since 0.43.0)
-      onRoom: (key, name) => roomSheet({ key, name }, (HO.state.overview.rooms || []).find(x => x.room_id === key)),
+      onRoom: spatialRoom,
       onFact: id => id === 'hub' ? hubSheet(page) : id === 'update' ? HO.go('settings?show=update') : factSheet(id) }))
     loadSpatialFlows()
     loadSpatialHeat()
@@ -2113,28 +2186,28 @@
     })
   }
   // Dialog "Ansicht" of the view "Grundriss": what the plan shows (heat map, names, weather, effects), the auto turn
-  // and the ways to the editor and to the list of rooms. The switches belong to the floor plan: where none is mounted
-  // (view "Spatial", no plan drawn yet) only the ways are offered.
+  // and the ways to the editor and to the list of rooms. The view "Spatial" has the same switches (since 0.45) except
+  // the auto turn; without a plan drawn yet only the ways are offered.
   function layersSheet(page) {
-    const ov = HO.state.overview
+    const ov = HO.state.overview, names = () => fp ? !!fp.plan.show_names : HO.state.overview.floorplan.show_names !== false
     const row = (id, title, text, on, tag) => `<div class="li"><div class="grow"><b>${title}</b>${tag || ''}<div class="small muted">${text}</div></div>
       <button type="button" class="room-switch ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-layer="${id}" aria-label="${title}"></button></div>`
-    const s = HO.sheet({ title: 'Ansicht', body: `${fp ? `<div class="list">
-        ${row('turn', 'Automatisch drehen', 'Dreht den Grundriss um 90°, wenn er so größer auf den Bildschirm passt – etwa hochkant am Handy. Norden, Sonne und Wind drehen mit.', autoTurn)}
+    const s = HO.sheet({ title: 'Ansicht', body: `${fp || space ? `<div class="list">
+        ${space ? '' : row('turn', 'Automatisch drehen', 'Dreht den Grundriss um 90°, wenn er so größer auf den Bildschirm passt – etwa hochkant am Handy. Norden, Sonne und Wind drehen mit.', autoTurn)}
         ${row('heat', 'Heatmap', 'Die Temperaturen der Räume als Wärmebild.', heat)}
-        ${row('names', 'Gerätenamen', 'Namen an den Geräten im Plan.', !!fp.plan.show_names)}
+        ${row('names', 'Gerätenamen', 'Namen an den Geräten im Plan.', names())}
         ${HO.weatherFx ? row('fx', 'Wetter', 'Regen, Schnee, Wind, Sonne und das Licht durch die Fenster.', fxOn(ov), HO.proTag('floorplan_weather')) : ''}
         ${HO.weatherFx ? row('effects', 'Effekte', 'Licht der Lampen in ihrer Farbe, Schallwellen der Lautsprecher.', HO.floorplan.effectsOn()) : ''}</div>` : ''}
-      <div class="row wrap g8 ${fp ? 'mt14' : ''}"><button type="button" class="btn sm" data-layer-go="edit">${HO.icon('edit', 'sm')} Grundriss bearbeiten</button>
+      <div class="row wrap g8 ${fp || space ? 'mt14' : ''}"><button type="button" class="btn sm" data-layer-go="edit">${HO.icon('edit', 'sm')} Grundriss bearbeiten</button>
         <button type="button" class="btn sm" data-layer-go="rooms">${HO.icon('layers', 'sm')} Räume</button></div>` })
     s.el.addEventListener('click', e => {
       const go = e.target.closest('[data-layer-go]'), t = e.target.closest('[data-layer]')
       if (go) { s.close(); return go.dataset.layerGo === 'rooms' ? roomManagerSheet() : HO.go('settings?tab=plan') }
-      if (!t || !fp) return
+      if (!t || (!fp && !space)) return
       const id = t.dataset.layer
       if (id === 'turn') { setAutoTurn(!autoTurn); t.classList.toggle('on', autoTurn) }
-      else if (id === 'heat') { heat = !heat; fp.setHeat(heat); t.classList.toggle('on', heat) }
-      else if (id === 'names') { fp.toggleNames(); t.classList.toggle('on', !!fp.plan.show_names) }
+      else if (id === 'heat') { heat = !heat; if (fp) fp.setHeat(heat); else space.update({ heat }); t.classList.toggle('on', heat) }
+      else if (id === 'names') { if (fp) fp.toggleNames(); else changePlan({ show_names: !names() }); t.classList.toggle('on', names()) }
       else if (id === 'fx') toggleFx(t, 'on')
       else if (id === 'effects') toggleEffects(t, 'on')
       t.setAttribute('aria-checked', t.classList.contains('on'))

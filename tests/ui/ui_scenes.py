@@ -152,15 +152,18 @@ def run(p, engine, name, **ctx_args):
         if page.locator("#devBox .mz-over").count():
             bad("drag areas stay after „Fertig“")
 
-    # floor plan: shadows by day, device shadows only inside rooms
+    # floor plan: shadow of the building by day; three layers – base, effects, front with everything that can be tapped
     el = page.evaluate("(() => { const g = HO.state.overview.geo; return HO.sunPos(new Date(), g[0], g[1]).el })()")
     if el > 1 and not page.locator("#fpHost .fp-shadow rect[mask]").count():
         bad(f"sun {el:.0f}° high, but no shadow in the floor plan")
-    # a bubble casts a disc, a plan symbol its own outline (since 0.29, `.sym`) – both clipped to their room
-    if not page.locator("#fpHost .fp-devshadow circle[clip-path], #fpHost .fp-devshadow .sym[clip-path]").count():
-        bad("device symbols without a clipped shadow")
-    if page.locator("#fpHost .fp-dev.symbol").count() and not page.locator("#fpHost .fp-devshadow .sym[clip-path] path").count():
-        bad("a plan symbol casts no shadow of its own outline")
+    layers = page.evaluate("""() => { const wrap = document.querySelector('#fpHost .fp-wrap'), front = wrap.querySelector('.fp-svg'), base = wrap.querySelector('.fp-base')
+      const order = [...wrap.children].map(e => e.matches('.fp-base') ? 'base' : e.matches('canvas.fp-fx') ? 'fx' : e.matches('.fp-svg') ? 'front' : '').filter(Boolean)
+      return { order, floors: base.querySelectorAll('.fp-floor').length, tapped: base.querySelectorAll('[data-kind]').length,
+               hidden: base.getAttribute('aria-hidden'), step: base.getAttribute('viewBox') === front.getAttribute('viewBox') } }""")
+    if [x for x in layers["order"] if x != "fx"] != ["base", "front"] or ("fx" in layers["order"] and layers["order"][1] != "fx"):
+        bad(f"layers of the floor plan in the wrong order: {layers}")
+    if not layers["floors"] or layers["tapped"] or layers["hidden"] != "true" or not layers["step"]:
+        bad(f"the base layer of the floor plan is wrong: {layers}")
     page.wait_for_selector('#fpHost .fp-group[data-id="g1"]')
     badge = page.evaluate("""() => { const g = document.querySelector('#fpHost .fp-group[data-id="g1"]'),
         l = document.querySelector('#fpHost .fp-group[data-id="g2"]');

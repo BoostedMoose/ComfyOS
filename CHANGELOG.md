@@ -2,6 +2,42 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.45.0 – 2026-12-22
+
+Grundriss und „Spatial“ sind jetzt aus einem Guss: derselbe Look, dieselben Möbel, dasselbe Licht. Dazu weckt ComfyOS deinen Computer auf.
+
+### Neu
+
+- **Der Grundriss im Look von „Spatial“** – in der Ansicht, im Vollbild, im Widget und im Editor: feine Linien, ruhige Möbel, und Lampen leuchten aus einem Punkt in ihrer Farbe. Der Plan zeigt auch die Datenleitungen zu deinen Hubs.
+- **23 neue Symbole:** Aquarium, Couchtisch, Dusche, Heizkörper, Hundebett, Kamin, Kleiderschrank, Kochinsel, Kommode, Kratzbaum, Küchenzeile, Monstera, Nachttisch, Pendelleuchte, Regal, Stehlampe mit Dreibein, Stuhl, Sukkulente, Tischlampe, Toilette, Trockner, Wandleuchte und Waschbecken. Alle bisherigen sind neu gezeichnet, die Auswahl ist nach Gruppen geordnet.
+- **Aquarium mit Fischen:** In „Spatial“ schwimmen sie. Hängt das Aquarium an einem Stecker, leuchtet es, solange er an ist.
+- **Gruppen als echte Leuchte:** Eine Gruppe mit eigenem Symbol, etwa „Spots“, erscheint in beiden Ansichten als diese Leuchte. Größe, Drehung, Breite und Höhe stellst du wie bei einem Gerät ein (Pro).
+- **„Spatial“ zeigt jetzt alles aus dem Grundriss:** Treppen, Balkone, Türflügel, Rollläden, Gerätesymbole, Hinweise wie schwache Batterie oder Schloss, Heatmap und Gerätenamen. Heatmap, Namen, Wetter und Effekte schaltest du in der Schaltzentrale unter **Ansicht**.
+- **Höhen einstellen** ersetzt „Lampen ausrichten“ und gilt für alles im Plan: Geräte, Gruppen, Möbel und Hubs. **Auf den Boden** und **Auf das Möbel** setzen etwas mit einem Tipp ab, **Zurücksetzen** und **Alle zurücksetzen** stellen die automatische Höhe wieder her.
+- **„Spatial“ gehört jetzt zu Basic,** Ansicht und Widget. Pro bleiben darin Heatmap, Wettereffekte und weitere Stockwerke, wie im Grundriss.
+- **Widget „Spatial“:** dein Zuhause in 3D auf der Widget-Seite, auf Wunsch mit Heatmap und Wetter.
+- **Computer aufwecken** (Wake on LAN) mit dem Plugin „Netzwerk“: Der Computer erscheint als Gerät mit „An“ und „Aus“ und lässt sich überall aufwecken, auch per Flow (**Gerät steuern → Computer aufwecken**).
+
+### Verbessert
+
+- **Eigenes Sprachmodell im Heimnetz leicht einrichten:** Im Plugin „KI-Assistent“ genügt die Adresse des Computers. ComfyOS findet die Modelle von Ollama, LM Studio, llama.cpp und anderen, testet, ob das gewählte antwortet und schalten kann, und sagt sonst, woran es liegt. Ist der Computer aus, bietet der Assistent an, ihn aufzuwecken.
+- **Alarmanlage und Wächter haben einen eigenen Reiter:** *System → Alarm & Wächter*, am Handy kurz „Alarm“. Das Schild oben rechts und „Wächter einstellen“ führen direkt dorthin.
+- **Symbole in die Länge ziehen** verzerrt nichts mehr: Ein breiteres Sofa bekommt mehr Kissen, ein längerer Tisch mehr Stühle, eine längere Schiene mehr Spots.
+- **Kleine Dinge stehen auf Möbeln:** Kaffeemaschine oder Tischlampe stehen in „Spatial“ von selbst auf dem Tisch oder Schrank darunter.
+- **„Spatial“ läuft in Firefox deutlich flüssiger,** auch bei Regen.
+- **Gerätenamen im Grundriss** überlappen sich nicht mehr: Es stehen so viele da, wie Platz haben, beim Vergrößern kommen die übrigen dazu.
+- In kleinen Grundriss-Widgets verdecken die Knöpfe die Wohnung nicht mehr.
+- Geräte im Plugin „Netzwerk“ lassen sich nachträglich bearbeiten.
+
+### Behoben
+
+- Lampen am Zwischenstecker blendeten in „Spatial“ als ganze leuchtende Scheibe. Ihr Licht kommt jetzt aus einem Punkt wie bei jeder anderen Lampe.
+
+### Hinweise
+
+- **Ausschalten kann ComfyOS einen Computer nicht.** Wake on LAN muss im BIOS/UEFI und im Betriebssystem eingeschaltet sein und braucht in der Regel ein Netzwerkkabel.
+- Gehst du auf eine ältere Version zurück, verliert der Grundriss beim nächsten Speichern dort die neuen Höhen und die Größen der Gruppen.
+
 ## 0.44.0 – 2026-12-21
 
 Eine Alarmanlage für jedes Zuhause – auch ohne eigene Sicherheitsgeräte. Und Lampen an einer Steckdose leuchten jetzt auch in „Spatial“.

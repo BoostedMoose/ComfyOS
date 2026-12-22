@@ -51,14 +51,14 @@
       ${p.state === 'error' ? `<div class="notice warn mb10">${HO.icon('warn', 'sm')}<div>${HO.esc(p.error || 'Das Plugin läuft nicht.')}</div></div>` : ''}
       ${p.state === 'new' ? `<div class="notice warn">${HO.icon('shield', 'sm')}<div class="grow">Dieses Plugin wurde nachgerüstet (data/plugins) und läuft noch nicht.
         Ein Plugin ist Programmcode mit allen Rechten von ComfyOS – gib nur Plugins frei, deren Herkunft du kennst.
-        ${net.length ? `<br>Es verbindet sich mit: <b>${net.map(e => HO.esc(e.hosts.join(', '))).join('; ')}</b>.` : lan.length ? '<br>Es spricht nur Geräte im Heimnetz an' + (lan.some(e => e.udp) ? ' – auch per UDP (z. B. für eine Suche).' : '.') : '<br>Es erklärt keine Netzwerkverbindungen.'}
+        ${net.length ? `<br>Es verbindet sich mit: <b>${net.map(e => HO.esc(e.hosts.join(', '))).join('; ')}</b>.` : lan.length ? '<br>Es spricht nur Geräte im Heimnetz an' + (lan.some(e => e.broadcast) ? ' – auch per UDP, mit Rundruf an alle Geräte.' : lan.some(e => e.udp) ? ' – auch per UDP (z. B. für eine Suche).' : '.') : '<br>Es erklärt keine Netzwerkverbindungen.'}
         ${p.helper ? `<br>Es startet ein Beiprogramm: <b>${HO.esc(p.helper)}</b>` : ''}
         ${rights ? `<br>Es darf: <b>${rights}</b>.` : ''}
         <div class="mt8"><button class="btn sm primary" data-plugin-trust>${HO.icon('check', 'sm')} Freigeben und einschalten</button></div></div></div>` : ''}
       ${on && (p.settings || []).length ? `<form data-plugin-form>${HO.fields.html(p.settings, p.values)}
         <div class="form-actions"><button class="btn primary" type="submit">Speichern</button></div></form>` : ''}
       ${on && net.length ? `<p class="tiny muted mt10">${HO.icon('globe', 'sm')} Verbindet sich mit ${net.map(e => HO.esc(e.hosts.join(', ')) + ' (' + HO.esc(e.desc) + ')').join('; ')}.</p>` : ''}
-      ${on && lan.length && !net.length ? `<p class="tiny muted mt10">${HO.icon('home', 'sm')} Spricht nur im Heimnetz: ${lan.map(e => HO.esc(e.desc) + (e.udp ? ' (auch per UDP, z. B. für die Suche)' : '')).join('; ')}.</p>` : ''}
+      ${on && lan.length && !net.length ? `<p class="tiny muted mt10">${HO.icon('home', 'sm')} Spricht nur im Heimnetz: ${lan.map(e => HO.esc(e.desc) + (e.udp ? (e.broadcast ? ' (auch per UDP-Rundruf an alle Geräte)' : ' (auch per UDP, z. B. für die Suche)') : '')).join('; ')}.</p>` : ''}
       ${on && p.helper ? `<p class="tiny muted mt10" data-plugin-helper>${HO.icon('shield', 'sm')} Startet ein Beiprogramm: ${HO.esc(p.helper)}</p>` : ''}
       ${on && rights ? `<p class="tiny muted mt10" data-plugin-access>${HO.icon('shield', 'sm')} Darf ${rights}.</p>` : ''}
       <div class="plugin-body" data-plugin-body></div></section>`

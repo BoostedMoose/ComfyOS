@@ -55,7 +55,7 @@ ICONS = ("home", "grid", "light", "flame", "bolt", "media", "map", "star", "sun"
          "calendar", "gauge", "sparkle", "presence")
 TYPES = frozenset({
     # overview
-    "floorplan", "room", "status", "openings", "people", "events", "connections", "clock",
+    "floorplan", "spatial", "room", "status", "openings", "people", "events", "connections", "clock",
     # data
     "weather", "value", "power", "heating",
     # actions

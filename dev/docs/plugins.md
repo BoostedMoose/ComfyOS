@@ -20,6 +20,19 @@ when something was added.
   - A brightness below 0.5 % shows as 1 % (0 means "off" in a command).
   - Button presses in an event batch that forces a reload are still delivered after the reload.
 
+## Since 0.45 – plugin API revision 11: computers and broadcasts
+
+- **Kind `computer`:** `on` is writable but only as `True`; `control.apply_device` refuses "off" for the whole kind. It is no
+  `switch` on purpose: "Alle Lichter", scenes, groups, alarm sirens, the assistant and Matter pass it by without a rule of
+  their own. Off is `on: False` with `online: True` – no fault, no watcher, no presence. `wake` (live field) is `"starting"`,
+  `"failed"` or `None`; the interface shows no tapped "on" (`wakeComputer` in `overview.js`), the button is `HO.wakeBtn`.
+  Flow: "Gerät steuern" → "Computer aufwecken", trigger through the property `on`.
+- **Broadcasts (`egress.open_broadcast`):** `context.open_datagram(key, broadcast=True)`, only with `"udp": true` and
+  `"broadcast": true` in the manifest. The socket sends to `255.255.255.255` and nowhere else (at most `MAX_BROADCAST` bytes,
+  `BROADCAST_SEND_PER_SECOND` over all broadcast sockets together) and receives nothing; ordinary sockets still cannot broadcast. A limited broadcast leaves through
+  one interface only, so there is one socket per own address in 10/8, 172.16/12 and 192.168/16 – bound to it, which makes Linux
+  and Windows pick that interface. Tests replace `egress._broadcast_factory`.
+
 ## Since 0.40 – plugin API revision 10: the hub
 
 - **Manifest field `hub`** (optional): `{"name": "Hue Bridge"}` (at most 40 characters) – the box the devices of the
@@ -56,7 +69,18 @@ when something was added.
   room. `get_devices` lists whole lines only (`more_devices`). Proposals of the mode `ask` live in
   memory for 5 min (`/confirm`, `/discard`); nothing of a conversation is stored or logged. Status: `configured` = key (or
   address + model), `connected` = last request worked; `egress` names the chosen provider "on". Tests:
-  `public/plugins/assistant/tests/test_assistant.py`, `plugins/test_plugins` 8e, `security/test_privacy` 3c, `core/test_demo` 4.
+  `public/plugins/assistant/tests/test_assistant.py`, `test_local_model.py`, `plugins/test_plugins` 8e, `security/test_privacy` 3c, `core/test_demo` 4.
+- **Local model (0.45, `local.py`):** set up through own routes, not manifest fields: `POST local/search` asks the entered host
+  (`USUAL_PORTS` when no port is given, never another machine), `PUT local` stores `local_url` (exact API base, `local_exact`),
+  `local_model`, `local_computer` and chooses the provider; `POST test` returns lines (`ok`/`warn`). A set-up from 0.44 (model in
+  `model`) keeps working. The key is stored with its host (`local_key_host`, also a secret); for any other host it does not exist.
+  `LocalChat` retries what a server refuses: without tools (then "nur antworten"), without a system role, with a shorter home
+  (`Snapshot.lines`, `outline`; a home above `LARGE_HOME` starts with lines). Error bodies only select a `MODEL_TEXTS` entry. A tool call
+  written as text counts only if the message is nothing else and names an offered tool; `plan_action` checks it as always.
+  Computer off: the user picks a device of the kind `computer`; `POST wake` sends the ordinary `context.command` (`wake` is in
+  `core.VIEW_STATE`).
+- **`egress.lan_client`** resolves names itself since 0.45 (`_LanTransport`): only their home network addresses count, the
+  connection goes to exactly that address (`security/test_ssrf` 10).
 
 ## Since 0.24
 
@@ -529,3 +553,4 @@ Matter is spoken by `matter.js` 0.18 as a helper under Node 24; the core knows n
   - **Settings** `host`, `port`, `username`, `tls`, `verify_tls`, `discovery_prefix`, `zigbee2mqtt_topic`, internal `client_id`, `manual_devices` (own devices: switchable kinds have optional `state_on`/`state_off` – the values the state topic reports, tile "Gemeldet bei an / aus"; empty = the command payloads); secret `password` (only goes into the home network).
   - **Not included (open):** a cloud broker (would be a new target on the internet – only after asking), locks with a code. Heating routines for MQTT thermostats: since 0.23.1 the scheduler of the core sets them like every thermostat outside a synced system (`heating_scheduler.py`, `dev/docs/backend.md`).
 - **Network plugin (`public/plugins/network/`, since 0.19):** presence through reachability. Per target (name, address, port; at most 30, in the plugin settings) one device of the kind `presence` with `present`. Checking happens by TCP through `context.open_stream`: accepted **or** refused (`ConnectionRefused`) = present, silence = away only after `away_after` minutes; after a start, and for a newly added target, the state is unknown until an answer comes or the time is up (counted from `TargetState.since`; neither a restart nor a new target looks like "left"). No ICMP, never addresses outside the home network (already rejected when creating). Device ids `network:<key>`, `discovered` – the tile adopts a new target at once. Flow: property `present` ("Anwesenheit") in "Gerätestatus", at once through `FLOW_PUSH_KEYS`.
+  - **Wake on LAN (since 0.45):** a target with a `mac` is a `computer` with the same id. Off after `OFF_AFTER_MISSES` attempts without an answer (`away_after` does not apply); while that or a start is open it is asked every `FAST_CHECK_SECONDS`. A command sends the magic packet and reports `starting`, after `WAKE_TIMEOUT_SECONDS` `failed`. Wake-ups run one after the other, the same computer gets packets at most every `WAKE_REPEAT_SECONDS`. The neighbour table (`/proc/net/arp`, Linux) only helps to find the MAC address; it says nothing about on/off, because sleeping network cards keep answering ARP.

@@ -4,18 +4,36 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
-## Since 0.42.0 – the height of a lamp, the plan in "Spatial", one sky for both views
+## Since 0.45 – the look of "Spatial", straight from above
 
-- **`devices[id].height`** (optional, additive, no version field): height of a lamp above its floor in metres, set in
-  "Spatial" ("Lampen ausrichten", `interface.md`). `floorplan_store._content` keeps only a finite number, rounded and
-  clamped to `LAMP_HEIGHT`; the standard is never stored (`core/test_stores` 10). An older ComfyOS drops the field on
-  save. The editor carries it through moving, docking and turning; placing a device anew or grouping it drops it.
-- **What "Spatial" reads from the plan:** the plan symbol of a lamp decides its form, loads and other plan symbols
-  stand as bodies. **A new plan symbol needs a body in `HO.spatialThings.SHAPES`.**
+- **Names of the devices** show only where there is room at the drawn scale (`namesThatFit`): chosen or pointed at first, then marks,
+  then what is on, then by id. A class hides the rest; live states alone never change the choice (`fitNames`).
+- **Three layers in `.fp-wrap`:** `svg.fp-base` (shadow, decks, room floors, heat map, light at the walls, data lines;
+  no events, `aria-hidden`), the effect canvas, `svg.fp-svg` (hit areas, walls, openings, furniture, nodes, labels,
+  handles). `setBoth`/`moveBoth` keep the two SVGs in step. Devices therefore lie above the light: nothing is punched out
+  for them, and they have no shadow.
+- **One symbol library** (`floorplan_symbols.js`, rules at its top): a symbol is laid out by a function as solids with
+  heights; the plan shows their top view (`planSymbolShape`), "Spatial" projects them. **A new symbol goes in there and
+  nowhere else.** Stretching changes the number of cushions, chairs, spots …, never a shape.
+- **Walls** are thin lines with gaps at the openings (`wallPaths`). Lamps are dark fixtures with a bulb per outlet
+  (`outletsOf`, `bulbsSVG`); `lampShape` hands the same outlets to `weather_fx.js`, so light starts where the bulb is.
+- **Data lines** (`tracesSVG`, view only): the ways come from `HO.spatial.routes`; `spark(id)` sets
+  the class `lit` for a moment when a device reports.
+- **Groups with a plan symbol** scale, turn and stretch like devices (`SYM_FIELDS`, `symKey`; `scalable` is the gate
+  `custom_appearance`).
+- **`height`** of devices, loads and groups (optional, additive; metres above the floor, 0 is a value) is set in "Spatial"
+  ("Höhen einstellen", `interface.md`) and only carried along here; placing a device anew or grouping it drops it. An
+  older ComfyOS drops height, size, turn and stretch of a group on save.
+- **What stands on what** (`tiers`): furniture, then `portable` symbols, then nodes and docked dots. A plant gets its look
+  from its id (`HO.planSymbolVariant`).
+- **Symbols with `glow`** (an aquarium) are no lamps, but shine while their device is on: `loadLight` gives the light,
+  whoever draws it dims it (`GLOW_FAINT`). It is the one source for the light of loads.
+- **Shared with "Spatial":** `HO.floorplan.heatImage`, `soundOf`, `loadLight`.
+
+## Since 0.42.0 – one sky for both views
+
 - **One sky and one wind for both views:** `HO.weatherFx.sky`, `.sprites`, `.flow` (since 0.43.0 the flow field round
   the building) and `HO.skyNow(geo)`; the preview drives both views. The classic plan behaves as before.
-- **Demo plan** (`demo_world.PLAN`): furniture, a desk and a washing machine with boards, spots, a light bar and a
-  lowered pendant.
 
 ## Since 0.40 – hubs, tethers, the editor as a tab with a context menu
 
@@ -69,10 +87,9 @@ when something was added.
   the main mouse button edits (pointerdown ignores the others); a `contextmenu` that follows a finger or pen press
   (Android long press) keeps the draft.
 - **SVG ids per mount:** every id the plan's SVG defines carries the prefix `ns` of its mount (`uid('fp')`), because
-  `url(#…)` resolves in the whole document and two plan widgets (one per floor) sit on one page. This includes the
-  soft device shadow of `HO.perf.low` (`${ns}devsoft`) and the device-shadow clips (`${ns}clip<k>`).
+  `url(#…)` resolves in the whole document and two plan widgets (one per floor) sit on one page.
 - **Rooms inside rooms:** a closed run of walls standing free inside a room is a face of its own; `computeFaces` gives
-  the enclosing face `holes` (label, anchors, hit area via evenodd and device-shadow clip leave them out) and `spot`
+  the enclosing face `holes` (label, anchors, hit area via evenodd leave them out) and `spot`
   (its label without holes – `assign` gives the enclosing room back the anchor that still lies there, so drawing a
   column inside a linked room keeps the room's name and link).
 - Lamp light stays in the editor (0.33); weather effects were never mounted there.
@@ -104,13 +121,13 @@ when something was added.
 
 - **Wish of the operator:** a fridge or a washing machine may stand in the plan without hanging on a device, shown so
   that one sees it is only a picture – and the shopping list can hang on the fridge.
-- **Passive symbol:** a load without `device_id` and without `board` (`loadClass` → `passive`): dashed frame
-  (`--line-2`, `4 3`), ground `--card-2`, ink `--text-2`, no glow, no status dot (design.md 5.6). Tooltip "nur Symbol".
+- **Passive symbol:** a load without `device_id` and without `board` (`loadClass` → `passive`): drawn dashed or
+  fainter, no glow, no status dot (design.md 5.6). Tooltip "nur Symbol".
   A load that hangs on a device draws its state as before.
 - **A load carries a board** (`board`, an id of `memos_store`; only without `device_id` – the store drops it next to a
   device, `LOAD_BOARD` checks the pattern): `loadClass` → `memo` (the look of a device at rest). What is new on the board
-  (`HO.memos.unread`) shows as the count mark of a group (`markSVG('count', …)`, "9+" above nine) on the bubble or the
-  symbol; its disc is punched out of the inside layer (`st.bubbles`). Not while editing. A tap in the view opens the board
+  (`HO.memos.unread`) shows as the count mark of a group (`markSVG('count', …)`, "9+" above nine) on the node or the
+  symbol. Not while editing. A tap in the view opens the board
   as a dialog (`HO.memos.sheet`, `viewTap`). A board that no longer exists (`boardGone`) makes the load passive again – the
   link stays and comes back if the board does (nothing is removed automatically).
 - **Editor:** the panel of a load, "Hängt an": "Nichts – nur ein Symbol", the optgroup "Geräte" (as before) and the
@@ -137,7 +154,7 @@ no artefacts at walls.
   towards the outside. A window behind a roller shutter closed 90 % or more is wall. Cached by walls and openings.
 - **Casting** (`weather_fx.js`, module level): `visible(px, py, segs, far)` = the polygon a point sees (rays to both
   ends of every segment and just past them, nearest hit, points in a line dropped). `castField(src, cast, canvas)`
-  makes the image of one source: from every point of the source (`pts` – middle and a ring of four for a bubble,
+  makes the image of one source: from every point of the source (`pts` – the outlets of a lamp, a ring of four around a single one,
   3…7 points along a light bar, 3…5 along a window) the area it sees is filled in equal shares (`lighter`), through
   glass only `GLASS` of it; the room of the source gets the share `amb` everywhere (`LAMP_AMBIENT`, `WINDOW_AMBIENT` –
   what walls and ceiling throw back); the sum is multiplied by the fade around the source (`falloffOf`: full at the
@@ -171,8 +188,7 @@ Chrome draws every call on a 2D canvas with the graphics card; Firefox leaves th
 large canvas each of them costs a whole frame or more (`dev/perf.md`, "0.32.3"). Rules for `weather_fx.js`:
 
 - **Nothing is stroked with `destination-out`.** What is punched out is filled: `thick(c, pts, closed, r)` adds a line
-  of width 2·r to the path as circles and rectangles of one sense of rotation. Shapes that exist only as `Path2D`
-  (plan symbols) are drawn once into a small image and laid on (`cutout`).
+  of width 2·r to the path as circles and rectangles of one sense of rotation.
 - **No radial gradient per call on the large images.** A glow is the image `disc(color)`, scaled, with `globalAlpha`.
 - **Shapes that stay the same are stencils.** `takeAway(c, name, extra, painted, mask, paint)` draws the shape once
   into an image (`stencil`, at most `STENCIL_PIXELS`, reaching `STENCIL_PAD` beyond the frame) and lays it on with
@@ -322,13 +338,11 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   mode while an effect runs) and the overall flicker is off (`flicker` returns 1). Candle, fire, sparkle, glisten and opal
   use the effect colour; prism, underwater, cosmos, sunbeam and enchant their own palettes. A simulation of the
   bridge's patterns, not compared with a real strip.
-- **Symbols `spot-2`, `spot-3`** (`floorplan_symbols.js`): heads are bodies (the halo follows them), the rail is a body
-  between them; stretching lengthens the rail, the heads stay round.
 
 ## Since 0.30.1 – fainter halo, stronger lamp light
 
 - **Light of the lamps retuned (wish of the operator: the bright rim at the bubble read as a second lamp while the glow
-  in the room was hardly there):** `weather_fx.LAMP_HALO` 0.42 → 0.16 (the ring along the outline, `haloOf`),
+  in the room was hardly there):** `weather_fx.LAMP_HALO` 0.42 → 0.16 (since 0.45 a round glow at every outlet),
   `LAMP_LIGHT` 0.34 → 0.52 (the spreading light, its cap 0.5 → 0.7). Width, easing and the daylight factor are unchanged;
   `stats.lamps` still counts the lamps with a halo.
 - **Pictures for README and wiki** (`tools/readme_screenshot.py`): the home page shows the lamps (scene "Polarlicht" in the
@@ -358,13 +372,12 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 - **Smooth fade of the light (the operator saw dithering around the lamps):** `spreadFrom` lays the glow image out
   finer than the path grid (`SS` subpixels per cell, 3, economical devices 2): the path distance is read bilinearly
   between the cells and only then becomes opacity – one pixel per cell left visible steps. Computed once per layout
-  and cached as before; window glow and lamp light share it. The halo (`weather_fx.haloOf`) is one single ring along
-  the outline now (wish of the operator) – before, a stack of six rings faded outwards and its steps showed.
+  and cached as before; window glow and lamp light share it.
 - **Calmer frames (the operator found the view laggy; browser numbers from `dev/measure.py frontend` are pending):**
   - `follow()` draws at the pace of the current step instead of once per pointer move – during a pan the full
     drawing ran at pointer rate (60–120/s) since the inside layer made it expensive.
   - a calm single image is repainted only when something it shows changed (`sigOf`/`calmSig` in `update()`:
-    seeded weather, size, colours, sun and moon rounded, windows, lamps, speakers, bubbles/symbols) – before,
+    seeded weather, size, colours, sun and moon rounded, windows, lamps, speakers) – before,
     every live message of the home page redrew the whole canvas every few seconds; hidden or out of sight nothing
     is painted at all (the observers kick a repaint when it comes back).
 - **Tests:** `ui_home` (stars no longer asserted in the sky; everything else unchanged), `ui_widgets` (effects
@@ -397,25 +410,8 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 
 ## Since 0.29 – loads ("Verbraucher"), smart stretching, free turn and a true shadow of the plan symbols
 
-- **Smart stretching (wish of the operator: a light bar drawn wider got elliptical ends):** `floorplan_symbols.js`
-  `HO.planSymbolShape(key, ax, ay)` lays a symbol out anew instead of scaling it on one axis. `symbolBox` returns the
-  one scale `m` = min(k, kx) and the stretch `ax`/`ay` (≥ 1, one of them 1); the symbol is drawn with
-  `rotate(rot) scale(m)`. On the stretched axis whatever lies within half the shorter side of the symbol of either
-  end only moves outwards, the middle stretches (`axisMap`; a symbol as wide as tall opens at its centre line). A rect
-  keeps its corner radius (the slot keeps its round ends), a circle stays a circle and moves – the body of the symbol
-  across the stretch (no class, at least half the extent: round lamp, round table, fan) becomes a slot; paths move
-  every point, arcs take the stretch of their ends. Every part comes back as an absolute path (`parts: [{d, cls}]`,
-  `svg`), remembered per key and stretch; a drawing it cannot read is stretched plainly as before (`parts` null).
-  Rule for new symbols: only `rect`, `circle`, `path` (commands M L H V C Q A Z), `rotate(a 24 24)` – the drawing
-  rules at the top of the file.
-- **One outline for everything:** the symbol, its shadow, the punch of the inside layer (`weather_fx.js`
-  `symbolShape(key, ax, ay)` → `Path2D` kept on the shape) and the halo of a lamp (`haloOf` strokes its bodies) use
-  the same parts. `indoor.symbols` = `{x, y, key, rot, m, ax, ay}` (before `kx`, `ky`); a lamp's `shape` carries
-  `key, m, ax, ay`.
-- **Shadow of a plan symbol = its own outline** (`devShadowSVG`, `sym`): before a disc in the middle, which fitted
-  neither a long light bar nor a turned sofa. The parts in black, the strength on the group (`.fp-devshadow .sym`, no
-  darker overlaps), the blur on an outer group without a transform (as soft as at a bubble); clipped to the room as
-  before. Economical devices: no blur, fainter and a little wider.
+- **Stretching:** `symbolBox` returns the one scale `m` = min(k, kx) and the stretch `ax`/`ay` (≥ 1, one of them 1); the
+  symbol is laid out for it by the library and drawn with `rotate(rot) scale(m)`.
 - **Free turn:** `rot` in whole degrees (`floorplan_store.SYMBOL_TURN` 1, before steps of 45 – an older ComfyOS rounds
   down to 45°). Editor: a knob above the frame (`data-kind="symrot"`, drag mode `symrot`): points where the top of the
   symbol faces, snaps to a multiple of 45° within `SYMBOL_SNAP` (6°), with Shift in steps of 15°. Panel: "Drehung"
@@ -437,8 +433,7 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   - **On** = the device it hangs on (`device_id`, any row with a writable `on`: plug, actuator, lamp) is reachable and
     on (`loadOn`); its state class (`loadClass`) as `HO.devClass` – green when on, grey when the device is not reachable,
     neutral without one; the status dot only with a device, no marks.
-  - **View:** drawn like a device (bubble with the icon of its kind or plan symbol, shadow, left free by the inside
-    layer); `indoorNow` hands a light that is on to the lamp light (`lamps`, id `load:<id>`, fixed colour from its
+  - **View:** drawn like a device (node with the icon of its kind or plan symbol); `indoorNow` hands a light that is on to the lamp light (`lamps`, id `load:<id>`, fixed colour from its
     tone, level from its brightness, the effect of its kind) and a radio or TV to the sound waves (`speakers`, level
     0.5). Behind the button "Effekte" like every lamp. Tapping a load opens the device it hangs on; the tooltip names it.
   - **Editor:** tool "Verbraucher" (`load`, icon `light`): a tap places a lamp and selects it (`addLoad`; with
@@ -464,27 +459,15 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 - **Light of the lamps (`indoorNow` → `lamps`, `drawIndoor` step 2):** every placed light that is on (`kind` light,
   online; not docked) and every group with such members. Colours from `HO.lightColors` (white tone, colour, the points
   of a gradient; a Home Base lamp without a light model = warm white), brightness 0.3…1 from `brightness`, `effect`
-  = running Hue effect. Shape of the source: the bubble (`r`) or the turned box of the plan symbol (`rot`, `lw`, `lh`,
-  `round`) – a wide symbol lights from its whole length.
-  - **Spread:** the same path field as the window light (`lightGrid` once per floor and doors, `spreadFrom` = Dijkstra
-    from seed cells; windows: along the glass, `lightFields`; lamps: the cells of the symbol or a small disc
-    `LAMP_SEED` in the bubble, only cells of the lamp's own room, `lampFields`, `LAMP_HALF` 1.5, `LAMP_R` 7 cells).
-    Walls stop it, open doors let it through (the thresholds get it back like the window glow). Cached per lamp place
-    and shape (`lampCache`) – switching, dimming and colours never compute anew.
-  - **Drawing:** the field tinted in the lamp's colours (`tintedLamp`; several colours = a linear gradient along the
-    symbol – a gradient runs from one end of a light bar to the other –, at a bubble across it at 100° as
-    `HO.lightGlow`), opacity `LAMP_LIGHT` × brightness × strength, a little less by day (`LAMP_DAY`); a halo at the edge
-    of bubble or symbol (`haloOf`: six strokes around the outline, drawn once per colour, shape and scale into an
-    image). Changes ease over `LAMP_EASE` (own clock `lampAt`, the first frame of an animation has no `dt`); a lamp
+  = running Hue effect. Shape of the source since 0.45: its outlets (`pts`), or the line `a`–`b` of a light bar (`slot`).
+  - **Drawing:** the cast light (see "Since 0.33") tinted in the lamp's colours (`tintedLamp`; several colours = a linear gradient along the
+    symbol – a gradient runs from one end of a light bar to the other –, at a point across it at 100° as
+    `HO.lightGlow`), opacity `LAMP_LIGHT` × brightness × strength, a little less by day (`LAMP_DAY`); a round halo at
+    every outlet. Changes ease over `LAMP_EASE` (own clock `lampAt`, the first frame of an animation has no `dt`); a lamp
     switched off fades, but not on another floor (`mask.shape`). Effects: candle/fire flicker, sparkle/glisten
     twinkle, others breathe (`flicker`, phase from the id). Static light needs no frame: `lampsBusy()` lets the image
     run only while something eases or an effect runs (calm pace).
   - `stats.lamps` = lamps with a halo in the last frame.
-- **Bubble and symbol always lie on top:** besides bubbles, docked dots, group bubbles (since 0.27.4) also the status
-  dot and the marks (`markSpots`, the same places as `deviceMarks`) and **the plan symbols themselves** are punched out
-  of the inside layer last (`indoor.symbols`, `symbolShape`: rect/circle/path of `floorplan_symbols.js` as `Path2D`,
-  bodies filled, lines traced a little wider; without `Path2D` the box). Before 0.28 plan symbols stayed lit by the
-  window light. `stats.symbols`.
 - **Free scaling of plan symbols:** `devices[id].stretch` = width ÷ height against the drawing (0.25…8, 1 is not stored,
   only with a symbol; `floorplan_store.SYMBOL_STRETCH`, additive field – a plan without it reads as before, an older
   ComfyOS ignores it). `size` stays the height (0.5…4). `symbolBox` returns `kx`/`k` and the half sides before the
@@ -502,7 +485,6 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
     the root element changed – before on every live message;
   - all door thresholds as one clip, the light laid in once (before once per door and light source);
   - the middle of the building once per outline instead of from all corners in every frame;
-  - the halo of a lamp as an image instead of six wide strokes per frame.
 - **Tests:** `test_stores` section 6 (`stretch`); `ui_home`: lamps count as light inside, button "Effekte" switches and
   remembers (`ho.fpEffects`), without weather the canvas runs only for lamps or sound.
 
@@ -530,13 +512,8 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   window stays where it is, passing clouds make its light swell and fade.
 - **UI test `ui_home`:** moonlight also in the previews `drizzle` and `storm` (gaps in the cover).
 
-## Since 0.27.4 – free bubbles, sound of further boxes, gentler frost
+## Since 0.27.4 – sound of further boxes, gentler frost
 
-- **Bubbles stay free:** the effect canvas lies above the SVG, so since 0.27 the inside layer (window light, glow, sound
-  waves) veiled the device bubbles – the plan seemed to shine through the symbol. `floorplan.js` collects every device
-  bubble, group bubble and docked dot while drawing (`st.bubbles`, plan units) and hands them over as
-  `indoor.bubbles`; `drawIndoor` punches them out last (`destination-out`, radius + 1.5 px). Plan symbols stay lit (until 0.28 – since
-  then they are left free too, see there).
 - **Further boxes play along:** a surround speaker, sub or second box of a stereo pair has no `playing` of its own. Its
   row names its main device (`part_of`, plugin API revision 8, resolved by `device_merge.merge` to the row id shown –
   the Home Base may lend it); `indoorNow` takes that device's `playing`, `muted` and `volume` for the box. No guessing
@@ -591,9 +568,6 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 - **Sound waves calmer:** rings, period, beat and reach go from the quietest to the loudest speaker (`SOUND_RINGS`,
   `SOUND_PERIOD`, `SOUND_BPM`, `SOUND_REACH` as pairs): few, small, slow rings when quiet, more and further when loud,
   slower than before in both cases. Speakers of different volume no longer pulse in step.
-- **Effect lab:** the weather is always made from the sliders; a preset only sets them and the kind is derived as the
-  backend derives it (`kindOf` in `dev/fxlab/lab.js`, new flag "Nebel" – a slider since 0.27.5). "Eigene Mischung" shows when a slider left
-  the preset.
 
 ## Since 0.27 – light through the windows, sound waves, moon, frost flowers, mirroring puddles, effect lab
 
@@ -641,8 +615,8 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   side and bright on the other): the first attempts with those looked like pebbles again.
 - **`stats`:** `windows` (windows that let light in), `beams` (of them with a patch of sun- or moonlight), `moon`
   (strength 0…1), `sound` (speakers sending waves).
-- **Effect lab (`dev/fxlab.py`, `dev/fxlab/`):** the floor plan with all effects on a page of its own – see
-  `dev/README.md`. Use it to look at a change before the UI tests run on Windows.
+- **"Effekte testen" in the editor (since 0.45, owner licence only; replaces `dev/fxlab`):** `js/floorplan_fxlab.js`, loaded on first use, hands
+  a scene to the editor (`st.test`, read by `sunNow`, `fxShown`, `shutOf`, `indoorNow`); nothing is saved or sent.
 - **UI test `ui_home`:** the rooms stay untouched only if neither light nor sound is there; by day every preview lets
   light in, sunny previews show a patch by day and by night (moon), moonlight exactly with an open sky (since 0.27.5 also through the gaps in `drizzle` and `storm`).
 
@@ -758,26 +732,22 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 ## Since 0.24.2 – device symbols
 
 - **Three looks, one rule for the state** (`renderSVG`, CSS block "Floor plan: devices" in `app.css`): a device is the
-  **standard bubble** (fixed radius `R`, symbol of its kind from `HO.iconPaths`), a **dot** at its window, door or radiator
-  when docked, or a **plan symbol** (`.fp-dev.symbol`). A group is a bubble `GROUP_SCALE` times as large. The frame of a
-  bubble and the dot of a docked device or plan symbol carry the state in the same colours: accent = idle, `--ok` = active
+  **node** (dark disc of fixed radius `R`, symbol of its kind from `HO.iconPaths`), a **dot** at its window, door or radiator
+  when docked, or a **plan symbol** (`.fp-dev.symbol`). A group is a diamond `GROUP_SCALE` times as large. The rim of a
+  node and the dot of a docked device or plan symbol carry the state in the same colours: accent = idle, `--ok` = active
   (`on`, `heat`, `open`, `motion`), grey = no contact. **Problems never recolour the frame** – they are marks
   (`markSVG`: battery, lock, no contact, fault, number of a group), placed by `deviceMarks` at the same corners for every
-  symbol. The bubble cannot be scaled; the size per device kind (`device_styles`) and its input field are gone – the field
+  symbol. A node cannot be scaled; the size per device kind (`device_styles`) and its input field are gone – the field
   is no longer read or written.
-- **Plan symbols (`js/floorplan_symbols.js`, `HO.planSymbols`):** 30 shapes drawn from above like the plan itself, front
-  towards the bottom edge (TV, soundbar, speaker, hi-fi, console, computer, printer, router, camera, three lights,
-  furniture, household appliances, car). The drawing rules stand at the top of the file (box of 48 units, classes `f`/`l`/`k`,
-  colours and line width only in `.fp-sym`, keys are never renamed – the ten keys from before 0.24.2 are kept, so old plans
-  show the new drawing). The symbol itself stays neutral, the **status dot** (`.fp-dot`) sits at its top right corner.
+- **Plan symbols (`js/floorplan_symbols.js`, `HO.planSymbols`):** the symbol itself stays neutral, the **status dot**
+  (`.fp-dot`) sits at its top right corner. Keys are never renamed.
 - **Size and turn only for plan symbols:** `devices[id].furniture` (key), `size` (0.5…4, 1 is not stored) and `rot`
   (steps of 45°, since 0.29 whole degrees; 0 is not stored); `floorplan_store._clean` only keeps `size`/`rot` together with a symbol. At size 1 the
   box covers `SYMBOL_CELLS` cells, so a symbol keeps its proportion to the rooms at every zoom (`symbolBox`;
   `SYMBOL_MIN_PX` keeps it readable on very small plans). In the editor the selected symbol gets a frame with a handle
   at the corner (`data-kind="symscale"`, drag mode `symscale`), plus −/+ and "Drehen" in the panel for the finger.
-- **Symbol picker** (`symbolPicker`, `.fp-sympick`): pictures instead of a list – for a device the standard bubble and
-  all plan symbols, for a group additionally the symbols of the device kinds. A plan symbol in a group is fitted into
-  the group bubble and is never scaled.
+- **Symbol picker** (`symbolPicker`, `.fp-sympick`): pictures instead of a list – the standard node and
+  all plan symbols in groups (`HO.planSymbolGroups`), for a group additionally the symbols of the device kinds.
 - **Basic/Pro:** `custom_appearance` now counts devices shown as a plan symbol (`entitlements._appearance`).
 
 ## Since 0.20.1
@@ -838,8 +808,7 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
   sun position for drawing is rounded to tenths of a degree (`steadySun`), `setAttr` only writes attributes on change.
 - **Cold-air pulse in its own rhythm (`pulse`):** the SMIL animation at open windows is paused and advanced 8 times per
   second (low power: 4); during gestures and with a hidden tab it stands still.
-- **Economical shadows:** with `HO.perf.low` the floor plan draws shadows without SVG filters (halo from three borders,
-  device shadow as the gradient `#<ns>devsoft`).
+- **Economical shadows:** with `HO.perf.low` the floor plan draws shadows without SVG filters (halo from three borders).
 - **Weather effects regulate themselves (`weather_fx.js`, `STEPS`):** every view measures delay and drawing time and takes
   back one step if needed (pixel density, frame rate, amount); from step 2 on the device remembers "low power" (`HO.perf.learnLow`).
   `stats.step` names the step (test, diagnosis).
@@ -848,7 +817,7 @@ Measured in the browser, before and after: `dev/perf.md`, "0.30.3". Nothing look
 
 ## Structure and rules
 
-- **Floor plan (`floorplan.json`; since 0.25 per floor, see "Since 0.25"):** only open wall polylines (`bend[i]` = quadratic control point); the browser computes the areas. `rooms` = name, Home Base link, anchor. `openings` = `door|window|passage|radiator`. `devices` = positions (`furniture` = plan symbol with `size` and `rot`, see "Since 0.24.2"; `t`/`s` from old plans are no longer read). **Docking (since 0.19 in the editor as in the view):** if a device is dragged onto a fitting element (thermostat → radiator, contact → window/door), it sits at once as a dot centred on the element – there is no longer a position along the element or a side (since 0.29.1 a dot can be moved along its element again: `along`, see there); dragging the dot away releases it again (then one holds the bubble, `nearestDock` with some holding force). **Unplaced devices** are in the editor as a strip directly below the plan (`.fp-tray`: one line, swipe sideways; tap and then tap on the plan or – with the finger upwards – drag), the other details only below that. A docked device sits as a dot on its element (since 0.12.3): radiator dot in front of the radiator in the room, window/door on an outer wall (`roomSideOf` = room on one side only) outside in front of it, inner ones centred in the opening. Device symbols have a soft shadow (`devShadowSVG`), clipped per symbol to its own room area and below the walls – it never bleeds over walls, into neighbouring rooms or out of the home. `groups` = device groups `{id, name, x, y, members}` (drag a device onto another one/a group in the editor; members have no position of their own and do not dock, a device is in at most one group – `_clean` enforces that). **Editor multi-selection (since 0.12.3, browser only):** `st.msel` (drag a frame, Shift/Ctrl/Cmd+click, "Alles"/Ctrl+A) → frame with handles: move, corners scale uniformly (Shift frees it), side centres on one axis. Transformed are wall points including coinciding points of other walls, curve points, doors/windows on fully moved edges (otherwise `carryOpenings`), free devices/groups (selected or in selected rooms) – never symbols. Room anchors are set anew from the corners that moved along (`roomRefs`), otherwise a deformed room would lose its name and its Home Base link. No `assignByPosition` in the process (no room changes at the Home Base). Grid snapping can be switched off (`gridSnap`, localStorage `ho.fpSnap`); snapping to wall points/walls always stays on. `shadow`/`north` = cast shadow by sun position (since 0.12.3; `sunPos` computes in the browser, place = `geo` from `/api/overview`, rounded from the weather cache, otherwise the middle of Germany – no internet request); the user sets north in the editor (degrees clockwise from "up"), the app does not know the orientation of the plan. Drawn as a luminance mask from `SHADOW_STEPS` copies offset along the shadow direction (light at the back, painted over dark at the front): sharp side edges, fall-off only towards the back, no overlap. Zoom without full screen (`st.zoom`, plus/minus) only changes the `viewBox` (`applyZoomBox`, centre `st.zc`), the SVG area stays the same size; when zoomed in, dragging pans the section. Heat map opacity at most `HEAT_MAX` (linear on the scale, since 0.20.1 without adding several thermostats) – so that accents stay visible. **Scale (since 0.16, since 0.18 from the heating plan alone):** `HO.floorplan.heatScale(heat_range)` is the only source for picture and legend – span of the heating plan from `routines_store.heat_range` (lowest to highest heating value of the active routine, without "Aus"/frost protection below 10 °C or ≤ level OFF, whole degrees, at least 4 °C). **What the thermostats measure or have set does not shift the scale** (wish of the operator): every room gets the colour of its temperature on this fixed scale, below it without colour, above it full. `home_name` = title top left (default "Wohnung") with the mean temperature of the rooms; pointing (mouse) or the first tap (touch) shows room + room temperature there, room names are only in the plan in the editor. Motion glows magenta (no green).
+- **Floor plan (`floorplan.json`; since 0.25 per floor, see "Since 0.25"):** only open wall polylines (`bend[i]` = quadratic control point); the browser computes the areas. `rooms` = name, Home Base link, anchor. `openings` = `door|window|passage|radiator`. `devices` = positions (`furniture` = plan symbol with `size` and `rot`, see "Since 0.24.2"; `t`/`s` from old plans are no longer read). **Docking (since 0.19 in the editor as in the view):** if a device is dragged onto a fitting element (thermostat → radiator, contact → window/door), it sits at once as a dot centred on the element – there is no longer a position along the element or a side (since 0.29.1 a dot can be moved along its element again: `along`, see there); dragging the dot away releases it again (then one holds the bubble, `nearestDock` with some holding force). **Unplaced devices** are in the editor as a strip directly below the plan (`.fp-tray`: one line, swipe sideways; tap and then tap on the plan or – with the finger upwards – drag), the other details only below that. A docked device sits as a dot on its element (since 0.12.3): radiator dot in front of the radiator in the room, window/door on an outer wall (`roomSideOf` = room on one side only) outside in front of it, inner ones centred in the opening. `groups` = device groups `{id, name, x, y, members}` (drag a device onto another one/a group in the editor; members have no position of their own and do not dock, a device is in at most one group – `_clean` enforces that). **Editor multi-selection (since 0.12.3, browser only):** `st.msel` (drag a frame, Shift/Ctrl/Cmd+click, "Alles"/Ctrl+A) → frame with handles: move, corners scale uniformly (Shift frees it), side centres on one axis. Transformed are wall points including coinciding points of other walls, curve points, doors/windows on fully moved edges (otherwise `carryOpenings`), free devices/groups (selected or in selected rooms) – never symbols. Room anchors are set anew from the corners that moved along (`roomRefs`), otherwise a deformed room would lose its name and its Home Base link. No `assignByPosition` in the process (no room changes at the Home Base). Grid snapping can be switched off (`gridSnap`, localStorage `ho.fpSnap`); snapping to wall points/walls always stays on. `shadow`/`north` = cast shadow by sun position (since 0.12.3; `sunPos` computes in the browser, place = `geo` from `/api/overview`, rounded from the weather cache, otherwise the middle of Germany – no internet request); the user sets north in the editor (degrees clockwise from "up"), the app does not know the orientation of the plan. Drawn as a luminance mask from `SHADOW_STEPS` copies offset along the shadow direction (light at the back, painted over dark at the front): sharp side edges, fall-off only towards the back, no overlap. Zoom without full screen (`st.zoom`, plus/minus) only changes the `viewBox` (`applyZoomBox`, centre `st.zc`), the SVG area stays the same size; when zoomed in, dragging pans the section. Heat map opacity at most `HEAT_MAX` (linear on the scale, since 0.20.1 without adding several thermostats) – so that accents stay visible. **Scale (since 0.16, since 0.18 from the heating plan alone):** `HO.floorplan.heatScale(heat_range)` is the only source for picture and legend – span of the heating plan from `routines_store.heat_range` (lowest to highest heating value of the active routine, without "Aus"/frost protection below 10 °C or ≤ level OFF, whole degrees, at least 4 °C). **What the thermostats measure or have set does not shift the scale** (wish of the operator): every room gets the colour of its temperature on this fixed scale, below it without colour, above it full. `home_name` = title top left (default "Wohnung") with the mean temperature of the rooms; pointing (mouse) or the first tap (touch) shows room + room temperature there, room names are only in the plan in the editor. Motion glows magenta (no green).
 - **Weather effects on the floor plan (since 0.16, Pro `floorplan_weather`):**
   - **Data:** `weather.fx(current)` is the only place that computes `fx = {kind: clear|partly|overcast|fog|rain|snow|storm|thunder, cloud, rain, snow, wind (0..1), gust (0..1, since 0.19.1: measured gusts on the scale of `wind`, never smaller), wind_dir, thunder, storm, hail, frost, heat (0..1), is_day}` from the WMO code and the readings (`cloud_cover, precipitation, rain, showers, snowfall, wind_direction_10m, wind_gusts_10m`, `temperature_2m` – the same egress entry `weather`); `/api/weather` delivers it as `fx`. Overlays: storm (gusts ≥ 60 km/h; `kind = storm` only in otherwise dry weather), hail (WMO 96/99), sleet (`rain` and `snow` at once), frost (dry and ≤ 4 °C since 0.27, with `frost_level`; before ≤ 0 °C), heat (from 28 °C by day with sun). Tests: `tests/core/test_weather.py` section 6.
   - **Module `js/weather_fx.js`** (loaded after `floorplan.js`): `HO.weatherFx.mount(wrap, {after: svg, getMask, getSun, getShift})` → `update(fx, {level})`, `redraw()`, `gesture(on)`, `follow()`, `destroy()`. One `<canvas class="fp-fx">` directly behind the SVG (title/legend/tip lie above it, `pointer-events: none`). **No weather inside:** after every picture rooms (fill) and walls (stroke) are punched out by `destination-out`; drawing only happens in the floor plan area (`getMask().box`). Since 0.27 the inside layer follows after that (light through the windows, sound waves – see "Since 0.27"). Colours only from the tokens `--fx-rain|snow|light|cloud|leaf|flash|fog|star|sun|moon|sound` (`:root`, derived from existing tokens/the accent; light = white, leaves = accent, sun = `--warn`, only ever mixed into light), opacity in the module (mostly ≤ 0.35).

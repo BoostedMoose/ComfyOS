@@ -266,10 +266,11 @@ class FakeDatagram:
     """
 
     def __init__(self, port: int = 0, multicast: str | None = None,
-                 is_local: Callable[[str], bool] = lambda host: True) -> None:
+                 is_local: Callable[[str], bool] = lambda host: True, broadcast: bool = False) -> None:
         """Remember how the plugin opened the socket; ``is_local`` decides which addresses count as home network."""
         self.port = port
         self.multicast = multicast
+        self.broadcast = broadcast
         self.closed = False
         self.sent: list[tuple[bytes, tuple[str, int]]] = []
         self._callbacks: list[Callable[[bytes, tuple[str, int]], None]] = []
@@ -279,7 +280,9 @@ class FakeDatagram:
         """Record a datagram. Like ComfyOS it refuses a closed socket and addresses outside the home network."""
         if self.closed:
             raise PluginError("Der UDP-Socket ist geschlossen.")
-        if not self._is_local(str(address[0])):
+        if self.broadcast != (address[0] == "255.255.255.255"):
+            raise PluginError("Ein Rundruf geht nur an 255.255.255.255 und nur über einen Socket mit „broadcast“.")
+        if not self.broadcast and not self._is_local(str(address[0])):
             raise PluginError("UDP geht nur an IP-Adressen im Heimnetz.")
         self.sent.append((bytes(data), (str(address[0]), int(address[1]))))
 
@@ -403,10 +406,11 @@ class FakeContext:
         if not self._declares_udp:
             raise PluginError(f"Ziel „{egress_key}“ erlaubt kein UDP (Manifest: \"scope\": \"lan\" und \"udp\": true).")
 
-    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None) -> FakeDatagram:
+    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None,
+                            broadcast: bool = False) -> FakeDatagram:
         """Return a ``FakeDatagram`` instead of opening a socket; it is also kept in ``datagrams``."""
         self._need_udp(egress_key)
-        socket = FakeDatagram(port, multicast, self.is_local_host)
+        socket = FakeDatagram(port, multicast, self.is_local_host, broadcast)
         self.datagrams.append(socket)
         return socket
 

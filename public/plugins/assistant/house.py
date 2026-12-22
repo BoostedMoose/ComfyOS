@@ -11,6 +11,7 @@ switch is decided here, from the plugin's settings – never by the model.
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
@@ -193,6 +194,39 @@ class Snapshot:
             out["scenes"] = [{"id": entry.alias, "name": entry.shown_name, "running": bool(entry.scene and entry.scene.active)}
                              for entry in self.scenes.values()]
         return out
+
+    def lines(self, permissions: Permissions) -> str:
+        """The overview for a small model: one short line per room, device and scene instead of JSON."""
+        out = ["Rooms: " + "; ".join(f"{entry.alias} = {plain(entry.shown_name)}" for entry in self.rooms.values()),
+               "Devices, one per line: id | name | kind | room | state | can_set"]
+        devices = list(self.devices.values())[:MAX_DEVICES_IN_PROMPT]
+        for entry in devices:
+            line = self.device_line(entry, permissions)
+            state = ", ".join([f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in line["state"].items()]
+                              + [mark for mark in ("offline", "locked") if line.get(mark)])
+            out.append(" | ".join((entry.alias, plain(entry.shown_name), entry.view.kind, entry.room_alias or "-", state or "-",
+                                   ",".join(line.get("can_set", [])) or "-")))
+        if len(self.devices) > len(devices):
+            out.append(f"{len(self.devices) - len(devices)} more devices: ask get_devices for a room.")
+        return "\n".join(out + self._scene_lines())
+
+    def outline(self) -> str:
+        """Only rooms and scenes – for a context window that does not even hold the lines."""
+        counts = {alias: sum(1 for entry in self.devices.values() if entry.room_alias == alias) for alias in self.rooms}
+        out = [f"{alias} = {plain(entry.shown_name)} ({counts[alias]} devices)" for alias, entry in self.rooms.items()]
+        return "\n".join(["Rooms (the devices are not listed here: call get_devices with the id of a room before you answer or switch):",
+                          *out, *self._scene_lines()])
+
+    def _scene_lines(self) -> list[str]:
+        """The scenes in one line, or nothing."""
+        scenes = [f"{entry.alias} = {plain(entry.shown_name)}{' (running)' if entry.scene and entry.scene.active else ''}"
+                  for entry in self.scenes.values()]
+        return ["Scenes: " + "; ".join(scenes)] if scenes else []
+
+
+def plain(name: str) -> str:
+    """A name in one line, without the separator of ``Snapshot.lines``."""
+    return " ".join(name.replace("|", "/").split())
 
 
 def _replace_word(text: str, old: str, new: str) -> str:

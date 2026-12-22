@@ -38,7 +38,6 @@ FEATURES: dict[str, tuple[str, str, str]] = {
     "custom_icons": ("Eigene Gerätesymbole", "Hochgeladene Symbole für Geräte.", "planned"),
     "custom_accent": ("Eigene Akzentfarbe", "Farbschema von ComfyOS individuell anpassen.", "available"),
     "memo_push": ("Pinnwand aufs Handy", "Neue Einträge der Pinnwand als Push-Nachricht.", "available"),
-    "spatial_view": ("Ansicht Spatial", "Das Zuhause als räumliche Ansicht: Licht, Wärme, Leistung und Datenwege in Bewegung.", "available"),
 }
 
 LIMITS: dict[str, str] = {
@@ -54,7 +53,7 @@ PLANS: dict[str, dict[str, Any]] = {
     "pro": {"title": "Pro",
             "features": ["ai_import", "flow_ai_import", "floorplan_elements", "floorplan_heatmap", "floorplan_weather",
                          "custom_appearance", "flow_pro_nodes", "energy_analytics", "custom_accent",
-                         "advanced_dashboard", "multi_floorplan", "memo_push", "spatial_view"],
+                         "advanced_dashboard", "multi_floorplan", "memo_push"],
             "limits": {"floorplan_rooms": None, "flows_active": None, "history_hours": 744}},
     "owner": {"title": "Owner", "features": ["*"],
               "limits": {"floorplan_rooms": None, "flows_active": None, "history_hours": None}},
@@ -156,9 +155,11 @@ def cap(key: str, value: int) -> int:
 # ---------------------------------------------------------------- Content (monotonic: never take anything away)
 def _appearance(plan: dict) -> int:
     """Counts what in the floor plan belongs to the Pro feature "Darstellung": devices shown as a plan symbol (only
-    those have a size of their own) and – since 0.29 – loads shown as one; a load as a bubble is Basic."""
+    those have a size of their own) and – since 0.29 – loads shown as one; a load as a bubble is Basic. The symbol of a
+    group has always been Basic and stays so; only a group symbol scaled or turned (since 0.45) counts."""
     return sum(1 for f in floorplan_store.floors(plan)
-               for d in list((f.get("devices") or {}).values()) + list(f.get("loads") or []) if d.get("furniture"))
+               for d in list((f.get("devices") or {}).values()) + list(f.get("loads") or []) if d.get("furniture")) \
+        + sum(1 for g in floorplan_store.groups(plan) if any(g.get(key) for key in ("size", "rot", "stretch")))
 
 
 def _elements(plan: dict) -> int:
@@ -212,6 +213,8 @@ WIDGET_FEATURES: dict[tuple[str, str], str] = {
     ("power", "chart"): "energy_analytics",            # consumption history as a graph
     ("floorplan", "heat"): "floorplan_heatmap",        # heat map in the floor plan widget
     ("floorplan", "fx"): "floorplan_weather",          # weather effects in the floor plan widget
+    ("spatial", "heat"): "floorplan_heatmap",          # heat map in the widget "Spatial"
+    ("spatial", "fx"): "floorplan_weather",            # weather effects there
 }
 WIDGET_PAGES_BASIC = 1
 

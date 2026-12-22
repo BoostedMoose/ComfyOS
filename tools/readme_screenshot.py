@@ -77,7 +77,8 @@ EVENING = (
     ("esstisch", {"on": True, "brightness": 70, "color": "#ff8095"}),   # dining table: rose coral
     ("nachtlicht", {"on": True, "brightness": 30, "color": "#a77bff"}),  # children's room: lilac
     ("schreibtisch", {"on": True, "brightness": 85, "kelvin": 4000}),   # study, east
-    ("kueche", {"on": True, "brightness": 90, "kelvin": 5500}),         # kitchen, far east
+    ("kueche", {"on": True, "brightness": 90, "kelvin": 5500}),         # kitchen, far east …
+    ("theke", {"on": True, "brightness": 90, "kelvin": 4800}),          # … the other lamp of the rail of spots
 )
 
 
@@ -197,10 +198,12 @@ with sync_playwright() as p:
 
     # widget view through the switch above the home page (the choice is remembered per device)
     page.evaluate("() => window.scrollTo(0, 0)")
+    page.set_viewport_size({"width": WIDE["width"], "height": 1700})     # the whole page in view: a scene out of sight rests
     page.click('#viewBar [data-homeview="widgets"]')
     page.wait_for_selector("#wgHost .wg-type-floorplan .fp-room", timeout=20000)
     page.wait_for_timeout(4000)
     page.screenshot(path=shot("widgets.png"), full_page=True)
+    page.set_viewport_size(WIDE)
     page.click('#viewBar [data-homeview="classic"]')
     page.wait_for_timeout(800)
     print("widgets ok")

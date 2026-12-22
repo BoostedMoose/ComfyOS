@@ -6,9 +6,8 @@ when something was added.
 
 ## Since 0.40
 
-- **`spatial_view` (Pro):** the view "Spatial" of the home page. Gated in the interface alone (`HO.can`, upsell from the
-  view switch and the card "Startansicht") – the view draws from data every plan gets, so there is nothing for a route to
-  refuse. Hubs in the floor plan, tethers, the editor tab and the context menu are Basic.
+- **View "Spatial":** Basic since 0.45 (decision of the operator; the feature `spatial_view` is gone), with its widget and the data
+  lines of the floor plan. Heat map, weather effects and further floors in it follow their own features.
 
 ## Since 0.35
 
@@ -48,7 +47,7 @@ when something was added.
   | more than one page | `advanced_dashboard` (now `available`, part of the plan Pro – additive) |
   | widget "Wetter": hourly forecast and wind | `floorplan_weather` |
   | widget "Stromverbrauch": history as a curve | `energy_analytics` |
-  | widget "Grundriss": heat map / weather effects | `floorplan_heatmap` / `floorplan_weather` |
+  | widgets "Grundriss" and "Spatial": heat map / weather effects | `floorplan_heatmap` / `floorplan_weather` |
 
   Enforced when saving (`entitlements.check_widgets`, table `WIDGET_FEATURES`), monotonic: pages and widgets that exist stay
   editable and deletable, only more Pro usage is refused; nothing is removed, also not by the interface. `core/test_widgets`
@@ -67,6 +66,7 @@ when something was added.
   - **Source C – license provider:** `COMFYOS_LICENSE_URL/activate|validate|deactivate` (empty = no service, no target in the egress register). Only `license_key` and `instance_id` are sent (`hw_id()`: 16 hex from the SHA-256 of the Pi serial number). Key in the secret store (`license:key`), state in `APP_DIR/license_cache.json` with a MAC (key + device), 14 days offline grace period (setting the clock back does not help). A provider can **never grant Owner** (`EXTERNAL_PLANS`). Contract: see the docstring of `license.py`.
   - **No secrets in the code.** `tools/build_secrets.env` (gitignored, only local + password manager): `OWNER_TOKEN`, `OWNER_SIGN_KEY`. `tools/mint_gift.py --init` writes `license_keys.py` from it (only hash + public key). `mint_gift.py`, `*.env` and `*.comfyos-license` never get into the release package (`updater._RELEASE_SKIP_*`, `_SECRET_SUFFIXES`).
   - **Test view (owner only):** `license.set_preview(plan, minutes)` → `APP_DIR/license_preview.json`. Sets `entitlements.use_plan(plan, enforce=True)`: the plan is enforced on this installation although `ENFORCE` is off. It only restricts, expires by itself, `clear_preview()` is tied to no condition. Data stays untouched because all gates are monotonic – **that is the reason why gates must never change data.**
+  - **Effect lab in the floor plan editor (since 0.45):** owner only; the interface asks for `HO.ents.plan === 'owner'` (effective plan, right in shadow mode and test view), not `HO.can`. No feature, so not in the matrix.
   - **License generator (only an installation with the owner token, not a gifted owner license):** signing key in the secret store (`license:sign_key`), `license.issue()` + register `APP_DIR/license_issued.json`; routes require the ComfyOS password.
   - **`COMFYOS_DEV=1`** only switches off the online check (source C never calls into the network). It grants no rights – there is no switch that unlocks without a license.
   - **Never lock the owner out – checklist for every change to `license.py`:** source A needs neither network nor clock; exceptions in a source are caught in `status()`; `core.startup` catches everything ("Basic, never an aborted start"); `check_loop` catches everything; `test_license.py` section 7 must stay green.
@@ -85,7 +85,7 @@ when something was added.
   | `floorplan_elements` | windows & radiators in the floor plan | available |
   | `floorplan_heatmap` | heat map | available |
   | `floorplan_weather` | weather effects around the floor plan | available |
-  | `custom_appearance` | plan symbols for devices in the floor plan (scalable); since 0.29 also for loads ("Verbraucher" – as a bubble they are Basic) | available |
+  | `custom_appearance` | plan symbols for devices in the floor plan (scalable); since 0.29 also for loads ("Objekte" – as a node they are Basic); of a group only its size, turn and stretch (since 0.45), its symbol is Basic | available |
   | `flow_pro_nodes` | Pro nodes in Flow | available |
   | `multi_floorplan` | further floors in the floor plan (since 0.25; the first floor and decks are Basic) | available |
   | `advanced_dashboard` | several pages in the widget view of the home page | available |

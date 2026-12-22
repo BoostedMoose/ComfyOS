@@ -20,6 +20,7 @@ Principles:
     what the manifest declares under `egress` (`scope: "lan"` = home network, otherwise fixed hosts that appear in
     the egress register). A plugin without an entry sends nothing. UDP (`context.open_datagram`, `context.discover`,
     since API revision 4) exists only in the home network and only for a LAN target with `"udp": true`; the tile names it.
+    A broadcast (revision 11) also needs `"broadcast": true`.
   * **Credentials:** `context.secrets` knows only the keys named in the manifest and lives in the secret store.
   * **Helper programs (since API revision 3):** `context.start_helper(…)` starts a process of its own only if the
     manifest names `"helper"` – through `helpers.py` with its limits (path, empty environment, JSON lines).
@@ -219,13 +220,16 @@ def read_manifest(path: Path) -> Manifest:
         udp = e.get("udp", False)
         if not isinstance(udp, bool) or (udp and e.get("scope") != "lan"):
             raise ManifestError(f"„egress“ → {e['key']}: \"udp\": true gibt es nur mit \"scope\": \"lan\".")
+        broadcast = e.get("broadcast", False)
+        if not isinstance(broadcast, bool) or (broadcast and not udp):
+            raise ManifestError(f"„egress“ → {e['key']}: \"broadcast\": true gibt es nur mit \"udp\": true.")
         if e.get("scope") == "lan":
             hosts = []
         elif not (isinstance(hosts, list) and hosts and len(hosts) <= 10
                   and all(isinstance(h, str) and re.match(r"^(\*\.)?[a-z0-9.-]{3,80}$", h) for h in hosts)):
             raise ManifestError(f"„egress“ → {e['key']}: entweder \"scope\": \"lan\" oder feste „hosts“.")
         egress_entries.append({"key": e["key"], "desc": _str(e.get("desc"), 160, "egress.desc"), "scope": "lan" if not hosts else "internet",
-                               "hosts": hosts, "udp": udp, "data": _str(e.get("data"), 200, "egress.data", required=False),
+                               "hosts": hosts, "udp": udp, "broadcast": broadcast, "data": _str(e.get("data"), 200, "egress.data", required=False),
                                "trigger": _str(e.get("trigger"), 200, "egress.trigger", required=False)})
     settings = []
     for s in raw.get("settings", []) if isinstance(raw.get("settings", []), list) else [None]:
@@ -470,20 +474,30 @@ class _Context:
         if not self._rec.active:
             raise PluginError("Das Plugin ist nicht eingeschaltet.")
 
-    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None) -> Any:
+    async def open_datagram(self, egress_key: str, port: int = 0, *, multicast: str | None = None,
+                            broadcast: bool = False) -> Any:
         """Open a UDP socket in the home network (egress.open_datagram) – only for a LAN target with `"udp": true` in the
-        manifest. The socket closes at the latest when the plugin stops."""
+        manifest, for broadcasts (egress.open_broadcast) also `"broadcast": true`. The socket closes at the latest when
+        the plugin stops."""
         self._udp_entry(egress_key)
+        if broadcast and not self._egress_entry(egress_key).get("broadcast"):
+            raise PluginError(f"Ziel „{egress_key}“ erlaubt keinen Rundruf (Manifest: \"broadcast\": true).")
+        if broadcast and (port or multicast):
+            raise PluginError("Ein Socket für Rundrufe hat weder einen festen Port noch eine Multicast-Gruppe.")
         mine = _datagrams.setdefault(self.plugin_id, [])
         mine[:] = [sock for sock in mine if not sock.closed]
         if len(mine) >= MAX_DATAGRAM_SOCKETS:
             raise PluginError("Zu viele offene UDP-Sockets.")
         try:
-            channel = await egress.open_datagram(port, multicast)
+            channel = await (egress.open_broadcast() if broadcast else egress.open_datagram(port, multicast))
         except egress.DatagramBlocked as exc:
             raise PluginError(str(exc))
         except OSError as exc:
             raise PluginError(f"UDP-Port {port} lässt sich nicht öffnen ({type(exc).__name__}).")
+        # while the socket was opened the plugin may have stopped (its list is gone) or opened further sockets
+        if _datagrams.get(self.plugin_id) is not mine or len(mine) >= MAX_DATAGRAM_SOCKETS:
+            channel.close()
+            raise PluginError("Zu viele offene UDP-Sockets, oder das Plugin wurde gerade beendet.")
         sock = _Datagram(channel)
         mine.append(sock)
         return sock
@@ -1133,7 +1147,8 @@ def public(rec: Record) -> dict[str, Any]:
             "values": {s["key"]: (s["key"] in m.secrets and secrets.has(s["key"]) if s["widget"] == "password"
                                   else ctx_settings.get(s["key"], s.get("default")))
                        for s in (m.settings if m else [])},
-            "egress": [{"key": e["key"], "desc": e["desc"], "scope": e["scope"], "hosts": e["hosts"], "udp": bool(e.get("udp"))}
+            "egress": [{"key": e["key"], "desc": e["desc"], "scope": e["scope"], "hosts": e["hosts"], "udp": bool(e.get("udp")),
+                        **({"broadcast": True} if e.get("broadcast") else {})}
                        for e in (m.egress if m else [])],
             "helper": (m.helper or None) if m else None,
             "access": [{"key": a, "text": ACCESS_TEXT[a]} for a in (m.access if m else [])],

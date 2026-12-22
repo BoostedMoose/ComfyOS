@@ -279,6 +279,68 @@ with TestClient(main.app) as client:
     print("8 network: address outside the home network rejected; device answers -> present, stays silent -> unknown;"
           "presence as a device with room and flow property; deleting")
 
+    # ------------------------------------------------------------------ 8b) Network plugin: waking a computer
+    from app import alarm, events, flow_engine
+
+    sent: list[tuple] = []               # every broadcast ComfyOS would have sent
+
+    class FakeWire:
+        """Stands in for the sockets of a broadcast."""
+
+        def sendto(self, data, address):
+            """Record a datagram."""
+            sent.append((data, address))
+
+        def close(self):
+            """Nothing to close."""
+
+    egress._broadcast_factory = FakeWire
+    MAC = "02:00:5E:10:00:0A"
+    new = {"name": "Arbeitsrechner", "host": "192.168.1.70", "port": 445, "wake": True, "mac": MAC.replace(":", "-")}
+    r = ok(client.post("/api/plugins/network/targets", json=new))
+    PC_ID = r["device_id"]
+    ok(client.post("/api/plugins/network/adopt", json={"device_id": PC_ID, "room": "bad"}))
+    pc = devs()[PC_ID]
+    assert (pc["kind"], pc["online"], pc["room"]) == ("computer", True, "Bad") and pc["control"] and "present" not in pc, pc
+    for _ in range(3):
+        ok(client.post(f"/api/plugins/network/targets/{r['key']}/check"))
+    assert devs()[PC_ID]["on"] is False and devs()[PC_ID]["online"] is True and not devs()[PC_ID]["errors"]
+    assert "on" in flow_catalog.capabilities(devs()[PC_ID]) and MAC not in json.dumps(devs()[PC_ID]), "flows know on/off; the MAC address stays in the tile"
+    refused = ok(client.post(f"/api/devices/{PC_ID}/command", json={"state": {"on": False}}), 400)
+    assert "nur aufwecken" in refused["detail"] and sent == []
+    ok(client.post("/api/lights", json={"on": False, "room_ids": None}))                           # "Alle Lichter aus" leaves it alone
+    ok(client.post(f"/api/devices/{PC_ID}/lock"))
+    ok(client.post(f"/api/devices/{PC_ID}/command", json={"state": {"on": True}}), 423)
+    assert sent == [], "a locked computer was woken"
+    ok(client.post(f"/api/devices/{PC_ID}/unlock"))
+    commanded: list[str] = []
+    real_commanded = alarm.commanded
+    alarm.commanded = lambda did: (commanded.append(did), real_commanded(did))[1]
+    ok(client.post(f"/api/devices/{PC_ID}/command", json={"state": {"on": True}}))
+    alarm.commanded = real_commanded
+    packet = b"\xff" * 6 + bytes.fromhex(MAC.replace(":", "")) * 16
+    assert commanded == [PC_ID] and sent and set(sent) == {(packet, ("255.255.255.255", 9))}, (commanded, sent[:1])
+    assert (devs()[PC_ID]["on"], devs()[PC_ID]["wake"]) == (False, "starting")
+    assert any("Arbeitsrechner: Aufwecken" in e["message"] for e in events.recent(20))
+    answering.add("192.168.1.70")
+    ok(client.post(f"/api/plugins/network/targets/{r['key']}/check"))
+    assert devs()[PC_ID]["on"] is True and devs()[PC_ID].get("wake") is None
+    # a flow wakes it with "Gerät steuern"; switching everything off passes it by
+    sent.clear()
+    flow = ok(client.post("/api/flows", json={"name": "Wecken", "enabled": True, "nodes": [
+        {"id": "p", "type": "play", "x": 0, "y": 0, "config": {"label": "Los"}},
+        {"id": "w", "type": "set_device", "x": 1, "y": 0, "config": {"do": "wake", "target": {"devices": [PC_ID]}}},
+        {"id": "x", "type": "set_device", "x": 2, "y": 0, "config": {"do": "switch", "to": "off", "target": {"all": True, "devices": [PC_ID]}}}],
+        "edges": [{"from": "p", "fromPort": "out", "to": "w", "toPort": "in"}, {"from": "w", "fromPort": "out", "to": "x", "toPort": "in"}]}))
+    flow_id = flow.get("id") or flow["flow"]["id"]
+    client.portal.call(flow_engine.engine.fire_node, flow_id, "p")
+    assert set(sent) == {(packet, ("255.255.255.255", 9))} and not flow_engine.engine.info(flow_id).get("last_error"), flow_engine.engine.info(flow_id)
+    ok(client.delete(f"/api/flows/{flow_id}"))
+    ok(client.delete(f"/api/plugins/network/targets/{r['key']}"))
+    egress._broadcast_factory = None
+    print("8b computer: off is a normal state; waking only through lock, alarm system and event log, as a broadcast; switching off is"
+          " refused, 'all off' passes it by; flow action")
+
     # ------------------------------------------------------------------ 9) Login, backup
     anon = TestClient(main.app)
     for method, path in (("GET", "/api/plugins/mqtt/status"), ("POST", "/api/plugins/mqtt/manual"), ("GET", "/api/plugins/network/targets"),

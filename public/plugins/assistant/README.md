@@ -2,7 +2,8 @@
 
 Talk to your home: a language model answers questions about devices, rooms, scenes and the weather and
 switches on request. Supported: Claude (Anthropic), ChatGPT (OpenAI), Mistral and a local model in the home
-network (anything with an OpenAI-compatible chat endpoint: Ollama, LM Studio, llama.cpp).
+network (anything with an OpenAI-compatible API: Ollama, LM Studio, llama.cpp, vLLM, LocalAI, Jan, KoboldCpp,
+text-generation-webui, Open WebUI, LiteLLM).
 
 ## How it works
 
@@ -18,6 +19,12 @@ network (anything with an OpenAI-compatible chat endpoint: Ollama, LM Studio, ll
   A flow request ends after 80 s (the core cancels flow actions after 90 s); what was switched until then is
   named in the error.
 
+## Local model
+
+The tile asks for an address only. "Modelle suchen" looks for `/v1/models` (or `/api/models`) on that host, without a port on
+the usual ones. "Übernehmen und testen" checks answer, speed and tool calls and names cause and remedy of a failure. The tile
+also explains how to open each program for the home network. An answer may take 4 minutes (the model is loading).
+
 ## Privacy
 
 - Only the chosen provider is contacted, only when someone asks (panel, "Verbindung testen", a flow).
@@ -25,7 +32,8 @@ network (anything with an OpenAI-compatible chat endpoint: Ollama, LM Studio, ll
   devices, labelled capabilities or anything a plugin keeps about a device. With "Namen verschleiern" (default
   for cloud providers) names are replaced by stand-ins ("Lampe 3", "Raum 2"); answers are translated back. A
   name several devices share becomes all their stand-ins ("Lampe 1 oder Lampe 4"), so the model picks by room.
-- One API key per provider, each only sent to its own host. The local model must be in the home network.
+- One API key per provider, each only sent to its own host. The local model must be in the home network;
+  its key belongs to the host it was entered for.
 - Conversations are not stored; the panel keeps them in the open page only.
 
 ## Files
@@ -34,8 +42,9 @@ network (anything with an OpenAI-compatible chat endpoint: Ollama, LM Studio, ll
 |---|---|
 | `__init__.py` | plugin, request loop, confirmations, rate limit, status, flow action |
 | `house.py` | snapshot with aliases and stand-ins, permissions, tools, checking of write calls |
-| `providers.py` | Messages API (Claude) and the OpenAI chat format (ChatGPT, Mistral, local) |
-| `routes.py` | `ask`, `confirm`, `discard`, `test`, `rooms` under `/api/plugins/assistant/` |
-| `static/settings.js` | tile (test, approved rooms) and the panel in the top bar |
+| `providers.py` | Messages API (Claude) and the OpenAI chat format (ChatGPT, Mistral) |
+| `local.py` | local model: search, causes of failures, `LocalChat` for the habits of the servers |
+| `routes.py` | `ask`, `confirm`, `discard`, `wake`, `test`, `local`, `local/search`, `rooms` under `/api/plugins/assistant/` |
+| `static/settings.js` | tile (test, local model with help, approved rooms) and the panel in the top bar |
 
-Tests: `python public/plugins/assistant/tests/test_assistant.py`.
+Tests: `tests/test_assistant.py`, `tests/test_local_model.py`.

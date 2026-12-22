@@ -173,7 +173,8 @@ when something was added.
 - **Outdated format:** a file with another `version` is neither converted nor shown (`outdated: true`, the interface says so);
   the next save replaces it (rule "no conversion of old data").
 - **Plans (`entitlements.py`):** `WIDGET_FEATURES` maps (type, setting) to the Pro feature it shows; `check_widgets` is monotonic
-  like `check_floorplan` – only one more page beyond the first (`advanced_dashboard`) or one more Pro setting is refused.
+  like `check_floorplan` – only one more page beyond the first (`advanced_dashboard`), one more
+  widget with a Pro setting is refused.
 - **Backup and demo:** `widgets.json` is a backup file (`backup_store._DATA_FILES`). In the demo it lies in `data/demo/` through
   `jsonfile`; `PUT /api/widgets` is an allowed write there (`demo.ALLOWED_WRITES`); `demo_world.seed` writes a sample page.
 - Guards: `tests/core/test_widgets.py`, `test_stores` (sample file), `test_demo`, `security/test_inputs` (C10c).

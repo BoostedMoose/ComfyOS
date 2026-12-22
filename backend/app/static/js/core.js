@@ -182,7 +182,7 @@ window.HO = window.HO || {};
 
   /* Fields of a device row that the live stream reports individually – the same list as core.LIVE_FIELDS in the
      backend (tests/core/test_style.py compares both). Whoever takes over live messages uses this list. */
-  HO.LIVE_FIELDS = ['online', 'on', 'brightness', 'light', 'target', 'temperature', 'open', 'motion', 'alarm',
+  HO.LIVE_FIELDS = ['online', 'on', 'wake', 'brightness', 'light', 'target', 'temperature', 'open', 'motion', 'alarm',
     'power_w', 'position', 'locked', 'valve', 'present', 'humidity', 'playing', 'volume', 'muted', 'media', 'illuminance']
 
   // Can the device be controlled right now? Reachable, with a control channel and not locked – the one place for it.
@@ -275,6 +275,7 @@ window.HO = window.HO || {};
     presence: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
     light: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.4 1 2.5h6c0-1.1.4-1.9 1-2.5A6 6 0 0 0 12 3z"/>',
     switch: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0z"/><path d="M12 16v5"/>',
+    computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>',
     sensor: '<path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1"/>',
     smoke: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 4v2"/>',
     media: '<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7" r=".8"/>',
@@ -646,8 +647,11 @@ window.HO = window.HO || {};
 
   /* ---------- Device helpers */
   HO.kindLabel = { thermostat: 'Heizkörper', contact: 'Fenster/Tür', motion: 'Bewegung', light: 'Licht', switch: 'Steckdose',
-    sensor: 'Sensor', smoke: 'Rauchmelder', media: 'Lautsprecher', cover: 'Rollladen', presence: 'Anwesenheit', button: 'Taster',
+    sensor: 'Sensor', smoke: 'Rauchmelder', media: 'Lautsprecher', cover: 'Rollladen', presence: 'Anwesenheit', computer: 'Computer', button: 'Taster',
     unknown: 'Gerät' }
+  // Button that wakes a computer: only while it is off – ComfyOS cannot switch it off, so an "on" offers nothing.
+  HO.wakeBtn = (d, cls, attrs) => d.on || d.wake === 'starting' ? '' : `<button type="button" class="${cls} ${d._busy ? 'busy' : ''}" ${attrs || `data-cmd="toggle" data-on="1" data-id="${HO.esc(d.id)}"`}
+    aria-label="${HO.esc(d.name)} aufwecken" title="Aufwecken">${HO.icon('power', cls.indexOf('sm') >= 0 ? 'sm' : '')}</button>`
   // Ambient light in lux as text ("12 lx", "1.200 lx")
   HO.lux = v => v == null ? '' : HO.num(Math.round(v)) + ' lx'
   /* Last press per button device (live message {"type": "button"}): {name, press, at}. A press is an event, not a
@@ -702,6 +706,7 @@ window.HO = window.HO || {};
       }
       case 'light': return d.on == null ? 'unbekannt' : d.on ? ('An' + (d.brightness > 0 ? ' · ' + d.brightness + ' %' : '')) : 'Aus'
       case 'switch': return d.on == null ? 'unbekannt' : (d.on ? 'An' : 'Aus') + (d.power_w != null ? ' · ' + HO.num(d.power_w) + ' W' : '')
+      case 'computer': return d.on ? 'An' : d.wake === 'starting' ? 'Startet …' : d.wake === 'failed' ? 'Aus · hat nicht geantwortet' : d.on == null ? 'unbekannt' : 'Aus'
       case 'cover': return d.position == null ? 'unbekannt' : d.position <= 1 ? 'Offen' : d.position >= 99 ? 'Geschlossen' : `${d.position} % zu`
       default: return (d.values && d.values[0]) ? `${d.values[0].label}: ${d.values[0].state}` : (HO.kindLabel[d.kind] || 'Gerät')
     }
@@ -715,7 +720,7 @@ window.HO = window.HO || {};
     return any
   }
   HO.devClass = d => !d.online ? 'off' : d.kind === 'cover' ? (d.position != null && d.position >= 99 ? '' : 'open')
-    : (d.kind === 'light' || d.kind === 'switch') && d.on ? 'on'
+    : (d.kind === 'light' || d.kind === 'switch' || d.kind === 'computer') && d.on ? 'on'
     : HO.playingNow(d) ? 'on'
     : d.kind === 'presence' && d.present ? 'on'
     : d.kind === 'thermostat' && (d.valve != null ? d.valve > 0 : d.target != null && d.temperature != null && d.target > d.temperature + 0.3) ? 'heat'

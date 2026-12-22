@@ -10,7 +10,7 @@ Alle Plugins findest du unter *System → Plugins*. Jede Kachel zeigt Zustand, S
 - Nach einer abgelehnten Anmeldung wartet ComfyOS, statt es weiter zu versuchen. So sperrt sich kein Konto.
 - Gibt es dasselbe Gerät in zwei Plugins (etwa eine Hue-Lampe in der Home Base und an der Bridge), zeigt ComfyOS es nur einmal.
 
-**Übersicht:** [Philips Hue](#philips-hue) · [FRITZ!Box](#fritzbox) · [Home Base](#home-base-magenta-smarthome) · [MQTT](#mqtt-zigbee2mqtt-tasmota-esphome) · [Matter](#matter-alexa-apple-home-google-home) · [Sonos](#sonos) · [Netzwerk](#netzwerk-anwesenheit) · [KI-Assistent](#ki-assistent) · [Eigene Plugins](#eigene-plugins)
+**Übersicht:** [Philips Hue](#philips-hue) · [FRITZ!Box](#fritzbox) · [Home Base](#home-base-magenta-smarthome) · [MQTT](#mqtt-zigbee2mqtt-tasmota-esphome) · [Matter](#matter-alexa-apple-home-google-home) · [Sonos](#sonos) · [Netzwerk](#netzwerk-anwesenheit-computer-aufwecken) · [KI-Assistent](#ki-assistent) · [Eigene Plugins](#eigene-plugins)
 
 ---
 
@@ -76,7 +76,7 @@ Ein Gerät je Raum mit Wiedergabe, Lautstärke, Stumm, Titel und Titelbild. Favo
 
 **Ton dieses Rechners:** Das Sende-Symbol auf der Lautsprecherkachel spielt den Ton des PCs auf dem Lautsprecher, einige Sekunden verzögert. Das geht mit Chrome oder Edge am Rechner, wenn ComfyOS über HTTPS geöffnet ist. Wichtig: Während einer Übertragung kann jeder im Heimnetz mithören.
 
-## Netzwerk (Anwesenheit)
+## Netzwerk (Anwesenheit, Computer aufwecken)
 
 Zeigt, ob ein Gerät im Heimnetz erreichbar ist. Typisch: „Handy im WLAN“ heißt „jemand ist zu Hause“.
 
@@ -86,12 +86,20 @@ Zeigt, ob ein Gerät im Heimnetz erreichbar ist. Typisch: „Handy im WLAN“ he
 
 **Gut zu wissen:** Handys schlafen. Als abwesend gilt ein Gerät deshalb erst nach einer einstellbaren Zeit ohne Antwort (Vorgabe 10 Minuten). Mit FRITZ!Box ist deren Anwesenheit zuverlässiger.
 
+**Computer aufwecken (Wake on LAN):**
+
+1. Wake on LAN im BIOS/UEFI und im Betriebssystem des Computers einschalten. In der Regel braucht er ein Netzwerkkabel.
+2. Name und Adresse eintragen, **Computer mit Wake on LAN aufwecken** ankreuzen und einen Port wählen, auf dem der Computer antwortet: unter Windows meist `445` oder `3389`, unter Linux und am Mac `22`.
+3. Die MAC-Adresse eintragen – oder leer lassen, solange der Computer an ist: Unter Linux, also auch auf dem Raspberry Pi, findet ComfyOS sie meist selbst.
+
+**Aufwecken** steht dann am Gerät und im Flow-Baustein „Gerät steuern“. Ausschalten kann ComfyOS den Computer nicht.
+
 ## KI-Assistent
 
 Beantwortet Fragen zu deinem Zuhause und schaltet auf Wunsch – per Text im Knopf oben rechts oder aus einem Flow.
 
-1. In der Kachel **KI-Assistent** den Anbieter wählen: Claude, ChatGPT, Mistral oder ein lokales Modell im Heimnetz (Ollama, LM Studio …).
-2. Den API-Schlüssel des Anbieters eintragen, beim lokalen Modell Adresse und Modellname. **Verbindung testen** zeigt, ob es klappt.
+1. In der Kachel **KI-Assistent** den Anbieter wählen: Claude, ChatGPT, Mistral oder ein lokales Modell im Heimnetz (nächster Abschnitt).
+2. Den API-Schlüssel des Anbieters eintragen und speichern. **Verbindung testen** zeigt, ob es klappt.
 3. Festlegen, was er darf: erst fragen, direkt oder nie schalten; welche Gerätearten; auf Wunsch nur bestimmte Räume.
 
 **Gut zu wissen:**
@@ -100,6 +108,34 @@ Beantwortet Fragen zu deinem Zuhause und schaltet auf Wunsch – per Text im Kno
 - Geschaltet wird über ComfyOS: gesperrte Geräte bleiben gesperrt, jede Schaltung steht im Ereignisprotokoll.
 - Jeder Schlüssel geht nur an seinen Anbieter. Unterhaltungen werden nicht gespeichert. Die Kosten beim Anbieter trägst du.
 - In Flows (Baustein „Plugin-Aktion“) schaltet er nur, wenn „Darf in Flows schalten“ an ist.
+
+### Eigenes Modell im Heimnetz
+
+Nichts verlässt dein Zuhause. Es passt jedes Programm mit OpenAI-kompatibler Schnittstelle.
+
+**Auf dem Computer mit dem Modell:**
+
+1. Ein Modell laden, das **Tools** unterstützt – sonst kann es nur antworten. Ab etwa 8 GB Grafikspeicher: Ministral 3 (8B) oder Qwen3 (8B), ab 16 GB Ministral 3 (14B) oder gpt-oss (20B).
+2. Das Programm für das Heimnetz freigeben und den Kontext auf mindestens 16.000 Token stellen:
+
+| Programm | Port | Freigeben |
+|---|---|---|
+| Ollama | 11434 | App: *Settings → Expose Ollama to the network*, dazu *Context length*. Ohne App: Umgebungsvariablen `OLLAMA_HOST=0.0.0.0` und `OLLAMA_CONTEXT_LENGTH=16384`, dann neu starten |
+| LM Studio | 1234 | *Developer*: Server starten, in den *Server Settings* „Serve on Local Network“ einschalten |
+| llama.cpp | 9931 (früher 8080) | `llama-server -m modell.gguf --host 0.0.0.0 --jinja` |
+| vLLM | 8000 | zum Schalten `--enable-auto-tool-choice` und `--tool-call-parser` |
+| Andere | verschieden | auf `0.0.0.0` statt `localhost` hören lassen |
+
+3. In der Firewall den Port nur für das **private** Netz erlauben. **Nie im Router ins Internet freigeben.**
+4. Im Router einstellen, dass der Computer immer dieselbe IP-Adresse bekommt.
+
+**In ComfyOS** (Kachel **KI-Assistent → Lokales Modell im Heimnetz**):
+
+1. Die Adresse des Computers eintragen, etwa `192.168.178.20`, und **Modelle suchen** tippen. Ein ungewöhnlicher Port gehört dazu: `192.168.178.20:9000`.
+2. Modell wählen, **Übernehmen und testen**. Der Test sagt, ob das Modell antwortet, wie schnell und ob es schalten kann – oder woran es liegt.
+3. Ist der Computer im Plugin „Netzwerk“ mit Wake on LAN eingerichtet und übernommen, wähle ihn unter **Läuft auf**: Ist er aus, bietet der Assistent an, ihn aufzuwecken.
+
+Die erste Antwort kann ein paar Minuten dauern, weil das Modell erst geladen wird. Ein Flow wartet höchstens 80 Sekunden.
 
 ## Eigene Plugins
 

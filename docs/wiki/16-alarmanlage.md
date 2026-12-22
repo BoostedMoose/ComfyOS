@@ -2,7 +2,7 @@
 
 ComfyOS kann dein Zuhause überwachen – auch ohne eigene Sicherheitsgeräte. **Jedes Gerät kann Melder sein:** ein Tür- oder Fensterkontakt und ein Bewegungsmelder, aber auch eine Lampe oder Steckdose, die jemand von Hand schaltet, eine Steckdose, deren Verbrauch steigt, ein Taster, ein Lautsprecher, der zu spielen beginnt, oder ein Rollladen, der sich bewegt. Die Alarmanlage ist in Basic enthalten.
 
-Du richtest sie unter *System → Alarmanlage* ein. Sobald ein Melder eingerichtet ist, erscheint oben rechts ein Schild: Antippen schaltet scharf oder unscharf.
+Du richtest sie unter *System → Alarm & Wächter* ein. Sobald ein Melder eingerichtet ist, erscheint oben rechts ein Schild: Antippen schaltet scharf oder unscharf.
 
 > Die Alarmanlage ist eine Hilfe, kein geprüftes Sicherheitssystem. Sie hängt an Strom, WLAN und deinen Geräten – und sie ruft niemanden zu Hilfe.
 

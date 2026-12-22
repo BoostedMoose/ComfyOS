@@ -4,6 +4,25 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.45 – "Spatial" shows everything the plan does
+
+- **"Höhen einstellen"** (`lg*`, `.sp-lg*`, replaces "Lampen ausrichten"): sets `height` of everything placed on the floor
+  shown – devices, groups, loads, hubs. All of it is a draft (`st.heights`, applied by `settle`) that wins over the plan
+  until "Fertig" reads the plan fresh and saves it through `PUT /api/floorplan`. Without a height of its own a lamp hangs by
+  its form and a `portable` symbol stands on the furniture below (`deckUnder`). `lgSync` updates the panel in place, so the
+  slider is never replaced under a finger.
+- **Drawn like the plan:** stairs, decks, door leaves, shutters, marks, names, heat map and effects; the dialog "Ansicht"
+  switches heat map, names, weather and effects for both views.
+- **Widget "Spatial"** (`HO.home.mountSpace` → `HO.spatial.mount` with `compact: true`): the scene in the frame of the floor plan
+  widget (`HO.floorplan.homeFrame`: title, wind, floor buttons, effects switch, legend, tooltip; `framePad` keeps the home
+  clear of it in both widgets), a tap opens the dialog at once; out of sight it stands still. Pro as a type (`license.md`).
+- **`HO.spatial.routes`** gives the plan its data lines.
+- **Fish** follow from time and seed alone: no timer, still with less motion, effects off and `perf-low`.
+
+- **System page, tab "Alarm & Wächter"** (`settings?tab=alarm`, `renderAlarm` in `js/settings.js`): the tiles of `alarm.js` and
+  `alerts.js`, moved out of "Einstellungen"; no column choice or arranging, also in the demo home. `settings?show=<tile>`
+  (`SHOW`: `update`, `alarm`, `alerts`) opens the tab of a tile and shows it once; stored arrangements ignore the moved tiles.
+
 ## Since 0.44.0 – alarm system (`js/alarm.js`), shining loads in "Spatial"
 
 - **`HO.alarm`** (loads after `alerts.js`, `HO.alarm.start()` in the boot of `app.js`; backend: `backend.md` "Since 0.44"):
@@ -15,15 +34,12 @@ when something was added.
 - **Dialog** (`HO.alarm.sheet`): disarmed – one button per mode; otherwise the state as `.notice` with the countdown
   (`.alarm-count`, counted against the server clock `state.now`), the detectors that were open, the hits, the code field
   if one is set and "Unscharf schalten".
-- **Tile "Alarmanlage"** under System (`alarmCard`, `SYS_LATE`): the groups Melder, Modi, Im Alarm, Automatisch and Code,
+- **Tile "Alarmanlage"** under System → Alarm & Wächter (`alarmCard`, `SYS_LATE`): the groups Melder, Modi, Im Alarm, Automatisch and Code,
   each with its `HO.sheet`; "Probealarm". Everything is sent at once (`PUT /api/alarm/config`), only while disarmed.
-- **Shining loads in "Spatial":** a load of a kind that gives light (`HO.floorplan.loadLight(l)` → colour, brightness,
-  effect; lamp, string of lights, candles) shines while the device it hangs on is shown as on – as in the plan.
+- **Shining loads in "Spatial":** a load of a kind that gives light (`HO.floorplan.loadLight`) shines while the device it hangs on is shown as on – as in the plan.
   `buildShines` → `M.shines`; `carrierOn` follows the dot of a command like a lamp does (`litShown`); the glow uses the
-  lamps' path (`glowTo`, `storeyGlow`), the body is tinted (`thingLit`, draw option `lit` of `spatial_things.js`). Loads are
-  counted in no figure.
-- **A lamp with any long symbol is a line of light** (`lgFixture`, `long`): the form came from `LG_FORM` alone, so a strip
-  the operator drew as a stretched "Soundbar" was a pendant. Now a lamp whose symbol is none of the lamp symbols and at
+  lamps' path (`glowTo`, `storeyGlow`) and starts at the outlets of the body. Loads are counted in no figure.
+- **A lamp with any long symbol is a line of light** (`lgFixture`, `long`): a lamp whose symbol is none of the lamp symbols and at
   least 0.15 cells longer than thick is a `bar` over the symbol's whole box, as `weather_fx.lampSource` casts it.
 - **Tests:** `core/test_alarm`; `ui_system` (tile), `ui_home`/`ui_panel` (button, fact), `ui_widgets`, `ui_flow` (36 nodes) – none
   of the UI tests has a check of its own for the alarm system yet.
@@ -33,18 +49,11 @@ when something was added.
 Wishes of the operator throughout. Constants and timings are in the code, not repeated here.
 
 - **Things** (`js/spatial_things.js`, `buildThings` → `M.things`, all floors): loads and devices shown as plan symbols
-  stand as schematic bodies. `SHAPES` holds one body per plan symbol – **a new plan symbol needs an entry there, or it
-  stays invisible in Spatial** (no test enforces it). Marks above a body show a load's state and the note of a pinned
+  stand as the bodies of the symbol library (`floorplan.md`, "Since 0.45"). Marks above a body show a load's state and the note of a pinned
   board (`loads[].board`, data from `HO.memos`, no route). Only things with a note or a device row can be tapped.
-- **Lamps by their form** (`lgFixture`, `LG_FORM`): the plan symbol picks the fixture (ceiling disc, floor lamp, light
-  bar, spots, pendant) and the shape of its light. Since 0.43.0 strips match the plan in length, width, direction,
-  colours and pool (`lgRound`, `lgPool`/`lgShed`). One effective height per lamp: `lgSrc(n)` is the one place to
-  point at a lamp; `stemOf(n)` owns the upright piece of its data line. A lamp below `LG_HANG_M` stands on a stem and
-  its line ends at its height; above it hangs and is routed over the ceiling. Lamps in a group or at a window keep
-  the old fixed heights.
-- **"Lampen ausrichten"** (`lg*`, `.sp-lg*`): sets `devices[id].height` (`floorplan.md`). The panel is updated in
-  place (`lgSync`) so the native slider is never replaced under a finger. "Fertig" reads the plan fresh and saves
-  through `PUT /api/floorplan`; a route laid for the ceiling or the floor stays until then.
+- **Lamps by their form** (`lgFixture`): the plan symbol gives the fixture, its outlets and the shape of its light. One
+  effective height per lamp: `lgSrc(n)` is the one place to point at a lamp; `stemOf(n)` owns the upright piece of its data
+  line. A lamp below `LG_HANG_M` stands and its line ends at its height; above it hangs and is routed over the ceiling.
 - **Weather in space** (`js/spatial_weather.js`, passes `ground`, `grid`, `back`, `inside`, `front` in `draw()`): the
   weather of the plan as particles, clouds, fog, ground effects, sun and moon. Rules and images are shared with the
   plan (`HO.weatherFx.sky`, `.sprites`, `.flow`; `HO.skyNow`). Since 0.43.0 wind passes the home sideways along the
@@ -121,7 +130,7 @@ Wishes of the operator throughout. Constants and timings are in the code, not re
 
 ## Since 0.40 – three views, the view "Spatial", start view, the editor as a tab
 
-- **Three views** (`js/overview.js`): the switch shows "Spatial" (Pro), "Klassisch", "Widgets". Internally there are still
+- **Three views** (`js/overview.js`): the switch shows "Spatial", "Klassisch", "Widgets". Internally there are still
   four values of `homeView` (`'plan' | 'spatial' | 'classic' | 'widgets'`, `ho.homeView`): `'plan'` – the former view
   "Home" – is the **full screen of "Klassisch"**. "Vollbild" at the floor plan (`fpFull`) opens it, "Vollbild verlassen"
   (`cpLeave`, beside the switch; on a phone it takes the place of "Ganzen Grundriss zeigen", `.cp-fit`) leads back. The
@@ -129,10 +138,9 @@ Wishes of the operator throughout. Constants and timings are in the code, not re
   meaning – nothing is converted. Without a choice the page opens as before (full screen when a plan is drawn).
   The chromeless page `#plan` stays; it is reached through "Schaltzentrale → Vollbild".
 - **Start view:** card "Startansicht" on System → Einstellungen (`#startCard`, chips `data-start`); `HO.home.views()`,
-  `startView()`, `setStartView(id)`; stored per device in `ho.homeStart` (empty = "Zuletzt genutzt"). A start view that is
-  not licensed (Spatial in Basic) falls back in `defaultView()`.
-- **View "Spatial"** (`js/spatial.js`, `HO.spatial.mount(el, opts)` → `{ update, signal, fit, destroy }`; feature
-  `spatial_view`, gated in the interface only – it reads nothing Basic does not get): one canvas with a projection of its
+  `startView()`, `setStartView(id)`; stored per device in `ho.homeStart` (empty = "Zuletzt genutzt").
+- **View "Spatial"** (`js/spatial.js`, `HO.spatial.mount(el, opts)` → `{ update, signal, fit, destroy }`;
+  Basic since 0.45): one canvas with a projection of its
   own (yaw, elevation, zoom), model from `HO.floorplan.floorsOf/computeFaces/assign/flatten`. Rooms glow in lamp light and
   temperature; every device has a trace to its hub (`HO.hubs.of`), the hubs a backbone to ComfyOS. **Routing like a
   circuit board** (`buildRoutes`, rewritten in 0.41.0 – wish of the operator: tidy bands, one grid, never along a
@@ -182,7 +190,7 @@ Wishes of the operator throughout. Constants and timings are in the code, not re
   are no traces and a hint says so. `HO.perf.low`: no gradients and glow, fewer dots; `prefers-reduced-motion`: no
   ambient motion, messages only flash. Drawing runs only while something moves or travels.
 - **Editor:** no longer part of the home page (`fpEdit`, `fpAuto`, `cpEdit` are gone). `HO.home.mountEditor(el)` mounts it
-  in the third tab of the system page (`settings?tab=plan`, `renderPlan`/`closePlan` in `js/settings.js`); "Räume"
+  in the last tab of the system page (`settings?tab=plan`, `renderPlan`/`closePlan` in `js/settings.js`); "Räume"
   (room manager) stays on the home page and is also in the editor's toolbar (`opts.onRooms`). Details: `floorplan.md`.
 - **`HO.contextMenu(x, y, items)`** (`js/core.js`): the one menu at the pointer – items `{label, icon, onClick, danger,
   disabled}` or `{sep: true}`; closes on a choice, a press outside, Escape, scrolling, resizing and blur; arrow keys move.
@@ -260,7 +268,7 @@ operator: everything in Basic; shown in the app and as push; limits per device t
     not – a broken heating sync ("Magenta-Sync gestört") – is the built-in watcher `sync` (backend.md). The filter chip
     "Probleme" of the device list and the flags at a device stay;
   - the event log (kind `alert`, symbol bell, filter "Wächter").
-- **Tile "Wächter"** under System (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
+- **Tile "Wächter"** under System → Alarm & Wächter (`alertsCard`, late column `SYS_LATE`): the watchers in four collapsible groups
   (`details.mgroup` – Heizung, Raumklima, Geräte und Sicherheit, Eigene Wächter) with a badge on/total; per row the condition
   in words, "Bearbeiten" and a `.room-switch`; the notices raised right now with "Ausblenden"; "Eigenen Wächter anlegen"; the push
   switch of this browser (`PUT /api/alerts/device`; without push on this browser a hint to "Benachrichtigungen" instead).
@@ -593,7 +601,7 @@ Measured: `dev/perf.md`, "0.30.3". Rules that follow from it are at the end of t
   accent (`--wg-tint`: accent, ok/warn/bad, the eight series colours – no new colour values), size of the content (60–180 %,
   `--wg-z`), alignment, and place and size as numbers. Content also scales by itself with the room it has (`--wg-k`, size classes
   `data-sz`/`data-hz` = xs/s/m/l – set by `layout()`, since Safari 13 knows no container queries).
-- **Widget types (22, `widget_types.js`):** Übersicht – Uhr, Grundriss, Raum, Geräte und Wächter (until 0.41.0 "Geräte und Probleme"), Fenster und Türen, Anwesenheit,
+- **Widget types (23, `widget_types.js`):** Übersicht – Uhr, Grundriss, Spatial (since 0.45), Raum, Geräte und Wächter (until 0.41.0 "Geräte und Probleme"), Fenster und Türen, Anwesenheit,
   Ereignisse, Verbindungen, Alarmanlage (since 0.44) · Daten – Wetter, Messwert, Stromverbrauch, Heizung · Aktionen – Zuhause/Abwesend, Licht, Hausszene,
   Szenen-Schnellwahl, Gerät, Flow-Knopf, Wiedergabe · Gestaltung – Notiz, Überschrift. Contract and rules: heads of both files.
   A type has `render(widget, ctx)` (HTML, written through `HO.setHTML` only when it changes) or `mount(body, widget, ctx)` for

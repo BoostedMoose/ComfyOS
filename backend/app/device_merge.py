@@ -31,7 +31,7 @@ from typing import Any, Callable
 
 from .plugin_api import Device, LightState, MediaState
 
-_ORDER = {"thermostat": 0, "contact": 1, "sensor": 2, "smoke": 3, "motion": 4, "presence": 4, "switch": 5, "light": 6,
+_ORDER = {"thermostat": 0, "contact": 1, "sensor": 2, "smoke": 3, "motion": 4, "presence": 4, "switch": 5, "computer": 5, "light": 6,
           "cover": 7, "media": 8, "button": 9, "unknown": 10}
 # Fields of the device row that the core owns: a plugin cannot overwrite them through `Device.state`
 # (otherwise a device could e.g. take on a foreign id, a room or the control of another plugin).

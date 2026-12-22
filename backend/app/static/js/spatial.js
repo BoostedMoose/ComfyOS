@@ -27,7 +27,8 @@
   // kinds that hang from the ceiling: their data line climbs the nearest wall and crosses the ceiling
   const CEILING = { light: 1, smoke: 1 }
   const EVENTFUL = { contact: 1, motion: 1, smoke: 1, button: 1, presence: 1 }   // kinds whose report is an event (a comet)
-  const HEIGHT = { light: 2.5, thermostat: 0.7, contact: 1.6, motion: 2.2, smoke: H, media: 1, cover: 2, switch: 0.5, sensor: 1.4, button: 1.2, presence: 1.2 }
+  // (the standard of one without a height of its own)
+  const HEIGHT = { light: 2.5, thermostat: 0.7, contact: 1.6, motion: 2.2, smoke: H, media: 1, cover: 2, switch: 0.5, sensor: 1.4, button: 1.2, presence: 1.2, computer: 0.9 }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
   const mix = (a, b, t) => a + (b - a) * t
@@ -66,6 +67,8 @@
     }
     return hit
   }
+  // Does a point lie in a room {poly, holes} – and not in one that lies inside it?
+  const inRoom = (f, p) => inPoly(f.poly, p) && !f.holes.some(h => inPoly(h, p))
   // A path without points that lie on each other.
   function tidy(pts) {
     const out = []
@@ -182,16 +185,12 @@
      pendant (no symbol, or one that is no lamp), a ceiling light, a floor lamp, a light bar, a rail of spots – and the
      scene draws that fixture and sheds its light by it: a bar along its whole length (an elongated pool), every spot
      a pool of its own under a cone. Its height above the floor is the stored `height` of its place in the plan
-     (metres, set in the mode "Lampen ausrichten") or the standard of its form. */
+     (metres, set in the mode "Höhen einstellen") or the standard of its form. */
   const LG_ROOM_M = 2.4       // the height of a room in metres that the walls of the scene (H) stand for
   const LG_MIN_M = 0.1        // the lowest a lamp may sit above its floor, in metres
   const LG_CELLS = 2          // grid cells a plan symbol of size 1 covers along its height (floorplan.js SYMBOL_CELLS)
-  // the standard height of each form in metres – a pendant keeps the height every lamp had before (2.5 of 3)
-  const LG_STD = { bulb: 2, ceiling: 2.34, spots: 2.34, bar: 2, floor: 1.55 }
-  // the form of a lamp by its plan symbol (floorplan_symbols.js); any other symbol, or none, is a pendant
-  const LG_FORM = { 'ceiling-lamp': 'ceiling', 'spot-2': 'spots', 'spot-3': 'spots', 'light-bar': 'bar', 'floor-lamp': 'floor' }
-  // the heads of a rail of spots: their places in units of the symbol from its middle, and their radius
-  const LG_HEADS = { 'spot-2': { at: [-11, 11], r: 7 }, 'spot-3': { at: [-15.5, 0, 15.5], r: 6.5 } }
+  const LG_STD = 2            // height of a lamp without a fixture of the library, in metres (2.5 of 3 in the scene)
+  const LG_ROW = 0.8          // outlets further apart than this (cells) each throw their own light
   // from this height up a lamp hangs from the ceiling – on a cord, its data line over the ceiling and down a wall;
   // below it, it stands on the floor or on furniture (a table lamp, a strip) and its line comes up from the floor
   // (since 0.43.0). A pendant over a dining table (about 1.6 m) still hangs; a floor lamp has a symbol of its own and
@@ -210,87 +209,76 @@
     for (let i = 0; i <= 8; i++) { const u = t + Math.PI / 2 + Math.PI * i / 8; out.push([a[0] + Math.cos(u) * r, a[1] + Math.sin(u) * r]) }
     return out
   }
-  // The outline of a rounded rectangle around o, turned by t – `l` long and `w` thick to each side, its corners `c`
-  // round (a slot when c = w) – as points of the plan: the body of a light bar as floorplan_symbols lays it out.
-  function lgRound(o, t, l, w, c) {
-    const cs = Math.cos(t), sn = Math.sin(t), out = []
-    c = Math.min(c, l, w)
-    for (let q = 0; q < 4; q++) {
-      const cx = (q === 0 || q === 3 ? 1 : -1) * (l - c), cy = (q < 2 ? 1 : -1) * (w - c)
-      for (let i = 0; i <= 4; i++) {
-        const u = (q + i / 4) * Math.PI / 2, lx = cx + Math.cos(u) * c, ly = cy + Math.sin(u) * c
-        out.push([o[0] + lx * cs - ly * sn, o[1] + lx * sn + ly * cs])
-      }
-    }
-    return out
-  }
-  /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height) at (x, y): `form`,
-     its height `z` (scene units) and `metres` (`std` = the standard of its form, `custom` = a height of its own is
-     stored), `src` = where its light comes from, `lights` = the places it is cast from ({p, j, t}: the point, its
-     number, its share along the lamp), `r` = radius of the shade or head (half the thickness of a bar), by form the
-     `heads` of the spots, the ends `a`/`b` of a bar and the foot `base` of a floor lamp; `pool` = the size of its pool
-     of light against a pendant at the standard height (lower hangs tighter); `key` changes only when a place does. */
-  function lgFixture(q, x, y) {
-    const e = q || {}, key = e.furniture, sym = key && HO.planSymbols ? HO.planSymbols[key] || null : null, own = sym ? LG_FORM[key] || null : null
+  // A plan symbol laid out where it stands: `at` = a point of its drawing (units, centre 24/24) in the plan, `m` = cells
+  // per unit, ax/ay = its stretch (floorplan.js symbolBox), hw/hh = half its width and height.
+  function lgLay(e, sym, x, y) {
     const k = LG_CELLS * clamp(+e.size || 1, 0.5, 4) / 48, kx = k * clamp(+e.stretch || 1, 0.25, 8), m = Math.min(k, kx)
-    const turn = (+e.rot || 0) * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn), hw = sym ? sym.w * kx / 2 : 0, hh = sym ? sym.h * k / 2 : 0
-    // Since 0.44.0: a lamp drawn with any other symbol – a strip drawn as a long "Soundbar" – is a line of light too
-    // when that symbol is long, over its whole box, as the floor plan casts it (weather_fx lampSource); before, it
-    // was a pendant. A symbol that is not long stays one.
-    const long = !!sym && !own && Math.abs(hw - hh) >= 0.15, form = own || (long ? 'bar' : 'bulb')
-    // a point of the symbol (units from its middle) in the plan: what lies near an end moves out with it when the
-    // symbol is stretched, as floorplan_symbols.js lays a stretched symbol out
-    const end = (u, half, whole) => u ? Math.sign(u) * (half - (whole / 2 - Math.abs(u)) * m) : 0
-    const at = (u, v) => { const lx = sym ? end(u, hw, sym.w) : 0, ly = sym ? end(v, hh, sym.h) : 0; return [x + lx * c - ly * s, y + lx * s + ly * c] }
-    const std = LG_STD[form], stored = e.height != null && e.height !== '' && isFinite(+e.height) ? +e.height : null
-    const metres = clamp(stored == null ? std : stored, LG_MIN_M, LG_ROOM_M), z = lgUnits(metres)
-    const f = { form, std, metres, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * z / H }
-    if (form === 'ceiling') f.r = 11 * m
-    else if (form === 'floor') { f.src = at(8, -8); f.base = at(-12, 12); f.r = 10 * m; f.foot = 5.5 * m }
-    // (narrower than drawn, a bar grows thicker as the plan lays it out: its slot opens at the middle – floorplan_symbols)
-    else if (form === 'bar' && !long) { f.a = at(-16.5, 0); f.b = at(16.5, 0); f.r = 3.5 * m + 10.5 * (k - m) }
-    else if (form === 'spots') {
-      f.heads = LG_HEADS[key].at.map(u => at(u, 0)); f.r = LG_HEADS[key].r * m; f.pool = 0.2 + 0.28 * z / H
-      f.rail = lgSlot(f.heads[0], f.heads[f.heads.length - 1], 2 * m)     // the rail of the plan, 4 units thick
-    }
-    /* Since 0.43.0: whether it hangs from the ceiling (`hang`; a floor lamp never, any other from LG_HANG_M up), and
-       the source of its light as the floor plan casts it (weather_fx lampSource): a bar – and a ceiling light drawn
-       long – from a line of light `core` long to each side of its middle along `turn`, `seed` thick (half the shorter
-       side of the symbol), a ceiling light from its disc, a floor lamp from its shade; `seed` 0 = the standard of a
-       pendant. A line of light has its outline `body`, the outline of its halo `halo` and its inner glow `glow`. */
+    const turn = (+e.rot || 0) * Math.PI / 180, c = Math.cos(turn), n = Math.sin(turn)
+    return { m, turn, ax: kx / m, ay: k / m, hw: sym ? sym.w * kx / 2 : 0, hh: sym ? sym.h * k / 2 : 0,
+      at: (u, v) => [x + ((u - 24) * c - (v - 24) * n) * m, y + ((u - 24) * n + (v - 24) * c) * m] }
+  }
+  /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height) at (x, y), laid out by
+     the library (HO.spatialThings.place; `kind` = that of an Objekt without a symbol, `lift` = the height of the furniture
+     a table lamp stands on): `form` (the library's `lamp`: ceiling, floor, bar, spots, bulb), `body` = it placed, null for
+     a plain pendant, `bulbs` = its outlets {p, z, r, j}, its height `z`
+     (scene units) and `metres` (`std` = the standard of its form, `custom` = a height of its own is stored), `src` =
+     where its light comes from, `lights` = the places it is cast from ({p, j, t}: the point, its number, its share along
+     the lamp), `heads` = outlets far enough apart to throw a light each, the ends `a`/`b` of a line of light and the foot
+     `base` of a floor lamp; `pool` = the size of its pool of light against a pendant at the standard height (lower hangs
+     tighter); `key` changes only when a place does. */
+  function lgFixture(q, x, y, lift, kind) {
+    const e = q || {}, sym = (e.furniture && HO.planSymbols && HO.planSymbols[e.furniture]) || null, L = lgLay(e, sym, x, y), up = lift || 0, T = HO.spatialThings
+    const body = T && (sym ? sym.lamp : kind) ? T.place(sym ? e.furniture : null, kind, Object.assign({}, e, { x, y }), up) : null, outs = (body && body.lights) || [], slot = outs.find(o => o.slot)
+    // a lamp drawn with a symbol that is no lamp – a strip drawn as a long "Soundbar" – is a line of light over its box
+    // when that symbol is long, as the floor plan casts it; else a pendant above it
+    const long = !!sym && !outs.length && Math.abs(L.hw - L.hh) >= 0.15, form = long || slot ? 'bar' : (sym && sym.lamp) || 'bulb'
+    const lz = outs.length ? outs[0].z : 0, std = lz ? Math.round(lz * LG_ROOM_M / H * 100) / 100 : LG_STD
+    const stored = e.height != null && e.height !== '' && isFinite(+e.height) ? +e.height : null
+    const metres = clamp(stored == null ? std : stored, LG_MIN_M, LG_ROOM_M), z = stored == null && lz ? lz : lgUnits(metres)
+    const f = { form, std, metres, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * z / H, solid: null, bulbs: [], heads: null, base: null }
+    // it hangs from the ceiling from LG_HANG_M up; what stands on a foot of its own never does
     f.hang = form !== 'floor' && metres > LG_HANG_M - 0.005
-    f.seed = form === 'floor' ? f.r : 0; f.core = 0; f.turn = turn
-    if (form === 'bar' || form === 'ceiling') {
-      f.seed = Math.min(hw, hh); f.core = Math.max(hw, hh) - f.seed
-      if (hh > hw) f.turn += Math.PI / 2
-      if (f.core < 0.15) f.core = 0
-      // a ceiling light drawn long is a slot as in the plan: its ends where the round ends of the slot have their middle
-      // (and a lamp with a long symbol of another kind: a slot as thick as that symbol)
-      if (long) f.r = f.seed
-      if ((form === 'ceiling' || long) && f.core) { const ux = Math.cos(f.turn) * f.core, uy = Math.sin(f.turn) * f.core; f.a = [x - ux, y - uy]; f.b = [x + ux, y + uy] }
+    if (body) {
+      // hung lower or higher the whole fixture moves – its cord still ends at the ceiling –, a floor lamp grows
+      T.setHeight(body, z)
+      f.solid = body; f.corded = body.prims.some(p => p.cord)
+      f.bulbs = outs.filter(o => !o.slot).map((o, j) => ({ p: [o.x, o.y], z: o.z, r: o.r, j }))
+    }
+    if (!f.bulbs.length && form !== 'bar') f.bulbs = [{ p: [x, y], z, r: f.r, j: 0 }]
+    if (f.bulbs.length) {
+      const n = f.bulbs.length, first = f.bulbs[0].p, last = f.bulbs[n - 1].p
+      f.src = [0, 1].map(i => f.bulbs.reduce((sum, b) => sum + b.p[i], 0) / n)
+      if (outs.length) f.r = f.bulbs[0].r
+      if (n > 1 && (form === 'spots' || dist(first, last) > LG_ROW)) f.heads = f.bulbs.map(b => b.p)
+      if (form === 'spots') f.pool = 0.2 + 0.28 * z / H
+      if (form === 'floor') { const foot = body && body.prims.find(p => p.poly); f.base = foot ? [0, 1].map(i => foot.poly.reduce((sum, p) => sum + p[i], 0) / foot.poly.length) : f.src }
+    }
+    /* A line of light (a bar, a ceiling light drawn long): `core` long to each side of its middle along `turn`, `seed`
+       thick – as the floor plan casts it –, its outline `body`, the outline of its halo `halo` and its inner glow `glow`,
+       `side` = the two points across its middle (how thick it looks on the canvas), `ang`/`half` = the way its colours
+       run. Every other lamp shines from points (`seed` 0). */
+    f.seed = 0; f.core = 0; f.turn = L.turn
+    if (slot) { f.a = slot.a; f.b = slot.b; f.r = slot.r }
+    else if (long) {
+      const t = L.turn + (L.hh > L.hw ? Math.PI / 2 : 0), l = Math.abs(L.hw - L.hh)
+      f.r = Math.min(L.hw, L.hh); f.a = [x - Math.cos(t) * l, y - Math.sin(t) * l]; f.b = [x + Math.cos(t) * l, y + Math.sin(t) * l]
     }
     if (f.a) {
-      // the body as the plan draws it: a slot – a bar narrower than drawn a rounded rectangle whose corners keep their
-      // radius (floorplan_symbols rectPath; a slot there would reach far beyond its ends) –, the halo around it;
-      // `side` = the two points across its middle (how thick it looks on the canvas); `ang`/`half` = the way its
-      // colours run, from one end of the symbol to the other (also when its light runs across it: lgPool)
-      const t = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]), c = form === 'bar' && !long ? 3.5 * m : f.r, l = dist(f.a, f.b) / 2 + c
-      const box = w => lgRound(f.src, t, l + w, f.r + w, c + w)
-      f.body = box(0); f.halo = box(LG_HALO_W); f.glow = box(LG_HALO_W / 2); f.ang = t; f.half = l
-      f.side = [[x - Math.sin(t) * f.r, y + Math.cos(t) * f.r], [x + Math.sin(t) * f.r, y - Math.cos(t) * f.r]]
-    }
-    if (f.a) {
-      const n = clamp(Math.round(dist(f.a, f.b) * 2) + 1, 3, 7)
-      for (let i = 0; i < n; i++) { const t = i / (n - 1); f.lights.push({ p: [mix(f.a[0], f.b[0], t), mix(f.a[1], f.b[1], t)], j: i, t }) }
-    } else if (form === 'spots') f.heads.forEach((p, i) => f.lights.push({ p, j: i, t: f.heads.length > 1 ? i / (f.heads.length - 1) : 0.5 }))
+      const t = f.turn = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]), half = dist(f.a, f.b) / 2, n = clamp(Math.round(half * 4) + 1, 3, 7)
+      f.src = [(f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2]; f.seed = f.r; f.core = half < 0.15 ? 0 : half; f.ang = t; f.half = half + f.r
+      f.body = lgSlot(f.a, f.b, f.r); f.halo = lgSlot(f.a, f.b, f.r + LG_HALO_W); f.glow = lgSlot(f.a, f.b, f.r + LG_HALO_W / 2)
+      f.side = [1, -1].map(w => [f.src[0] - Math.sin(t) * f.r * w, f.src[1] + Math.cos(t) * f.r * w])
+      for (let i = 0; i < n; i++) { const w = i / (n - 1); f.lights.push({ p: [mix(f.a[0], f.b[0], w), mix(f.a[1], f.b[1], w)], j: i, t: w }) }
+    } else if (f.heads) f.heads.forEach((p, i) => f.lights.push({ p, j: i, t: i / (f.heads.length - 1) }))
     // a lamp with one point of light: the middle and a ring of four around it (a shadow gets a soft edge)
     else [[0, 0], [0.16, 0.16], [-0.16, 0.16], [-0.16, -0.16], [0.16, -0.16]].forEach((o, i) => f.lights.push({ p: [f.src[0] + o[0], f.src[1] + o[1]], j: i, t: 0.5 }))
+    f.row = !!f.a || !!f.heads      // light from more than one place
     f.key = form + '|' + f.lights.map(l => l.p[0].toFixed(2) + ',' + l.p[1].toFixed(2)).join(';')
     return f
   }
-  // Give the node of a lamp its fixture and its height (`q` = its place in the plan, kept as `lgAt`).
+  // Give the node of a lamp its fixture and its height (`q` = its place in the plan).
   function lgFit(n, q) {
-    n.lg = lgFixture(q, n.x, n.y); n.lgAt = q || {}
+    n.lg = lgFixture(q, n.x, n.y, n.deck)
     n.z = n.zb + n.lg.z
   }
   // Where a node is in the plan for what points at it (the leader, a satellite line, a ring, a comet, a tap): a lamp
@@ -301,8 +289,8 @@
   // round glow, three along a bar, a small one under every spot.
   function lgSpots(n) {
     const f = n.lg
-    if (f && f.form === 'bar') return [f.a, f.src, f.b].map(p => [p[0], p[1], 2.2])
-    if (f && f.form === 'spots') return f.heads.map(p => [p[0], p[1], 1.6])
+    if (f && f.a) return [f.a, f.src, f.b].map(p => [p[0], p[1], 2.2])
+    if (f && f.heads) return f.heads.map(p => [p[0], p[1], 1.6])
     return [[f ? f.src[0] : n.x, f ? f.src[1] : n.y, 3.4]]
   }
   // The convex outline of points on the canvas (monotone chain) – the outline of a cone of light.
@@ -323,15 +311,8 @@
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
     for (const w of walls) {
       const pts = HO.floorplan.flatten(w)
-      M.walls.push({ pts, posts: w.pts })
-      // the wall in pieces of about a cell, for the light that falls on it (a: start, b: end, m: middle)
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i], parts = Math.max(1, Math.round(dist(a, b) / 1.2))
-        for (let k = 0; k < parts; k++) {
-          const p = [mix(a[0], b[0], k / parts), mix(a[1], b[1], k / parts)], q = [mix(a[0], b[0], (k + 1) / parts), mix(a[1], b[1], (k + 1) / parts)]
-          M.pieces.push({ a: p, b: q, m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] })
-        }
-      }
+      M.posts = M.posts.concat(w.pts)
+      M.walls.push({ pts })
       for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]) }
     }
     M.rawWalls = walls
@@ -341,7 +322,7 @@
     st.rooms.forEach(r => { if (r.room_id) byId[r.room_id] = r })
     HO.floorplan.assign(HO.floorplan.computeFaces(walls), M.floor.rooms || []).forEach(({ face, room }, i) => {
       const key = room ? (room.room_id || 'plan:' + room.id) : null, data = key && byId[key]
-      M.faces.push({ i, poly: face.poly, label: face.label, key, room, name: (data && data.name) || (room && room.name) || '' })
+      M.faces.push({ i, poly: face.poly, holes: face.holes || [], label: face.label, key, room, name: (data && data.name) || (room && room.name) || '' })
     })
     for (const f of M.floors) {
       if (f === M.floor) continue
@@ -351,6 +332,81 @@
       M.ghosts.push({ id: f.id, z, name: f.label, lines: own.map(w => HO.floorplan.flatten(w)), faces: HO.floorplan.computeFaces(own).map(face => face.poly) })
     }
     M.opens = (M.floor.openings || []).filter(o => o && o.a && o.b)
+    buildGates(M)
+    buildOutside(M)
+  }
+  // The openings as they are drawn: their ids, width, direction `d` and the way into the room `n` (a window to the side a
+  // room lies on, any other as stored – as the floor plan has it).
+  function buildGates(M) {
+    M.gates = M.opens.map(o => {
+      const L = dist(o.a, o.b) || 1, d = [(o.b[0] - o.a[0]) / L, (o.b[1] - o.a[1]) / L], m = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2]
+      const room = k => M.faces.some(f => inPoly(f.poly, [m[0] - d[1] * k, m[1] + d[0] * k])), pos = room(0.4), neg = room(-0.4)
+      const side = o.type === 'window' && pos !== neg ? (pos ? 1 : -1) : o.side === -1 ? -1 : 1
+      return { type: o.type, a: o.a, b: o.b, L, d, n: [-d[1] * side, d[0] * side], ids: (o.device_id ? [o.device_id] : []).concat(o.extra_ids || []) }
+    })
+  }
+  // The parts of the line p–q that lie inside `poly` but in none of `out`, as [ax, ay, bx, by].
+  function inParts(p, q, poly, out) {
+    const at = [0, 1], res = [], l2 = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1])
+    for (const ring of [poly].concat(out)) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const x = crossing(p, q, ring[j], ring[i])
+      if (x) at.push(((x[0] - p[0]) * (q[0] - p[0]) + (x[1] - p[1]) * (q[1] - p[1])) / l2)
+    }
+    at.sort((a, b) => a - b)
+    for (let i = 1; i < at.length; i++) {
+      const m = (at[i] + at[i - 1]) / 2, c = [mix(p[0], q[0], m), mix(p[1], q[1], m)]
+      if (at[i] - at[i - 1] > 1e-4 && inPoly(poly, c) && !out.some(r => inPoly(r, c))) res.push([mix(p[0], q[0], at[i - 1]), mix(p[1], q[1], at[i - 1]), mix(p[0], q[0], at[i]), mix(p[1], q[1], at[i])])
+    }
+    return res
+  }
+  // A staircase laid out: `pt(t, k)` = its point at t along the run (0 foot … 1 head) and k across (−1 … 1); `span` = the
+  // half of its width that is drawn when two share the place.
+  function stairOf(q, span) {
+    const L = dist(q.a, q.b) || 1, d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], half = clamp(+q.width || 2, 0.5, 6) / 2, from = span ? span[0] : -1, to = span ? span[1] : 1
+    return { d, L, half, a: q.a, b: q.b, steps: clamp(Math.round(L / 0.5), 3, 24),
+      pt: (t, k) => { const c = (from + (k + 1) / 2 * (to - from)) * half; return [q.a[0] + d[0] * L * t - d[1] * c, q.a[1] + d[1] * L * t + d[0] * c] } }
+  }
+  /* What lies outside the rooms and leads out of the floor: its decks (`M.decks`: {poly, seams – of planks along the
+     longest edge, of tiles, or none –, rail – its edges where no wall stands –, posts}), its stairs up (`M.stairs`) and
+     the stairwells of the stairs of the floor below (`M.wells`; a staircase right above one shares its width with it, as
+     in the floor plan). */
+  function buildOutside(M) {
+    const rooms = M.faces.map(f => f.poly), shapes = f => (f.decks || []).filter(d => d && d.pts && d.pts.length > 2).map(d => {
+      const pts = HO.floorplan.flatten(Object.assign({}, d, { bend: d.bend || [] }))
+      return dist(pts[0], pts[pts.length - 1]) < 0.01 ? pts.slice(0, -1) : pts
+    })
+    const own = (M.floor.decks || []).filter(d => d && d.pts && d.pts.length > 2)
+    M.decks = shapes(M.floor).map((poly, i) => {
+      const n = poly.length, edges = poly.map((p, k) => [p, poly[(k + 1) % n]]), long = edges.reduce((b, e) => dist(e[0], e[1]) > dist(b[0], b[1]) ? e : b), L = dist(long[0], long[1]) || 1
+      const u = [(long[1][0] - long[0][0]) / L, (long[1][1] - long[0][1]) / L], v = [-u[1], u[0]], o = long[0], seams = [], kind = own[i].surface
+      const us = poly.map(p => (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1]), vs = poly.map(p => (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]), lim = l => [Math.min.apply(null, l), Math.max.apply(null, l)]
+      // one line of the pattern every `gap`, along e at a distance along f
+      const rule = (e, f, el, fl, gap) => {
+        for (let k = Math.ceil(fl[0] / gap); k * gap < fl[1] - 0.01 && seams.length < 200; k++) {
+          const c = k * gap
+          if (c <= fl[0] + 0.01) continue
+          seams.push.apply(seams, inParts([o[0] + f[0] * c + e[0] * (el[0] - 0.1), o[1] + f[1] * c + e[1] * (el[0] - 0.1)], [o[0] + f[0] * c + e[0] * (el[1] + 0.1), o[1] + f[1] * c + e[1] * (el[1] + 0.1)], poly, rooms))
+        }
+      }
+      if (kind !== 'plain') rule(u, v, lim(us), lim(vs), kind === 'tiles' ? 1 : 0.5)
+      if (kind === 'tiles') rule(v, u, lim(vs), lim(us), 1)
+      const free = p => !M.walls.some(w => w.pts.some((q, k) => k > 0 && dist(p, segPoint(p, [w.pts[k - 1][0], w.pts[k - 1][1], q[0], q[1]])) < 0.25))
+      const rail = edges.filter(e => free([(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2])).map(e => [e[0][0], e[0][1], e[1][0], e[1][1]]), posts = []
+      for (const g of rail) { const parts = Math.max(1, Math.round(Math.hypot(g[2] - g[0], g[3] - g[1]) / 1.5)); for (let k = 0; k <= parts; k++) posts.push([mix(g[0], g[2], k / parts), mix(g[1], g[3], k / parts)]) }
+      return { poly, seams, rail, posts }
+    })
+    const valid = f => ((f && f.stairs) || []).filter(q => q && q.a && q.b), at = d => M.floors.find(f => (f.level || 0) === (M.floor.level || 0) + d)
+    const below = at(-1), above = at(1), up = valid(M.floor), down = valid(below)
+    // do two staircases lie above each other?
+    const on = (s, p) => { const w = stairOf(s), x = (p[0] - w.a[0]) * w.d[0] + (p[1] - w.a[1]) * w.d[1], y = (p[1] - w.a[1]) * w.d[0] - (p[0] - w.a[0]) * w.d[1]; return x >= 0 && x <= w.L && Math.abs(y) <= w.half }
+    const mid = s => [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2], along = (s, q) => { const a = stairOf(s).d, b = stairOf(q).d; return a[0] * b[0] + a[1] * b[1] }
+    const stacked = (s, q) => Math.abs(along(s, q)) > 0.7 && (on(s, mid(q)) || on(q, mid(s)))
+    M.stairs = up.map(s => Object.assign(stairOf(s, down.some(q => stacked(s, q)) ? [0, 1] : null), { to: above ? above.id : '' }))
+    M.wells = down.map(q => { const s = up.find(x => stacked(x, q)); return Object.assign(stairOf(q, !s ? null : along(s, q) > 0 ? [-1, 0] : [0, 1]), { to: below.id }) })
+    for (const g of M.ghosts) {
+      const f = M.floors.find(o => o.id === g.id)
+      g.decks = shapes(f); g.stairs = valid(f).map(s => stairOf(s))
+    }
   }
   /* ---------- Risers (since 0.42.0; they replace the one spine of 0.41.0 – wish of the operator: every hub leads its
      lines to the other floors itself). A hub whose devices stand on other floors – or whose way to ComfyOS leads to
@@ -568,7 +624,7 @@
     // The room a point stands in. A device at a window or on a wall lies on the outline itself: it counts to the room
     // whose outline is nearest (within 0.8), so that its data line starts inside the home and not around it.
     const faceAt = (x, y) => {
-      let best = M.faces.find(f => inPoly(f.poly, [x, y])) || null, least = 0.8
+      let best = M.faces.find(f => inRoom(f, [x, y])) || null, least = 0.8
       for (const f of best ? [] : M.faces) {
         const d = dist(wallPoint(f.poly, [x, y]), [x, y])
         if (d < least) { least = d; best = f }
@@ -579,10 +635,13 @@
     // counts to the room under (or above) it on the floor shown (since 0.41.0): its lines rise there instead of
     // leaving the home by the front door and cutting back across it.
     const add = (id, d, x, y, zb, h, extra) => {
-      const n = Object.assign({ id, d, x, y, zb, z: zb + h, face: faceAt(x, y) }, extra)
+      const n = Object.assign({ id, d, x, y, zb, z: zb + h, face: faceAt(x, y), deck: 0 }, extra)
       M.nodes[id] = n; M.list.push(n)
       return n
     }
+    // a small lamp (a table lamp) stands on furniture; the entry of the plan a node comes from (its height: settle)
+    const small = key => { const m = key && HO.planSymbols ? HO.planSymbols[key] : null; return !!m && !!m.portable }
+    const from = (f, list, id, q) => ({ f, list, id, q })
     const docked = {}
     for (const o of M.opens) {
       const ids = (o.device_id ? [o.device_id] : []).concat(o.extra_ids || [])
@@ -592,10 +651,10 @@
       const d = M.rowById[id], q = M.floor.devices[id]
       if (!d || !q) continue
       const p = docked[id] || [q.x, q.y]
-      if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true, hubs: [d] })
+      if (d.hub) add(id, d, p[0], p[1], 0, d.core ? 0.9 : 0.6, { hub: true, hubs: [d], at: from(M.floor, 'devices', id, q) })
       else {
-        const n = add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, {})
-        if (d.kind === 'light' && !docked[id]) lgFit(n, q)     // a lamp as what it is, at its height (since 0.42.0)
+        const n = add(id, d, p[0], p[1], 0, HEIGHT[d.kind] || 1.1, { std: HEIGHT[d.kind] || 1.1, at: from(M.floor, 'devices', id, q) })
+        if (d.kind === 'light' && !docked[id] && !emberKey(q.furniture)) { n.small = small(q.furniture); lgFit(n, q) }     // a lamp as what it is
       }
     }
     // The hubs that stand in a group of a floor are one node (since 0.40.2; in 0.40.1 each stood on a circle and took
@@ -607,7 +666,7 @@
         const all = (g.members || []).map(id => M.rowById[id]).filter(Boolean), hubs = all.filter(d => d.hub)
         if (!hubs.length) continue
         const first = hubs.find(d => d.core) || hubs[0], r = all.length > hubs.length ? 1.2 : 0
-        const n = add(first.id, first, g.x, g.y + r, zb, first.core ? 0.9 : 0.6, { hub: true, hubs, stack: hubs.length > 1 ? g : null })
+        const n = add(first.id, first, g.x, g.y + r, zb, first.core ? 0.9 : 0.6, { hub: true, hubs, stack: hubs.length > 1 ? g : null, at: r ? null : from(f, 'groups', g.id, g) })
         hubs.forEach(d => { M.nodes[d.id] = n })
       }
     }
@@ -615,7 +674,10 @@
     for (const g of M.floor.groups || []) {
       const rows = (g.members || []).map(id => M.rowById[id]).filter(d => d && !d.hub)
       if (!rows.length) continue
-      const n = add('group:' + g.id, rows[0], g.x, g.y, 0, 1.3, { group: g, rows })
+      const n = add('group:' + g.id, rows[0], g.x, g.y, 0, 1.3, { group: g, rows, std: 1.3, at: from(M.floor, 'groups', g.id, g) })
+      // drawn with a lamp of the library it is that fixture (any other plan symbol: buildThings)
+      const sym = g.icon && HO.planSymbols && HO.planSymbols[g.icon]
+      if (sym && sym.lamp) { n.small = small(g.icon); lgFit(n, Object.assign({}, g, { furniture: g.icon })) }
       rows.forEach(r => { M.memberOf[r.id] = n })
     }
     for (const f of M.floors) {
@@ -623,7 +685,7 @@
       const zb = ((f.level || 0) - (M.floor.level || 0)) * STOREY
       for (const id of Object.keys(f.devices || {})) {
         const d = M.rowById[id], q = f.devices[id]
-        if (d && d.hub && q) add(id, d, q.x, q.y, zb, d.core ? 0.9 : 0.6, { hub: true, hubs: [d] })
+        if (d && d.hub && q) add(id, d, q.x, q.y, zb, d.core ? 0.9 : 0.6, { hub: true, hubs: [d], at: from(f, 'devices', id, q) })
       }
       groupHubs(f, zb)
     }
@@ -637,7 +699,115 @@
   // The things of the floor plan on every floor (since 0.42.0, spatial_things.js): plan symbols and Objekte as quiet
   // bodies, a pinned board as a note. `M.things`: [{id, floor, level, zb, x, y, top, board, note, …}] – the ring of
   // the day reads the notes from here.
-  function buildThings(M) { M.things = HO.spatialThings ? HO.spatialThings.collect(M, STOREY) : [] }
+  // Groups and lamps drawn with a symbol that is no lamp are bodies there too, under the id of their node.
+  function buildThings(M) {
+    const T = HO.spatialThings, sym = key => (key && HO.planSymbols && HO.planSymbols[key]) || null
+    M.things = T ? T.collect(M, STOREY) : []
+    if (!T) return
+    // where a thing comes from in the plan; what stood on furniture by itself does so wherever that stands
+    const known = (t, f, list, id, q) => Object.assign(t, { at: { f, list, id, q }, small: t.lift > 0 || (!!sym(t.key) && !!sym(t.key).portable), x0: +q.x || 0, y0: +q.y || 0, max: Math.max(0, H - t.top + t.lift) })
+    for (const t of M.things) {
+      const f = M.floors.find(o => o.id === t.floor), dev = t.source === 'device', q = f && (dev ? (f.devices || {})[t.device] : (f.loads || []).find(l => l && 'thing:' + l.id === t.id))
+      if (q) known(t, f, dev ? 'devices' : 'loads', dev ? t.device : q.id, q)
+    }
+    for (const f of M.floors) {
+      const docked = {}
+      for (const o of f.openings || []) if (o) [o.device_id].concat(o.extra_ids || []).forEach(id => { if (id) docked[id] = 1 })
+      // one more body on this floor
+      const put = (id, q, key) => { const t = Object.assign({ id, floor: f.id, level: f.level || 0, zb: ((f.level || 0) - (M.floor.level || 0)) * STOREY, key, lift: 0,
+        board: null, note: null, source: 'node', device: null, name: '', kind: '' }, T.place(key, null, q, 0)); M.things.push(t); return t }
+      for (const g of f.groups || []) if (sym(g.icon) && !sym(g.icon).lamp && (g.members || []).some(id => M.rowById[id] && !M.rowById[id].hub)) known(put('group:' + g.id, g, g.icon), f, 'groups', g.id, g)
+      for (const id of Object.keys(f.devices || {})) {
+        const q = f.devices[id], d = M.rowById[id]
+        if (q && d && !docked[id] && d.kind === 'light' && sym(q.furniture) && !sym(q.furniture).lamp) {
+          // (a lamp drawn as an aquarium or a fire is that body, at its height; one drawn as a long box shines along it)
+          if (emberKey(q.furniture)) known(put(id, q, q.furniture), f, 'devices', id, q)
+          else if (!lgFixture(q, +q.x || 0, +q.y || 0).a) put(id, q, q.furniture)
+        }
+      }
+    }
+    for (const t of M.things) {
+      if (t.floor !== M.floor.id) continue
+      if (t.source === 'load') { t.load = (M.floor.loads || []).find(l => 'thing:' + l.id === t.id) || null; continue }
+      // the dot of a device, the diamond of a group stands above its body (settle; a lamp hangs where it hangs)
+      const n = M.nodes[t.device || t.id]
+      if (n && !n.hub) n.thing = t
+    }
+  }
+  /* ---------- Heights (since 0.42.0 for lamps, since 0.45 for everything). An entry of the plan – `devices[id]`, a group, an
+     Objekt – may carry `height` in metres above its floor: for what is drawn as a lamp the height of its light, for
+     everything else that of its underside (0 = on the floor). Without it the height is automatic: a lamp at the standard
+     of its form, a small thing on the furniture below it, any other body on the floor, a dot at the standard of its kind.
+     While the mode "Höhen einstellen" is open, `st.heights` holds what it changed ('floor|list|id' → metres, null =
+     automatic); it wins over the plan until it is saved or dropped. */
+  const UNIT = H / LG_ROOM_M      // scene units per metre
+  const heightKey = (f, list, id) => f.id + '|' + list + '|' + id
+  // An entry of the plan with the height that counts right now.
+  function heightEntry(st, f, list, id, q) {
+    const v = st.heights ? st.heights[heightKey(f, list, id)] : undefined
+    if (v === undefined) return q
+    const e = Object.assign({}, q)
+    if (v == null) delete e.height; else e.height = v
+    return e
+  }
+  // The height of its own an entry has, in metres – or null (0 is one: on the floor).
+  const heightOf = q => q && typeof q.height === 'number' && isFinite(q.height) ? clamp(q.height, 0, LG_ROOM_M) : null
+  // The furniture under a point of a floor: {z: its top – raised with it –, id: the thing it is}, z 0 = none. `not` = a
+  // thing left out (the one that asks), `most` = the highest top that counts.
+  function deckUnder(st, f, x, y, not, most) {
+    const best = { z: 0, id: '' }, T = HO.spatialThings
+    // take a piece of furniture into account when the point lies on it
+    const look = (list, id, raw, thing) => {
+      if (!T || !raw || !raw.furniture || thing === not) return
+      const top = T.deckAt({ loads: [raw] }, x, y), z = top ? top + (heightOf(heightEntry(st, f, list, id, raw)) || 0) * UNIT : 0
+      if (z > best.z && (most == null || z <= most)) { best.z = z; best.id = thing }
+    }
+    for (const id of Object.keys(f.devices || {})) look('devices', id, f.devices[id], 'thing:dev:' + id)
+    for (const l of f.loads || []) if (l) look('loads', l.id, l, 'thing:' + l.id)
+    return best
+  }
+  // Put everything of the model at its height: the things of all floors, the nodes and their lines, the light of Objekte.
+  function settle(st, M) {
+    const T = HO.spatialThings, lampOf = key => { const s = key && HO.planSymbols ? HO.planSymbols[key] : null; return !!s && !!s.lamp }
+    for (const t of M.things) {
+      if (!t.at) continue
+      const f = t.at.f, e = heightEntry(st, f, t.at.list, t.at.id, t.at.q), own = heightOf(e), under = t.small ? deckUnder(st, f, t.x0, t.y0) : null
+      const auto = under ? under.z : 0, sig = own + '|' + auto
+      t.auto = auto; t.own = own
+      if (t.sig === sig) continue
+      t.sig = sig; t.still = null; t.fix = null
+      if (lampOf(t.key)) {
+        const fix = lgFixture(e, t.x0, t.y0, auto)
+        t.lift = auto; t.fix = fix
+        Object.assign(t, fix.solid)
+        t.top = Math.max.apply(null, [fix.z].concat(fix.solid.prims.map(p => p.line ? 0 : p.z1)))
+      } else {
+        t.lift = own == null ? auto : Math.min(own * UNIT, t.max)
+        Object.assign(t, T.place(t.key, t.kind, e, t.lift, t.device && t.source === 'device' ? t.device : t.at.q.id))
+      }
+    }
+    // what a thing stands on or hangs above – by itself or by a height set by hand – is drawn before it (drawThings)
+    for (const t of M.things) {
+      if (!t.at) continue
+      const low = t.fix ? Math.min.apply(null, [t.fix.z].concat(t.prims.map(p => p.line ? t.fix.z : p.z0))) : t.lift
+      const id = low > 0.01 ? deckUnder(st, t.at.f, t.x0, t.y0, t.id, low + 0.02).id : ''
+      t.under = (id && M.things.find(o => o.id === id)) || null
+    }
+    for (const n of M.list) {
+      const at = n.at, e = at ? heightEntry(st, at.f, at.list, at.id, at.q) : null, own = heightOf(e)
+      if (n.hub) { n.up = own == null ? 0 : Math.min(own * UNIT, H - (n.d.core ? 0.9 : 0.6)); n.z = n.zb + n.up + (n.d.core ? 0.9 : 0.6); continue }
+      if (!at) continue
+      if (n.lg) { const q = e.icon && at.list === 'groups' ? Object.assign({}, e, { furniture: e.icon }) : e; n.deck = n.small ? deckUnder(st, at.f, n.x, n.y).z : 0; lgFit(n, q) }
+      else if (n.thing) { const o = emberOf(n.thing); n.z = Math.min(n.thing.top + 0.4, H); n.ember = o ? lgEmber(o) : null }
+      else n.z = own == null ? n.std : own * UNIT
+    }
+    // the lines laid already end at the new heights
+    for (const L of M.lines) {
+      if (L.of) { L.z = L.of.z; L.lg = L.of.lg }
+      if (L.way) stemOf(L)
+    }
+    buildShines(st, M)
+  }
   /* The Objekte of the floor shown that give light (since 0.44.0; up to 0.43.0 they stood dark): a lamp, a string of
      lights or candles on a device – the three plain lamps on one smart plug. While that device is on each shines
      like a lamp of the scene, with what the floor plan gives it (HO.floorplan.loadLight: its white tone or colour,
@@ -646,19 +816,47 @@
      no line, no dot, no figure, no entry in any list. Its fixture comes from the symbol of its body (a floor lamp
      shines from its shade, a light bar along its length) at the height of the top of that body; one outside every
      room gives no light, as in the floor plan. (`brightness` as on a row, so levelOf reads it.) */
-  function buildShines(M) {
+  function buildShines(st, M) {
     M.shines = []; M.shineOf = {}
     for (const l of HO.floorplan.loadLight ? M.floor.loads || [] : []) {
       const s = l && l.device_id && l.x != null && l.y != null ? HO.floorplan.loadLight(l) : null
-      const x = s ? +l.x || 0 : 0, y = s ? +l.y || 0 : 0, face = s ? M.faces.find(f => inPoly(f.poly, [x, y])) || null : null
-      if (!face) continue
-      const t = (M.things || []).find(o => o.id === 'thing:' + l.id)
-      const lg = lgFixture(Object.assign({}, l, { furniture: t ? t.key : null, height: t ? t.top * LG_ROOM_M / H : null }), x, y)
+      const x = s ? +l.x || 0 : 0, y = s ? +l.y || 0 : 0, face = s ? M.faces.find(f => inRoom(f, [x, y])) || null : null
+      const t = face ? (M.things || []).find(o => o.id === 'thing:' + l.id) : null
+      if (!face || (t && emberOf(t))) continue
+      // (an Objekt without a symbol: the small body of its kind; one drawn as something else shines from its top)
+      const key = l.furniture && HO.planSymbols[l.furniture] ? l.furniture : null, plain = !!key && !HO.planSymbols[key].lamp
+      const lg = (t && t.fix) || lgFixture(Object.assign({}, l, { furniture: key, height: plain && t ? t.top / UNIT : null }), x, y, t ? t.lift : 0, t ? t.kind : 'lamp')
       const n = { id: 'load:' + l.id, key: 'obj:' + l.device_id, device: l.device_id, x, y, zb: 0, z: lg.z, face, lg,
         want: [s.rgb], brightness: s.brightness, effect: s.effect }
       M.shines.push(n); M.shineOf[n.id] = n
-      if (t) t.glow = n.id     // the top of its body takes the colour of its light (spatial_things draw `lit`)
     }
+    // a fire or an aquarium on a device – or a device drawn as one – shines faintly while that is on: what its body
+    // gives, close around it, never as the lamp of the room
+    for (const t of HO.floorplan.loadLight ? M.things || [] : []) {
+      const out = t.floor === M.floor.id && t.device && t.at && emberOf(t), lg = out && lgEmber(out)
+      const face = lg ? M.faces.find(f => inRoom(f, lg.src)) || null : null
+      if (!face) continue
+      const s = (t.source === 'load' && HO.floorplan.loadLight(t.at.q)) || HO.floorplan.loadLight({ kind: 'candles' })
+      const n = { id: 'glow:' + t.id, key: 'obj:' + t.device, device: t.device, x: lg.src[0], y: lg.src[1], zb: 0, z: lg.z, face, lg, want: [t.tank ? rgbOf('accent-text') : s.rgb], brightness: s.brightness, effect: t.tank ? null : 'fire', faint: LG_FAINT, tank: t.tank ? t : null, front: t.tank ? null : [-Math.sin(t.turn), Math.cos(t.turn)] }
+      M.shines.push(n); M.shineOf[n.id] = n
+    }
+  }
+  // The light a body gives that is no lamp (a fire, an aquarium), or null.
+  const emberOf = t => t.key && !HO.planSymbols[t.key].lamp && t.lights && t.lights[0] || null
+  const EMBERS = {}, LG_FAINT = 0.45      // their light against that of a lamp
+  // Is a symbol one of those? (asked of its body once)
+  function emberKey(key) {
+    const s = key && HO.planSymbols && HO.planSymbols[key]
+    if (!s || s.lamp || !HO.spatialThings) return false
+    if (EMBERS[key] === undefined) EMBERS[key] = HO.spatialThings.place(key, null, { x: 0, y: 0 }, 0).lights.length > 0
+    return EMBERS[key]
+  }
+  // The fixture of such a light: a small pool around its middle; `bar` = the line it shines along.
+  function lgEmber(o) {
+    const p = o.slot ? [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2] : [o.x, o.y], f = lgFixture(null, p[0], p[1])
+    f.z = o.z; f.pool = 0.4; f.bar = o.slot ? o : null
+    f.bulbs = (o.slot ? [0.25, 0.75] : [0.5]).map(w => ({ p: o.slot ? [mix(o.a[0], o.b[0], w), mix(o.a[1], o.b[1], w)] : p, z: o.z, r: o.r, j: 0 }))
+    return f
   }
   /* What a data line must not cut (since 0.41.0): every piece of every wall – also one that stands free in a room –
      except where a door or passage opens it (`M.solid`, segments [ax, ay, bx, by]; HO.floorplan.castSegments, the
@@ -667,6 +865,14 @@
   function buildSolid(M) {
     const gaps = M.gaps = rtJoin(M.opens)
     M.solid = HO.floorplan.castSegments(M.rawWalls, gaps.map(o => ({ a: o.a, b: o.b, glass: false }))).solid
+    // the walls in pieces of about a cell, for the light that falls on them (a: start, b: end, m: middle)
+    for (const g of M.solid) {
+      const parts = Math.max(1, Math.round(Math.hypot(g[2] - g[0], g[3] - g[1]) / 1.2))
+      for (let k = 0; k < parts; k++) {
+        const p = [mix(g[0], g[2], k / parts), mix(g[1], g[3], k / parts)], q = [mix(g[0], g[2], (k + 1) / parts), mix(g[1], g[3], (k + 1) / parts)]
+        M.pieces.push({ a: p, b: q, m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] })
+      }
+    }
     M.blocked = (a, b) => M.solid.some(g => { const x = crossing(a, b, [g[0], g[1]], [g[2], g[3]]); return !!x && dist(x, a) > 0.15 && dist(x, b) > 0.15 })
   }
   /* ---------- The grid of the data lines (since 0.41.0). All lines of the home lie on ONE grid: points every STEP
@@ -900,18 +1106,20 @@
     }
     return best && { wall: best.hit, seeds: [{ s: best.j * 8 + (into + 4) % 8, c: dist(best.p, best.hit), pts: [best.hit, best.p] }] }
   }
+  // Does a node hang from the ceiling (a lamp by its fixture, any other device from LG_HANG_M up)?
+  const hangs = n => n.lg ? n.lg.hang : n.z - n.zb >= LG_HANG_M * UNIT - 0.005
   /* The way of a data line between its device and the floor (since 0.43.0 by the height of a lamp; before, part of
      lay()): a device at the ceiling – a smoke detector, a lamp that hangs (lgFixture `hang`) – climbs from the device
      to the ceiling, crosses it to its wall and comes down there (`climb`); a lamp that stands is reached from the floor
      and its line ends at its height – a floor lamp along its pole. `n.way` = what lay() laid ({flat: on the floor from
      its foot, tail: at the hub}); sets n.climb (drawn with the line), n.flat and n.path. A lamp set below LG_HANG_M in
-     "Lampen ausrichten" keeps the way laid for the ceiling until it is saved: down at the lamp, then along the floor
+     "Höhen einstellen" keeps the way laid for the ceiling until it is saved: down at the lamp, then along the floor
      to where its line leaves the wall. */
   function stemOf(n) {
     const flat = n.way.flat, f = n.lg, wall = !!n.ceil && !!n.wall && flat.length > 2
     let down = [[n.x, n.y, n.z], [n.x, n.y, ZF]]
     n.climb = null; n.flat = flat
-    if (wall && (!f || f.hang)) {
+    if (wall && hangs(n)) {
       const top = doglegs([n.x, n.y], n.wall)[0].map(q => [q[0], q[1], H])
       n.climb = down = roundPath([[n.x, n.y, n.z]].concat(top, [[n.wall[0], n.wall[1], ZF], [flat[1][0], flat[1][1], ZF]]), 0.4)
       n.flat = flat.slice(1)
@@ -1169,12 +1377,12 @@
         const hub = M.nodes[h]
         if (!hub || (hub.zb && !hub.gate)) continue     // (a hub of another floor without a riser here: no way to it)
         if (mine[h]) { M.lineOf[d.id] = mine[h]; continue }
-        const L = mine[h] = n.via ? { id: n.id + '@' + h, d, x: n.x, y: n.y, z: n.z, zb: n.zb, face: n.face, of: n } : n
+        const L = mine[h] = n.via ? { id: n.id + '@' + h, d, x: n.x, y: n.y, z: n.z, zb: n.zb, face: n.face, lg: n.lg, of: n } : n
         M.lineOf[d.id] = L
         L.hubId = hub.id                 // the node its line ends at (one for all hubs of a group)
         L.via = h                        // the hub itself
         // a floor lamp stands on the floor (0.42.0), and so does every lamp below LG_HANG_M (0.43.0, lgFixture `hang`)
-        L.ceil = !!CEILING[d.kind] && !!L.face && !(n.lg && !n.lg.hang)
+        L.ceil = !!CEILING[d.kind] && !!L.face && hangs(n)
         M.lines.push(L)
         netOf(hub, d.kind || 'device').lines.push(L)
       }
@@ -1283,7 +1491,7 @@
       const r = net.run, tail = !hub.gate ? [[hub.x, hub.y, hub.z]] : !r ? [[end[0], end[1], hub.zb + ZF], [hub.x, hub.y, hub.z]]
         : rtClimb(r, here, r.home, here).slice(1).concat(lift(r.feed.slice().reverse(), hub.zb + ZF).slice(1), [[hub.x, hub.y, hub.z]])
       // the way between the device and the floor – over the ceiling and down its wall, or up from the floor to a lamp
-      // that stands (stemOf, since 0.43.0; a new height in "Lampen ausrichten" lays it again from `way`)
+      // that stands (stemOf, since 0.43.0; a new height in "Höhen einstellen" lays it again from `way`)
       n.way = { flat, tail }
       stemOf(n)
       if (n.run === undefined) n.run = net.run     // (the line of a hub to ComfyOS knows its own riser already)
@@ -1314,19 +1522,20 @@
       M.back[hub.id] = { flat, run: t.how === 'flat' ? null : r, path: measured(pts) }
     }
   }
-  // Build the model of the scene for the floor shown.
-  function build(st) {
+  // Build the model of the scene for the floor shown (`only`: just what the data lines need).
+  function build(st, only) {
     const floors = HO.floorplan.floorsOf(st.plan)
     const floor = floors.find(f => f.id === st.floorId) || floors.find(f => !f.level) || floors[0]
     const M = { floors, floor, hubRows: HO.hubs.rows(), rowById: {}, walls: [], faces: [], ghosts: [], opens: [], nodes: {}, list: [],
-      memberOf: {}, lineOf: {}, pieces: [], lines: [], idle: [], back: {}, sun: sunHours(st.geo), sunKey: sunKey(st) }
+      memberOf: {}, lineOf: {}, posts: [], pieces: [], lines: [], idle: [], back: {}, sun: sunHours(st.geo), sunKey: sunKey(st) }
+    M.things = []; M.shines = []; M.shineOf = {}
     st.devices.concat(M.hubRows).forEach(d => { M.rowById[d.id] = d })
     buildShell(st, M)
     buildSolid(M)
     buildSpine(st, M)
     buildNodes(st, M)
-    buildThings(M)
-    buildShines(M)
+    if (!only) buildThings(M)
+    settle(st, M)
     buildRoutes(st, M)
     return M
   }
@@ -1335,25 +1544,67 @@
   // What decides whether sunrise and sunset must be worked out anew: the day and the place.
   const sunKey = st => new Date().toDateString() + '|' + st.geo
 
+  const routeMemo = []
+  /* The data lines of one floor for whoever draws them in another way (the floor plan): {idle: the pieces of all lines,
+     each once, lines: node or device id → its way on the floor, backs: hub id → its way to ComfyOS}, in plan units – or
+     null without a hub on the plan. The last few results are kept: asked again for the same plan it costs a comparison. */
+  function routes(o) {
+    const text = JSON.stringify(o.plan || {}), rows = (o.devices || []).filter(d => !d.hub)
+    const st = { plan: o.plan || {}, devices: rows, rooms: [], floorId: o.floorId || '', geo: null }, key = modelKey(st) + '|' + text
+    const known = routeMemo.find(r => r.key === key)
+    if (known) return known.out
+    st.plan = JSON.parse(text)      // always the stored form, also from the working plan of an editor
+    const M = build(st, true), flat = pts => pts.map(p => [p[0], p[1]])
+    let out = null
+    if (M.list.some(n => n.hub)) {
+      out = { idle: M.idle.map(flat), lines: {}, backs: {} }
+      for (const L of M.lines) if (L.flat) out.lines[L.id] = flat(L.flat)
+      for (const id of Object.keys(M.lineOf)) if (M.lineOf[id].flat) out.lines[id] = flat(M.lineOf[id].flat)
+      for (const id of Object.keys(M.back)) if (M.back[id].flat.length > 1) out.backs[id] = flat(M.back[id].flat)
+    }
+    routeMemo.unshift({ key, out })
+    if (routeMemo.length > 6) routeMemo.pop()
+    return out
+  }
+
+  let mounts = 0      // (each scene names its parts apart)
   /* ---------- Mount the scene into an element. opts: plan, devices, rooms, weather (fx of the weather), geo, marks (what stands at its time on the ring), pad
      (function: pixels the controls of the frame cover), floor (id of the floor shown first), facts (the satellites) and
-     callbacks (onFloor, onDevice, onGroup, onRoom, onFact – the dialog openers return their sheet). Returns the controller: update(data), signal(liveMessage), fit(), destroy(). */
+     callbacks (onFloor, onDevice, onGroup, onRoom, onFact – the dialog openers return their sheet).
+     What is shown (update() changes each of them): `ring` (the ring of the day, true), `heat` (the heat map on the floors,
+     false; `heatRange` = its scale), `names` (the names of the devices, false), `effects` (lamp light and sound waves; left
+     out = the switch "Effekte" of this browser), `still` (compact: the view stands, wheel and finger scroll the page, true).
+     `compact`: a small scene for a widget – no satellites, instruments, readout or tools, no drift, no floors pulled apart,
+     fewer frames; a tap opens the dialog at once; `floorNav` = buttons for the floor.
+     Returns the controller: update(data), signal(liveMessage), fit(), resize(), setFloor(id), pause(on), destroy(). */
   function mount(el, opts) {
-    const st = { plan: opts.plan || {}, devices: opts.devices || [], rooms: opts.rooms || [], weather: opts.weather || null, geo: opts.geo || null,
+    const compact = !!opts.compact
+    const st = { ring: opts.ring !== false, heat: !!opts.heat, heatRange: opts.heatRange || null, names: !!opts.names, effects: opts.effects, still: compact && opts.still !== false, plan: opts.plan || {}, devices: opts.devices || [], rooms: opts.rooms || [], weather: opts.weather || null, geo: opts.geo || null,
       facts: opts.facts || [], marks: opts.marks || [], flows: [], floorId: opts.floor || '', sel: null, planRef: null, planSig: '', key: '' }
-    el.innerHTML = `<canvas class="sp-canvas" aria-hidden="true"></canvas><div class="sp-labels"></div><div class="sp-sats"></div><div class="sp-tags" aria-hidden="true"></div>
+    // (compact, everything but the canvas and the names lives in a box outside the page: nothing of it is shown or written)
+    const kit = compact ? document.createElement('div') : el
+    if (compact) el.innerHTML = '<canvas class="sp-canvas" aria-hidden="true"></canvas><div class="sp-labels"></div>' + HO.floorplan.FRAME_HTML
+    el.classList.toggle('sp-compact', compact)
+    kit.innerHTML = `${compact ? '' : '<canvas class="sp-canvas" aria-hidden="true"></canvas><div class="sp-labels"></div>'}<div class="sp-sats"></div><div class="sp-tags" aria-hidden="true"></div>
       <div class="sp-inst sp-inst-l" aria-live="off"></div><div class="sp-inst sp-inst-r" aria-live="off"></div>
       <div class="sp-floors"></div><div class="sp-read hidden" role="region" aria-label="Auswahl" aria-live="polite"></div>
       <p class="sp-hint hidden"></p>`
     const canvas = el.querySelector('canvas'), ctx = canvas.getContext('2d'), labels = el.querySelector('.sp-labels')
-    const instL = el.querySelector('.sp-inst-l'), instR = el.querySelector('.sp-inst-r'), read = el.querySelector('.sp-read')
-    const floorsBox = el.querySelector('.sp-floors'), hint = el.querySelector('.sp-hint'), sats = el.querySelector('.sp-sats'), tags = el.querySelector('.sp-tags')
+    const instL = kit.querySelector('.sp-inst-l'), instR = kit.querySelector('.sp-inst-r'), read = kit.querySelector('.sp-read')
+    const floorsBox = kit.querySelector('.sp-floors'), hint = kit.querySelector('.sp-hint'), sats = kit.querySelector('.sp-sats'), tags = kit.querySelector('.sp-tags')
+    // compact: title, wind, legend and buttons are the frame of the floor plan widget
+    const pills = compact ? HO.floorplan.homeFrame(el, d => { const f = M && M.floors[M.floors.indexOf(M.floor) + d]; if (f) setFloor(f.id) }) : null
+    let edges = { top: 44, right: 8, bottom: 8, left: 8 }, aimed = null, turned = null     // what the frame covers, the room its title names, the turn of its wind arrow
     const low = !!(HO.perf && HO.perf.low), phone = () => el.clientWidth < 700
     // the view the scene opens with: from the front left on a wide screen; on a phone a wide home turns its long
     // side into the depth, so that it fills the upright screen
-    const home = () => ({ yaw: !phone() ? -0.5 : M && M.wide ? -Math.PI / 2 + 0.4 : -0.32, el: phone() ? 0.95 : 0.74, zoom: 1, tx: 0, ty: 0 })
-    let M = null, W = 0, Ht = 0, dpr = 1, raf = 0, alive = true, dirty = true, last = 0, lastDraw = 0, touched = -1e9, drift = 0, driftT = 0
-    let cam = home(), goal = home(), shift = 0, view = { cx: 0, cy: 0, s: 1 }, camSig = '', fitS = 1, farS = 1
+    // (a widget by the shape of its frame)
+    const upright = () => compact ? el.clientHeight > el.clientWidth * 1.1 : phone()
+    const home = () => compact ? { yaw: upright() && M && M.wide ? -Math.PI / 2 + 0.4 : upright() ? -0.32 : -0.5, el: upright() ? 1 : 0.86, zoom: 1, tx: 0, ty: 0 } : ({ yaw: !phone() ? -0.5 : M && M.wide ? -Math.PI / 2 + 0.4 : -0.32, el: phone() ? 0.95 : 0.74, zoom: 1, tx: 0, ty: 0 })
+    let M = null, W = 0, Ht = 0, dpr = 1, raf = 0, alive = true, paused = false, dirty = true, last = 0, lastDraw = 0, touched = -1e9, drift = 0, driftT = 0
+    let cam = home(), goal = home(), shift = 0, view = { cx: 0, cy: 0, s: 1 }, camSig = '', fitS = 1, farS = 1, midY = 0.5
+    let unit = 1, close = 0, hover = null   // the size of dots and marks in this scale, how near the eye is (0…1: devices show their glyph), the node under the pointer
+    let panel = 0   // pixels the panel of the heights takes on a phone
     let boom = 0, boomGoal = 0, lift = 0, floorPick = 0, wheelAt = 0   // the floors pulled apart (0…1), the height the eye follows, the floor pointed at
     let subs = {}   // the models of the other floors, built when the floors are first pulled apart
     let fresh = 1   // a floor was just opened (0 → 1): its walls and devices grow up from the floor, light and lines fade in
@@ -1383,16 +1634,51 @@
       const k = DIST / (DIST - (ry * cel + z * sel)) * view.s
       return [view.cx + rx * k, view.cy + (ry * sel - z * cel) * k, k]
     }
-    // Trace a path of points in space onto the canvas (the caller strokes or fills it).
+    // Trace the area of a room at the height z, without the rooms that lie inside it (fill it with 'evenodd').
+    function traceRoom(f, z) {
+      ctx.beginPath()
+      for (const ring of [f.poly].concat(f.holes)) {
+        for (let i = 0; i < ring.length; i++) { const p = P(ring[i][0], ring[i][1], z); if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]) }
+        ctx.closePath()
+      }
+    }
+    // Trace a path of points in space onto the canvas (the caller strokes or fills it); returns the points there.
     function trace(pts, z, close) {
+      const out = []
       ctx.beginPath()
       for (let i = 0; i < pts.length; i++) {
         const p = P(pts[i][0], pts[i][1], z == null ? pts[i][2] : z)
         if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1])
+        out.push(p)
       }
       if (close) ctx.closePath()
+      return out
     }
     const line = (pts, z, color, width) => { trace(pts, z); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke() }
+    const DASHES = 80
+    /* A dashed line (4 px drawn, 4 px left out, as setLineDash([4, 4])), its pieces set here and stroked DASHES at a time:
+       Firefox draws a stroke of several hundred pieces in software (dev/perf.md) – the outlines of the other floors
+       cost half of its frames that way (since 0.45.0). */
+    function dashed(pts, z, color, width) {
+      let left = 4, on = true, n = 0, a = P(pts[0][0], pts[0][1], z)
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(a[0], a[1])
+      for (let i = 1; i < pts.length; i++) {
+        const b = P(pts[i][0], pts[i][1], z), L = Math.hypot(b[0] - a[0], b[1] - a[1])
+        for (let at = 0; at < L;) {
+          const step = Math.min(left, L - at)
+          at += step; left -= step
+          const x = a[0] + (b[0] - a[0]) * at / L, y = a[1] + (b[1] - a[1]) * at / L
+          if (on) ctx.lineTo(x, y)
+          if (left > 0) continue
+          left = 4; on = !on
+          if (!on) continue
+          if (++n % DASHES === 0) { ctx.stroke(); ctx.beginPath() }
+          ctx.moveTo(x, y)
+        }
+        a = b
+      }
+      ctx.stroke()
+    }
     // A circle lying flat at the height z.
     function disc(x, y, z, r) {
       const pts = []
@@ -1402,24 +1688,54 @@
     // Size the canvas to its element and work out where the middle of the scene lies between the controls.
     function resize() {
       W = el.clientWidth; Ht = el.clientHeight
+      if (compact) el.classList.toggle('sp-flat', Ht < 260)     // too low for the names of the rooms
       // Fine lines need the pixels of the screen: the economical tier saves frames, not sharpness (a phone has three).
       dpr = Math.min(window.devicePixelRatio || 1, low ? 2 : 3)
       canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(Ht * dpr))
       family = getComputedStyle(document.body).fontFamily || 'sans-serif'
       fit()
+      if (st.still && M) { goal = home(); cam = home() }      // another shape of the frame may ask for another turn
       dirty = true
+    }
+    // The pixels the controls of the frame cover.
+    const padOf = () => typeof opts.pad === 'function' ? opts.pad() : opts.pad || (compact ? edges : { top: 60, right: 12, bottom: 84, left: 12 })
+    // Compact with the buttons in a row at the bottom: the turned home reaches down between them as long as its floor
+    // keeps clear of each – the smallest free edge at the bottom for which that holds.
+    function footRoom(pad, has, h, ax, bx, ay, by) {
+      const cy = Math.cos(h.yaw), sy = Math.sin(h.yaw), se = Math.sin(h.el), b = M.box
+      const left = (HO.weatherFx ? 52 : 8) + (has.heat ? (pad.slim ? 110 : 158) : 0), right = has.nav ? W - 90 - (pad.slim ? 0 : has.nav.length * 6.5) : W, top = Ht - 54
+      const ring = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(p => [(p[0] - M.cx) * cy - (p[1] - M.cy) * sy, ((p[0] - M.cx) * sy + (p[1] - M.cy) * cy) * se])
+      for (let foot = 8; foot < pad.bottom; foot += 6) {
+        const vh = Ht - pad.top - foot, s = Math.min((W - pad.left - pad.right) / (bx - ax), vh / (by - ay)) * 0.96
+        const x0 = pad.left + (W - pad.left - pad.right) / 2, y0 = pad.top + vh / 2 - (ay + by) / 2 * s
+        let clear = true
+        for (let i = 0; i < 4 && clear; i++) for (let k = 0; k < 12 && clear; k++) {
+          const p = ring[i], q = ring[(i + 1) % 4], x = x0 + mix(p[0], q[0], k / 12) * s, y = y0 + mix(p[1], q[1], k / 12) * s
+          if (y > top && (x < left || x > right)) clear = false
+        }
+        if (clear) return foot
+      }
+      return pad.bottom
     }
     // The scale at which the home, seen from the opening view, fills the room between the controls.
     function fit() {
       if (!M || !W) return
-      const pad = typeof opts.pad === 'function' ? opts.pad() : { top: 60, right: 12, bottom: 84, left: 12 }, h = home()
-      const cy = Math.cos(h.yaw), sy = Math.sin(h.yaw), ce = Math.cos(h.el), se = Math.sin(h.el)
+      const h = home(), cy = Math.cos(h.yaw), sy = Math.sin(h.yaw), ce = Math.cos(h.el), se = Math.sin(h.el)
       let ax = 1e9, bx = -1e9, ay = 1e9, by = -1e9
       for (const x of [M.box[0], M.box[2]]) for (const y of [M.box[1], M.box[3]]) for (const z of [0, H]) {
         const X = x - M.cx, Y = y - M.cy, rx = X * cy - Y * sy, v = (X * sy + Y * cy) * se - z * ce
         ax = Math.min(ax, rx); bx = Math.max(bx, rx); ay = Math.min(ay, v); by = Math.max(by, v)
       }
-      fitS = Math.min((W - pad.left - pad.right) / (bx - ax), (Ht - pad.top - pad.bottom) / (by - ay)) * (phone() ? 0.9 : 0.74)
+      if (compact) {
+        const has = frameHas()
+        edges = HO.floorplan.framePad(W, Ht, bx - ax, by - ay, has)
+        if (edges.row) edges.bottom = footRoom(edges, has, h, ax, bx, ay, by)
+        pills.place(edges)
+      }
+      const pad = padOf()
+      fitS = Math.min((W - pad.left - pad.right) / (bx - ax), (Ht - pad.top - pad.bottom) / (by - ay)) * (!st.ring ? 0.96 : phone() ? 0.9 : 0.74)
+      // without the ring the home stands in the middle of the frame: where its floor's middle comes to lie then
+      midY = clamp(0.5 - (ay + by) / 2 * fitS / Math.max(40, Ht - pad.top - pad.bottom), 0.2, 0.8)
       // pulled apart, the whole stack of floors must fit between the controls (`farS`)
       const span = stack(), tall = (by - ay) * Math.sin(FLAT) / se + (span.hi - span.lo) * (STOREY + SPREAD) * Math.cos(FLAT)
       farS = Math.min(fitS, (Ht - pad.top - pad.bottom) / tall * 0.84)
@@ -1431,10 +1747,16 @@
     }
     // Where the scene stands on the canvas right now and how large (the readout takes room on a wide screen).
     function frameView() {
-      const pad = typeof opts.pad === 'function' ? opts.pad() : { top: 60, right: 12, bottom: 84, left: 12 }
+      const pad = padOf()
       const vw = Math.max(40, W - pad.left - pad.right), vh = Math.max(40, Ht - pad.top - pad.bottom)
-      view.cx = pad.left + vw / 2 - shift; view.cy = pad.top + vh * mix(0.56, 0.48, boom)
-      view.s = mix(fitS * cam.zoom, farS, boom)
+      // (on a phone the panel of the mode "Höhen einstellen" takes the lower half: the home moves up above it)
+      const free = Math.max(0.4, 1 - panel / vh)
+      view.cx = pad.left + vw / 2 - shift; view.cy = pad.top + vh * free * mix(st.ring ? 0.56 : midY, 0.48, boom)
+      view.s = mix(fitS * cam.zoom * Math.max(0.7, free), farS, boom)
+      unit = clamp(view.s / 30, 0.6, 1)
+      // near enough: well into the zoom of this frame, and a cell wide enough for a glyph
+      const near = clamp((view.s - clamp(fitS * 1.45, 34, 46)) / 9, 0, 1)
+      close = near * near * (3 - 2 * near) * (1 - boom)
       const tilt = mix(cam.el, FLAT, boom)
       cyaw = Math.cos(cam.yaw); syaw = Math.sin(cam.yaw); cel = Math.cos(tilt); sel = Math.sin(tilt)
     }
@@ -1451,10 +1773,18 @@
     const things = HO.spatialThings ? HO.spatialThings.painter({ ctx, P, ink, low }) : null
     // The things of one floor: the floor shown with the state of its Objekte and the counts of their boards, another
     // floor while they are apart lower and fainter (`hs`, `alpha`).
-    const drawThings = (floor, z, hs, alpha) => { if (things && M.things) things.draw(M.things, { floor, z, hs, alpha, chosen: st.sel && st.sel.id, rows: M.rowById, marks: floor === M.floor.id, lit: thingLit }) }
-    // The colour the top of a shining Objekt takes from its light right now (since 0.44.0; a lamp's body is drawn in
-    // the colour it shines) – faint, eased and flickering with its light – or null while it gives none.
-    const thingLit = id => { const m = glows[id]; return m && m.draw && m.now > 0.02 ? rgba(m.draw[0], 0.55 * Math.min(1, m.now)) : null }
+    // (one by one in the order of their depth: what stands on a table comes right after the table)
+    function drawThings(floor, z, hs, alpha, now) {
+      if (!things) return
+      const o = { floor, z, hs, alpha, chosen: st.sel && st.sel.id, rows: M.rowById, marks: floor === M.floor.id, now: now == null || REDUCED || !effectsOn() ? null : now }, list = M.things.filter(t => t.floor === floor)
+      for (const t of list) t.depth = P(t.x, t.y, z)[1]
+      for (const t of list) { t.order = t.depth; for (let u = t.under, k = 1; u && k < 6; u = u.under, k++) t.order = Math.max(t.order, u.depth + 0.01 * k) }
+      list.sort((a, b) => a.order - b.order)
+      for (const t of list) things.draw(t.solo || (t.solo = [t]), o)
+    }
+    // The effects of the devices (lamp light, sound waves): as given, else the switch "Effekte" of this browser.
+    let fxPref = HO.floorplan.effectsOn()
+    const effectsOn = () => st.effects == null ? fxPref : !!st.effects
     // Does this node belong to what is selected (its line glows then)? Without a selection every line is calm.
     function hot(n) {
       if (!st.sel) return false
@@ -1528,6 +1858,7 @@
     // The ring of the day around the home: 24 hours, the bright arc is daylight, the dot is now, the hand sweeps once
     // a minute.
     function drawGround(now) {
+      if (!st.ring) return
       const r = M.ring, date = new Date(), hour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
       line(ringArc(0, 24, r), 0, ink('text', 0.1), 1)
       if (M.sun) line(ringArc(M.sun.rise, M.sun.set, r), 0, ink('text', 0.4), 1.5)
@@ -1578,7 +1909,9 @@
       c.ox = M.cx + cam.tx * (1 - boom); c.oy = M.cy + cam.ty * (1 - boom); c.lift = lift; c.boom = boom; c.dpr = dpr; c.W = W; c.H = Ht
       return c
     }
-    const wx = HO.spatialWeather ? HO.spatialWeather.mount({ ctx, H, STOREY, SPREAD, rgbOf, model: () => M, plan: () => st.plan,
+    const wx = HO.spatialWeather ? HO.spatialWeather.mount({ ctx, H, STOREY, SPREAD, rgbOf, model: () => M,
+      // (a widget without weather: not even the one chosen for a preview)
+      plan: () => compact && !st.weather ? { fx: false, north: st.plan.north } : st.plan,
       weather: () => st.weather, geo: () => st.geo, camera: wxCam }) : null
 
     /* ----- drawing: rooms, light, walls */
@@ -1588,9 +1921,9 @@
       const chosen = selFace()
       for (const f of M.faces) {
         const row = f.key && roomRow(f.key), t = row && row.temperature
-        trace(f.poly, 0, true)
-        if (f === chosen) { ctx.fillStyle = ink('accent-text', 0.16); ctx.fill(); ctx.strokeStyle = ink('accent-text', 0.9); ctx.lineWidth = 1.5; ctx.stroke() }
-        else { ctx.fillStyle = t != null ? rgba(HO.tempRGB(t), chosen ? 0.05 : 0.11) : ink('text', 0.03); ctx.fill() }
+        traceRoom(f, 0)
+        if (f === chosen) { ctx.fillStyle = ink('accent-text', 0.16); ctx.fill('evenodd'); ctx.strokeStyle = ink('accent-text', 0.9); ctx.lineWidth = 1.5; ctx.stroke() }
+        else { ctx.fillStyle = t != null && !M.heat ? rgba(HO.tempRGB(t), chosen ? 0.05 : 0.11) : ink('text', 0.03); ctx.fill('evenodd') }
       }
     }
     // Is this lamp shown as on? Since 0.40.3 its light follows the signal: a lamp that was switched keeps its look
@@ -1635,12 +1968,14 @@
       ctx.setTransform(dpr * ax, dpr * ay, dpr * bx, dpr * by, dpr * (o[0] - ax * x - bx * y), dpr * (o[1] - ay * x - by * y))
     }
     const flatView = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    // Fill an area at the height z with the fade of a light.
-    function shed(poly, z, x, y, grad, alpha) {
+    // Fill an area at the height z with the fade of a light around (x, y) (an image of gradOf).
+    function shed(poly, z, x, y, fade, alpha) {
       if (!poly || poly.length < 3 || alpha < 0.004) return
       trace(poly, z, true)
       plane(x, y, z)
-      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = grad; ctx.fill()
+      const k = fade.far * 2 / LG_FADE
+      ctx.translate(x - fade.far, y - fade.far); ctx.scale(k, k)
+      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = fade.pat; ctx.fill()
       flatView(); ctx.globalAlpha = fresh
     }
     /* What stands in the way of light right now (as castNow of the floor plan): the walls without the doors that are
@@ -1671,14 +2006,65 @@
     }
     /* The fixture a node shines from (since 0.42.0, lgFixture): a lamp of its own has one (n.lg); a group shines as a
        pendant at its node, as before. */
-    const fixOf = n => n.lg || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, pool: 1 }))
-    // The fade of a light around (x, y) in the colour c, seen from a plane `dz` below the lamp, for a pool of the size
+    const fixOf = n => n.lg || n.ember || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, pool: 1 }))
+    /* Fades as small images (since 0.45.0): Firefox draws a fill with a gradient in software and sends it to the graphics
+       card, for every light in every frame (dev/perf.md) – a fill with a pattern stays on the card. The images are kept in
+       plain memory (`willReadFrequently`), so they take no place among the canvases the card draws. */
+    function fadeCanvas(w, h) {
+      const cv = document.createElement('canvas')
+      cv.width = w; cv.height = h
+      return { cv, g: cv.getContext('2d', { willReadFrequently: true }) }
+    }
+    const halos = {}, ramps = {}
+    // A round halo in the colour c that runs out evenly to its rim, 64 pixels wide (its strength comes from globalAlpha).
+    function haloOf(c) {
+      const key = c.map(v => Math.round(v / 4)).join()
+      if (halos[key]) return halos[key]
+      if (Object.keys(halos).length > 60) Object.keys(halos).forEach(k => delete halos[k])
+      const { cv, g } = fadeCanvas(64, 64), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+      gr.addColorStop(0, rgba(c, 1)); gr.addColorStop(1, rgba(c, 0)); g.fillStyle = gr; g.fillRect(0, 0, 64, 64)
+      return (halos[key] = cv)
+    }
+    // Lay a halo of the radius r and the strength a around the point p of the canvas.
+    function halo(c, p, r, a) {
+      const was = ctx.globalAlpha
+      ctx.globalAlpha = was * a; ctx.drawImage(haloOf(c), p[0] - r, p[1] - r, 2 * r, 2 * r); ctx.globalAlpha = was
+    }
+    const RAMP = 32, RAMP_PAD = 112
+    /* Fill the area traced last with the colour c, as strong as `a` at the point `from` and running out to nothing at
+       `to`; `pts` = its corners (one that lies further out than the image reaches takes a gradient). */
+    function rampFill(c, a, from, to, pts) {
+      const dx = to[0] - from[0], dy = to[1] - from[1], L = dx * dx + dy * dy, reach = RAMP_PAD / RAMP - 0.1
+      if (L < 1) return
+      if (pts.some(p => { const t = ((p[0] - from[0]) * dx + (p[1] - from[1]) * dy) / L; return t < -reach || t > 1 + reach })) {
+        const g = ctx.createLinearGradient(from[0], from[1], to[0], to[1])
+        g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.fill()
+        return
+      }
+      const key = c.map(v => Math.round(v / 4)).join()
+      if (!ramps[key]) {
+        if (Object.keys(ramps).length > 60) Object.keys(ramps).forEach(k => delete ramps[k])
+        const { cv, g } = fadeCanvas(8, RAMP + 2 * RAMP_PAD), gr = g.createLinearGradient(0, RAMP_PAD, 0, RAMP_PAD + RAMP)
+        gr.addColorStop(0, rgba(c, 1)); gr.addColorStop(1, rgba(c, 0)); g.fillStyle = gr; g.fillRect(0, 0, 8, cv.height)
+        ramps[key] = ctx.createPattern(cv, 'repeat-x')
+      }
+      const was = ctx.globalAlpha, u = dx / RAMP, v = dy / RAMP
+      ctx.save()
+      ctx.transform(-v, u, u, v, from[0] - u * RAMP_PAD, from[1] - v * RAMP_PAD)
+      ctx.globalAlpha = was * a; ctx.fillStyle = ramps[key]; ctx.fill()
+      ctx.restore()
+    }
+    const LG_FADE = 192      // pixels of the image of a light's fade
+    // The fade of a light in the colour c as an image, seen from a plane `dz` below the lamp, for a pool of the size
     // `s` (1 = a pendant at the standard height; lower hangs tighter, a spot is small), from a source `seed` wide (the
     // disc of a ceiling light, the shade of a floor lamp – as the floor plan casts them; since 0.43.0).
-    function lgGrad(x, y, dz, c, s, seed) {
-      const far = (LC.REACH + seed) * s, g = ctx.createRadialGradient(x, y, 0, x, y, far)
+    // {pat, far (its reach in cells)}, drawn into the canvas of `was` if there is one.
+    function lgGrad(dz, c, s, seed, was) {
+      const far = (LC.REACH + seed) * s, o = was || fadeCanvas(LG_FADE, LG_FADE), h = LG_FADE / 2, g = o.g.createRadialGradient(h, h, 0, h, h, h)
       for (let k = 0; k <= 12; k++) { const t = k * k / 144; g.addColorStop(t, rgba(c, fall(Math.max(0, Math.hypot(t * far, dz) - seed * s) / s))) }
-      return g
+      o.g.clearRect(0, 0, LG_FADE, LG_FADE); o.g.fillStyle = g; o.g.fillRect(0, 0, LG_FADE, LG_FADE)
+      o.pat = ctx.createPattern(o.cv, 'no-repeat'); o.far = far
+      return o
     }
     // The source width of a lamp's light (lgFixture `seed`; 0 = the small disc of a pendant, as in the floor plan).
     const lgSeed = f => f.seed || LC.SEED
@@ -1699,7 +2085,7 @@
        its shape, height or colours change: {pat (laid by lgShed), w, h (plan units), cv}. */
     function lgPool(m, layer) {
       const f = fixOf(m.n), s = f.pool, dz = layer ? f.z * (1 - layer / 4) : 0, cols = m.all || m.draw
-      const pools = m.pools || (m.pools = {}), p = pools[layer] || (pools[layer] = { white: document.createElement('canvas'), cv: document.createElement('canvas'), shape: '', key: '' })
+      const pools = m.pools || (m.pools = {}), p = pools[layer] || (pools[layer] = { white: fadeCanvas(2, 2).cv, cv: fadeCanvas(2, 2).cv, shape: '', key: '' })
       const shape = [f.core, f.seed, s, dz].map(v => Math.round(v * 20)).join()
       if (p.shape !== shape) {
         const ex = f.core + f.seed + LC.REACH * s, ey = f.seed + LC.REACH * s, seed = f.seed * s
@@ -1741,10 +2127,10 @@
     }
     // The colour number a place of a lamp shines in: along a bar the colours run from one end to the other (as in
     // the floor plan), the spots take them in turn, a lamp with one point lays them side by side.
-    const lgColour = (f, l, j, k) => f.form === 'bar' ? Math.round(l.t * (k - 1)) : j % k
+    const lgColour = (f, l, j, k) => f.a ? Math.round(l.t * (k - 1)) : j % k
     // The middle of the fade of a colour: the place itself for a bar and the spots; for a lamp with one point the
     // colours lie side by side across it.
-    const lgCentre = (f, l, i, k) => l && (f.form === 'bar' || f.form === 'spots') ? l.p
+    const lgCentre = (f, l, i, k) => l && f.row ? l.p
       : k > 1 ? [f.src[0] + 0.985 * (i / (k - 1) - 0.5) * 1.2, f.src[1] + 0.174 * (i / (k - 1) - 0.5) * 1.2] : f.src
     /* What the lamp of a node lights (kept until the lamp moves or a wall or door changes; its height does not count –
        it changes only the fade): `polys` = what its places see ({l, poly}: a lamp with one point casts from the middle
@@ -1755,11 +2141,11 @@
       const f = fixOf(n), key = M.cast.rev + '|' + f.key
       if (m.geoKey === key) return m.geo
       const reach = (LC.REACH + LC.SEED) * 1.1, x = f.src[0], y = f.src[1], long = f.a ? dist(f.a, f.b) / 2 : f.heads ? dist(f.heads[0], f.heads[f.heads.length - 1]) / 2 : 0
-      const far = reach + long, row = f.form === 'bar' || f.form === 'spots'
+      const far = reach + long, row = f.row
       const close = s => Math.max(s[0], s[2]) >= x - far && Math.min(s[0], s[2]) <= x + far && Math.max(s[1], s[3]) >= y - far && Math.min(s[1], s[3]) <= y + far
       const all = M.cast.all.filter(close), glass = M.cast.glass.filter(close), last = f.lights.length - 1
       // economical devices: one point, the ends and the middle of a bar, every spot
-      const lights = !low ? f.lights : f.lights.filter((l, i) => f.form === 'spots' || (f.a ? !i || i === last || i === last >> 1 : !i))
+      const lights = !low ? f.lights : f.lights.filter((l, i) => !!f.heads || (f.a ? !i || i === last || i === last >> 1 : !i))
       const near = p => lights.reduce((b, l) => dist(l.p, p) < dist(b.p, p) ? l : b, lights[0])
       const walls = []
       for (const w of low ? [] : M.pieces) {
@@ -1771,15 +2157,17 @@
         through: !low && glass.length ? LC.visible(x, y, M.cast.solid.filter(close), far) : null,
         upper: low ? null : LC.visible(x, y, M.cast.shut.filter(close), far) })
     }
-    // The fade of the light of a lamp in its colour number `i` around the point `at`, seen from the layer `layer`
-    // (0 = the floor) – made anew only when the colour, the point or the height of the lamp changed (`slot` names
-    // the place it belongs to). Several colours lie side by side across the lamp, as in the floor plan.
-    function gradOf(m, i, layer, c, at, slot) {
-      const f = fixOf(m.n), dz = layer ? f.z * (1 - layer / 4) : 0, id = layer + '/' + i + '/' + slot
-      const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(lgSeed(f) * 50) + '|' + Math.round(dz * 20) + '|' + at[0].toFixed(2) + ',' + at[1].toFixed(2)
+    // The fade of the light of a lamp in its colour number `i`, seen from the layer `layer` (0 = the floor) – made anew
+    // only when the colour or the height of the lamp changed; `shed` lays it around any point. Several colours lie side
+    // by side across the lamp, as in the floor plan.
+    function gradOf(m, i, layer, c) {
+      const f = fixOf(m.n), dz = layer ? f.z * (1 - layer / 4) : 0, id = layer + '/' + i
+      const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(lgSeed(f) * 50) + '|' + Math.round(dz * 20)
       const was = m.grads[id]
-      if (was && was.key === key) return was.g
-      return (m.grads[id] = { key, g: lgGrad(at[0], at[1], dz, c, f.pool, lgSeed(f)) }).g
+      if (was && was.key === key) return was
+      const o = m.grads[id] = lgGrad(dz, c, f.pool, lgSeed(f), was)
+      o.key = key
+      return o
     }
     // How bright a lamp shines (as in the floor plan) and the light effect that runs on it.
     const levelOf = d => clamp(0.3 + 0.7 * (d.brightness == null ? 100 : clamp(+d.brightness || 0, 1, 100)) / 100, 0.3, 1)
@@ -1810,7 +2198,7 @@
         const rows = (n.group ? n.rows : [n.d]).map(lampOn).filter(Boolean)
         const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
         if (!want.length) continue
-        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)), ease)
+        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)) * (n.ember ? LG_FAINT : 1), ease)
         m.fx = rows.map(effectOf).filter(Boolean)[0] || null
         m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
         // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
@@ -1822,7 +2210,10 @@
       for (const n of M.shines) {
         const d = M.rowById[n.device]
         if (!d || !carrierOn(n.key, d)) continue
-        const m = glowTo(n, n.want, levelOf(n), ease)
+        // (a tank in the tone it is drawn in: its colour, that of its lamp, else its own clear one)
+        const tone = n.tank ? HO.spatialThings.glowOf(n.tank, M.rowById) : null
+        if (tone) n.want[0] = tone === true ? rgbOf('accent-text') : tone
+        const m = glowTo(n, n.want, levelOf(n) * (n.faint || 1), ease)
         m.fx = n.effect; m.strip = false; m.gmode = ''
         live[n.id] = true
       }
@@ -1843,7 +2234,7 @@
     function drawLights(now) {
       if (!LC || !M.cast) return
       feedLights(now)
-      if (!shining.length) return
+      if (!shining.length || !effectsOn()) return
       ctx.save(); ctx.beginPath()
       for (const f of M.faces) f.poly.forEach((q, i) => { const p = P(q[0], q[1], 0); if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]) })
       ctx.clip()
@@ -1858,16 +2249,16 @@
           for (const q of geo.polys) lgShed(q.poly, 0, f, p, a * (1 - amb) / geo.polys.length)
           continue
         }
-        for (let i = 0; n.face && i < k; i++) { const at = lgCentre(f, null, i, k); shed(n.face.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i], at, 'a'), a * amb / k) }
+        for (let i = 0; n.face && i < k; i++) { const at = lgCentre(f, null, i, k); shed(n.face.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i]), a * amb / k) }
         geo.polys.forEach((q, j) => {
           const i = lgColour(f, q.l, j, k), at = lgCentre(f, q.l, i, k)
-          shed(q.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i], at, f.form === 'bar' || f.form === 'spots' ? j : 'r'), a * (1 - amb) / geo.polys.length)
+          shed(q.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i]), a * (1 - amb) / geo.polys.length)
         })
       }
       ctx.restore()
       for (const m of shining) {
         const f = fixOf(m.n), geo = lightGeo(m, m.n)
-        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0], f.src, 'w'), LC.LIGHT * m.now * LC.GLASS * LC.OUT * 0.5)
+        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0]), LC.LIGHT * m.now * LC.GLASS * LC.OUT * 0.5)
       }
     }
     // A cone of light from a spot down to its pool on the floor (since 0.42.0): the outline the head and the circle of
@@ -1885,16 +2276,14 @@
     // floor; three faint layers between floor and lamp fill the air – under a spot a cone of light instead; the lamp
     // itself gets a small halo (a bar along its length, every spot its own).
     function drawGlow() {
-      if (low || !LC || !M.cast) return
+      if (low || !LC || !M.cast || !effectsOn()) return
       for (const m of shining) {
-        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), c = m.draw[0], a = LC.LIGHT * m.now, k = m.draw.length, row = f.form === 'bar' || f.form === 'spots'
+        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), c = m.draw[0], a = LC.LIGHT * m.now, k = m.draw.length
         for (const q of geo.walls) {
           const share = fall(Math.max(0, q.d - lgSeed(f) * f.pool) / f.pool)
           if (share <= 0.04) continue
-          const w = q.w, foot = P(w.m[0], w.m[1], 0), top = P(w.m[0], w.m[1], H), g = ctx.createLinearGradient(foot[0], foot[1], top[0], top[1])
-          g.addColorStop(0, rgba(c, 0.6 * a * share)); g.addColorStop(1, rgba(c, 0))
-          trace([[w.a[0], w.a[1], 0], [w.b[0], w.b[1], 0], [w.b[0], w.b[1], H], [w.a[0], w.a[1], H]], null, true)
-          ctx.fillStyle = g; ctx.fill()
+          const w = q.w, foot = P(w.m[0], w.m[1], 0), top = P(w.m[0], w.m[1], H)
+          rampFill(c, Math.min(1, 0.6 * a * share), foot, top, trace([[w.a[0], w.a[1], 0], [w.b[0], w.b[1], 0], [w.b[0], w.b[1], H], [w.a[0], w.a[1], H]], null, true))
         }
         if (f.form === 'spots') geo.polys.forEach((q, j) => lgCone(q.l.p, f.z, clamp(f.z * 0.32, 0.25, 1.2), m.draw[j % k], a * 0.3))
         else {
@@ -1903,7 +2292,7 @@
             const z = f.z * layer / 4
             // (a line of light fills the air along its length, since 0.43.0)
             if (f.core) lgShed(z < 2.05 ? mid : geo.upper, z, f, lgPool(m, layer), a * 0.14)
-            else shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c, f.src, 'l'), a * 0.14)
+            else shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c), a * 0.14)
           }
         }
         if (f.halo) {
@@ -1918,62 +2307,160 @@
           ctx.globalAlpha = fresh
           continue
         }
-        const r = row ? 14 : 22
-        ;(row ? geo.polys.map(q => q.l) : [{ p: f.src, t: 0.5 }]).forEach((l, j) => {
-          const tone = m.draw[row ? lgColour(f, l, j, k) : 0], p = P(l.p[0], l.p[1], f.z), g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r)
-          g.addColorStop(0, rgba(tone, Math.min(0.6, LC.HALO * 2.4 * m.now))); g.addColorStop(1, rgba(tone, 0))
-          ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.fillStyle = g; ctx.fill()
+        // every outlet is a point of light with a soft halo of its own
+        const r = (f.bulbs.length > 1 ? 14 : 22) * unit
+        f.bulbs.forEach(b => {
+          const tone = m.draw[b.j % k], p = P(b.p[0], b.p[1], b.z)
+          halo(tone, p, r, Math.min(0.6, LC.HALO * 2.4 * m.now))
         })
       }
     }
-    // The walls as standing outlines that fade towards the top (since 0.41.0; before, a faint line closed them at
-    // the ceiling): the foot line bright, the face and the post at every corner run out upwards. Economical devices
-    // get them without the fade – lower and plain.
+    // The walls as standing outlines that fade towards the top: the foot line bright, the face and the post at every
+    // corner run out upwards; doors and passages leave them open. Economical devices get them lower and plain.
     function drawWalls() {
-      const a = st.sel ? 0.75 : 1
-      for (const w of M.walls) {
-        for (let i = 0; i < w.pts.length - 1; i++) {
-          const p = w.pts[i], q = w.pts[i + 1], top = low ? H * 0.7 : H
-          trace([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], top], [p[0], p[1], top]], null, true)
-          if (low) ctx.fillStyle = ink('text', 0.028)
-          else {
-            const f = P((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0), t = P((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, H), g = ctx.createLinearGradient(f[0], f[1], t[0], t[1])
-            g.addColorStop(0, ink('text', 0.085)); g.addColorStop(1, ink('text', 0)); ctx.fillStyle = g
+      const a = st.sel ? 0.75 : 1, top = low ? H * 0.7 : H
+      for (const g of M.solid) {
+        const on = trace([[g[0], g[1], 0], [g[2], g[3], 0], [g[2], g[3], top], [g[0], g[1], top]], null, true), x = (g[0] + g[2]) / 2, y = (g[1] + g[3]) / 2
+        if (low) { ctx.fillStyle = ink('text', 0.028); ctx.fill() } else rampFill(rgbOf('text'), 0.085, P(x, y, 0), P(x, y, H), on)
+      }
+      ctx.beginPath()
+      for (const g of M.solid) { const p = P(g[0], g[1], 0), q = P(g[2], g[3], 0); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+      ctx.lineCap = 'round'; ctx.strokeStyle = ink('text', 0.55 * a); ctx.lineWidth = 1.5; ctx.stroke()
+      for (const p of M.posts) line([[p[0], p[1], 0], [p[0], p[1], top]], null, low ? ink('text', 0.14 * a) : fade(p[0], p[1], H, 0.4 * a), 1)
+    }
+    // White of the strength `a` that runs out from the floor up to the height z above (x, y).
+    function fade(x, y, z, a) {
+      const f = P(x, y, 0), t = P(x, y, z), g = ctx.createLinearGradient(f[0], f[1], t[0], t[1])
+      g.addColorStop(0, ink('text', a)); g.addColorStop(1, ink('text', 0))
+      return g
+    }
+    // An upright pane over the line a–b between the heights z0 and z1.
+    const pane = (a, b, z0, z1) => trace([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], null, true)
+    // What stands open at an opening: a leaf (`turn` = how far it is open, `L` = its width) hung at a, with the arc of its
+    // swing on the floor or at the height of the sill.
+    function leaf(o, L, turn, z0, z1, tone, alpha) {
+      const arc = [], a = o.a, d = o.d, n = o.n, at = w => [a[0] + (d[0] * Math.cos(w) + n[0] * Math.sin(w)) * L, a[1] + (d[1] * Math.cos(w) + n[1] * Math.sin(w)) * L]
+      for (let i = 0; i <= 8; i++) arc.push(at(turn * i / 8))
+      line(arc, z0, ink(tone, alpha * 0.5), 1)
+      pane(a, arc[8], z0, z1); ctx.fillStyle = ink(tone, 0.12 * alpha); ctx.fill(); ctx.strokeStyle = ink(tone, alpha); ctx.lineWidth = 1; ctx.stroke()
+    }
+    // Windows, doors, passages and radiators: a door that is open – or has no contact, as in the floor plan – stands with
+    // its leaf in the room, an open window with its sash, both in the colour of attention when a contact says so; a
+    // roller shutter hangs as far down as it is; a radiator that heats lets warmth rise.
+    function drawOpenings(now) {
+      const blink = REDUCED ? 0.85 : 0.6 + 0.3 * Math.sin(now / 420)
+      for (const o of M.gates) {
+        const rows = o.ids.map(id => M.rowById[id]).filter(Boolean), a = o.a, b = o.b
+        if (o.type === 'passage') {
+          for (const e of [a, b]) line([[e[0], e[1], 0], [e[0], e[1], 2.1]], null, ink('text', 0.3), 1)
+          line([[a[0], a[1], 2.1], [b[0], b[1], 2.1]], null, ink('text', 0.16), 1)
+        } else if (o.type === 'radiator') {
+          const heats = rows.some(d => d.online && HO.devClass(d).indexOf('heat') >= 0), k = 0.14, p = [a[0] + o.n[0] * k, a[1] + o.n[1] * k], q = [b[0] + o.n[0] * k, b[1] + o.n[1] * k]
+          const fins = Math.max(2, Math.round(o.L / 0.25)), tone = ink(heats ? 'valve' : 'text', heats ? 0.85 : 0.3)
+          pane(p, q, 0.15, 0.85); ctx.fillStyle = ink(heats ? 'valve' : 'text', heats ? 0.1 : 0.03); ctx.fill(); ctx.strokeStyle = tone; ctx.lineWidth = 1; ctx.stroke()
+          ctx.beginPath()
+          for (let i = 1; i < fins; i++) { const x = mix(p[0], q[0], i / fins), y = mix(p[1], q[1], i / fins), u = P(x, y, 0.22), v = P(x, y, 0.78); ctx.moveTo(u[0], u[1]); ctx.lineTo(v[0], v[1]) }
+          ctx.strokeStyle = ink(heats ? 'valve' : 'text', heats ? 0.4 : 0.14); ctx.stroke()
+          if (!heats || REDUCED) continue
+          for (let i = 0; i < (low ? 3 : 6); i++) {
+            const f = (now / 2600 + i * 0.37) % 1, t = (i * 0.61 + 0.2) % 1, u = P(mix(p[0], q[0], t), mix(p[1], q[1], t), 0.9 + f * 1.6)
+            ctx.beginPath(); ctx.arc(u[0], u[1], 1.6, 0, TAU); ctx.fillStyle = ink('valve', 0.8 * (1 - f)); ctx.fill()
           }
-          ctx.fill()
-        }
-        line(w.pts, 0, ink('text', 0.55 * a), 1.5)
-        for (const p of w.posts) {
-          if (low) { line([[p[0], p[1], 0], [p[0], p[1], H * 0.7]], null, ink('text', 0.14 * a), 1); continue }
-          const f = P(p[0], p[1], 0), t = P(p[0], p[1], H), g = ctx.createLinearGradient(f[0], f[1], t[0], t[1])
-          g.addColorStop(0, ink('text', 0.4 * a)); g.addColorStop(1, ink('text', 0))
-          line([[p[0], p[1], 0], [p[0], p[1], H]], null, g, 1)
+        } else {
+          const contacts = rows.filter(d => d.kind !== 'cover' && (d.kind === 'contact' || d.open != null)), open = contacts.some(d => d.open && d.online)
+          const door = o.type === 'door', z0 = door ? 0 : 0.9, z1 = door ? 2.1 : 2.2, away = open || (door && !contacts.length)
+          const tone = open ? 'warn' : 'accent-text'
+          pane(a, b, z0, z1)
+          if (!away || open) { ctx.fillStyle = ink(tone, open ? 0.14 : 0.04); ctx.fill() }
+          ctx.strokeStyle = ink(tone, open ? blink : away ? 0.2 : 0.3); ctx.lineWidth = open ? 1.5 : 1; ctx.stroke()
+          if (away) leaf(o, door ? o.L : o.L * 0.75, door ? Math.PI / 2 : Math.PI / 4, z0, z1, tone, open ? 0.7 : 0.3)
+          const shut = rows.filter(d => d.kind === 'cover' && d.online && d.position != null).map(d => +d.position || 0)
+          if (shut.length) shutter(a, b, z0, z1, clamp(Math.max.apply(null, shut) / 100, 0, 1))
         }
       }
     }
-    // Windows, doors and radiators in the walls: an open window or door shows in the colour of attention, a radiator
-    // that heats lets warmth rise.
-    function drawOpenings(now) {
-      for (const o of M.opens) {
-        const ids = (o.device_id ? [o.device_id] : []).concat(o.extra_ids || []), rows = ids.map(id => M.rowById[id]).filter(Boolean)
-        const a = o.a, b = o.b
-        if (o.type === 'window' || o.type === 'door') {
-          const open = rows.some(d => d.open && d.online), z0 = o.type === 'door' ? 0 : 0.9, z1 = o.type === 'door' ? 2.1 : 2.2
-          const blink = open && !REDUCED ? 0.55 + 0.35 * Math.sin(now / 420) : 0.8
-          trace([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], null, true)
-          ctx.fillStyle = ink(open ? 'warn' : 'accent-text', open ? 0.16 : 0.04); ctx.fill()
-          ctx.strokeStyle = ink(open ? 'warn' : 'accent-text', open ? blink : 0.3); ctx.lineWidth = open ? 1.5 : 1; ctx.stroke()
-        } else if (o.type === 'radiator') {
-          const heats = rows.some(d => d.online && HO.devClass(d).indexOf('heat') >= 0)
-          trace([[a[0], a[1], 0.15], [b[0], b[1], 0.15], [b[0], b[1], 0.85], [a[0], a[1], 0.85]], null, true)
-          ctx.strokeStyle = ink(heats ? 'valve' : 'text', heats ? 0.85 : 0.3); ctx.lineWidth = 1; ctx.stroke()
-          if (!heats || REDUCED) continue
-          for (let k = 0; k < (low ? 3 : 6); k++) {
-            const f = (now / 2600 + k * 0.37) % 1, t = (k * 0.61 + 0.2) % 1, p = P(mix(a[0], b[0], t), mix(a[1], b[1], t), 0.9 + f * 1.6)
-            ctx.beginPath(); ctx.arc(p[0], p[1], 1.6, 0, TAU); ctx.fillStyle = ink('valve', 0.8 * (1 - f)); ctx.fill()
-          }
+    // A roller shutter, closed to the share `f`: slats from the top down to its lower edge.
+    function shutter(a, b, z0, z1, f) {
+      if (f < 0.02) return
+      const end = mix(z1, z0, f), n = Math.max(1, Math.round((z1 - end) / 0.17))
+      pane(a, b, end, z1); ctx.fillStyle = ink('text', 0.12); ctx.fill()
+      ctx.beginPath()
+      for (let i = 0; i <= n; i++) { const z = mix(z1, end, i / n), p = P(a[0], a[1], z), q = P(b[0], b[1], z); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+      ctx.strokeStyle = ink('text', 0.3); ctx.lineWidth = 1; ctx.stroke()
+    }
+    // Balconies and terraces: a faint floor with its planks or tiles, before the rooms; their railing (`rail`) after the walls.
+    function drawDecks(rail) {
+      for (const d of M.decks) {
+        if (rail) {
+          ctx.beginPath()
+          for (const g of d.rail) for (const z of [0.45, 0.9]) { const p = P(g[0], g[1], z), q = P(g[2], g[3], z); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+          for (const c of d.posts) { const p = P(c[0], c[1], 0), q = P(c[0], c[1], 0.9); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+          ctx.strokeStyle = ink('text', 0.2); ctx.lineWidth = 1; ctx.stroke()
+          continue
+        }
+        trace(d.poly, 0, true); ctx.fillStyle = ink('text', 0.035); ctx.fill(); ctx.strokeStyle = ink('text', 0.3); ctx.lineWidth = 1; ctx.stroke()
+        ctx.beginPath()
+        for (const g of d.seams) { const p = P(g[0], g[1], 0), q = P(g[2], g[3], 0); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+        ctx.strokeStyle = ink('text', 0.09); ctx.stroke()
+      }
+    }
+    // The stairwells down to the floor below: a dark pit, its treads fading as they lead down (the rim cuts them off).
+    function drawWells() {
+      for (const w of M.wells) {
+        const pit = [w.pt(0, -1), w.pt(1, -1), w.pt(1, 1), w.pt(0, 1)]
+        ctx.save()
+        trace(pit, 0, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.clip()
+        for (let i = 0; i < w.steps; i++) {
+          const z = -(1 - (i + 1) / w.steps) * H, k = i / w.steps, g = [w.pt(k, -1), w.pt(k, 1), w.pt(k + 1 / w.steps, 1), w.pt(k + 1 / w.steps, -1)]
+          trace(g, z, true); ctx.fillStyle = ink('text', 0.07 * k); ctx.fill(); ctx.strokeStyle = ink('text', 0.06 + 0.3 * k * k); ctx.lineWidth = 1; ctx.stroke()
+        }
+        ctx.restore()
+        trace(pit, 0, true); ctx.strokeStyle = ink('text', 0.35); ctx.lineWidth = 1; ctx.stroke()
+      }
+    }
+    // The stairs up: treads rising to the ceiling, fainter towards the top like the walls, the far ones first.
+    function drawStairs() {
+      for (const w of M.stairs) {
+        const up = P(w.pt(1, 0)[0], w.pt(1, 0)[1], 0)[1] < P(w.pt(0, 0)[0], w.pt(0, 0)[1], 0)[1]      // the head is the far end
+        for (let j = 0; j < w.steps; j++) {
+          const i = up ? w.steps - 1 - j : j, t = i / w.steps, u = (i + 1) / w.steps, z0 = t * H, z1 = u * H, a = 1 - 0.75 * u
+          const l = w.pt(t, -1), r = w.pt(t, 1), l2 = w.pt(u, -1), r2 = w.pt(u, 1)
+          pane(l, r, z0, z1); ctx.fillStyle = ink('bg', 0.4 * a); ctx.fill(); ctx.strokeStyle = ink('text', 0.16 * a); ctx.lineWidth = 1; ctx.stroke()
+          trace([l, r, r2, l2], z1, true); ctx.fillStyle = ink('card-3', 0.6 * a); ctx.fill(); ctx.strokeStyle = ink('text', 0.45 * a); ctx.stroke()
         }
       }
+    }
+    let heatPat = { key: '', pat: null, cv: null, at: 0 }
+    /* The heat map on the floors (HO.floorplan.heatImage, taken over with every refresh as `M.heat`): the image laid into
+       every room; cold air at an open window displaces it, slowly pulsing (drawn into a small copy, a few times a second). */
+    function drawHeat(now) {
+      const h = M.heat
+      if (!h) return
+      const pulse = h.cold.length && !low && !REDUCED, key = h.key + JSON.stringify(h.cold)
+      if (heatPat.key !== key || (pulse && now - heatPat.at > 110)) {
+        let from = h.canvas
+        if (h.cold.length) {
+          // (the copy lies in plain memory: a pattern of a canvas of the graphics card is read back from it – 30 ms in Firefox)
+          const w = h.canvas.width, hh = h.canvas.height, k = w / h.width, beat = pulse ? 0.93 + 0.07 * Math.sin(now / 700) : 1
+          if (!heatPat.cv || heatPat.cv.width !== w || heatPat.cv.height !== hh) heatPat.cv = fadeCanvas(w, hh).cv
+          const cv = heatPat.cv, g = cv.getContext('2d')
+          g.globalCompositeOperation = 'copy'; g.drawImage(h.canvas, 0, 0); g.globalCompositeOperation = 'destination-out'
+          for (const c of h.cold) {
+            const r = c.r * k * beat, x = c.x * k, y = c.y * k, gr = g.createRadialGradient(x, y, 0, x, y, r)
+            gr.addColorStop(0, 'black'); gr.addColorStop(0.45, 'black'); gr.addColorStop(1, 'transparent')
+            g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r)
+          }
+          heatPat.cv = from = cv
+        }
+        heatPat.pat = ctx.createPattern(from, 'no-repeat'); heatPat.key = key; heatPat.at = now
+      }
+      for (const f of M.faces) {
+        traceRoom(f, 0); plane(f.label[0], f.label[1], 0)
+        ctx.scale(h.width / h.canvas.width, h.height / h.canvas.height)
+        ctx.globalAlpha = (compact ? 0.8 : 0.5) * fresh; ctx.fillStyle = heatPat.pat; ctx.fill('evenodd')
+        flatView()
+      }
+      ctx.globalAlpha = 1
     }
     // Every room carries its temperature as a column at its middle, with a tick at the temperature it is set to.
     function drawColumns() {
@@ -2042,9 +2529,9 @@
       const dot = (p, r) => { const q = P(p[0], p[1], h); ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, TAU); ctx.fillStyle = tone; ctx.fill() }
       // a bar, a long ceiling light or a rail that stands (below LG_HANG_M, since 0.43.0) on a stem from its floor up
       // to its height
-      if ((f.form === 'bar' || f.form === 'spots' || f.body) && !f.hang) line([[f.src[0], f.src[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.16 * a), 1)
-      if (f.form === 'bar' || f.body) line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
-      else if (f.form === 'spots') { line(f.heads.map(p => [p[0], p[1], h]), null, ink('text', 0.3 * a), 1); f.heads.forEach(p => dot(p, 2.5)) }
+      if ((f.a || f.heads) && !f.hang) line([[f.src[0], f.src[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.16 * a), 1)
+      if (f.a) line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
+      else if (f.heads) { line(f.heads.map(p => [p[0], p[1], h]), null, ink('text', 0.3 * a), 1); f.heads.forEach(p => dot(p, 2.5)) }
       else if (f.form === 'floor') { line([[f.base[0], f.base[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.3 * a), 1); dot(f.src, 3) }
       else return false
       return true
@@ -2053,9 +2540,8 @@
     // the form of the lamp since 0.42.0: three glows along a bar, a small one under every spot).
     function storeyGlow(n, c, z, a) {
       for (const s of lgSpots(n)) {
-        const p = P(s[0], s[1], z + ZF), r = s[2] * p[2], glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-        glow.addColorStop(0, rgba(c, 0.42 * a)); glow.addColorStop(1, rgba(c, 0))
-        ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); ctx.fillStyle = glow; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore()
+        const p = P(s[0], s[1], z + ZF), r = s[2] * p[2]
+        ctx.save(); ctx.translate(p[0], p[1]); ctx.scale(1, sel); halo(c, [0, 0], r, 0.42 * a); ctx.restore()
       }
     }
     // One of the other floors while they are apart: floor, light, low walls, lines, devices, names.
@@ -2083,10 +2569,16 @@
           trace([[pts[i - 1][0], pts[i - 1][1], z], [pts[i][0], pts[i][1], z], [pts[i][0], pts[i][1], z + h], [pts[i - 1][0], pts[i - 1][1], z + h]], null, true)
           ctx.fillStyle = ink(tone, (hot ? 0.1 : 0.06) * a); ctx.fill()
         }
-        if (!hot) ctx.setLineDash([4, 4])
-        for (const pts of g.lines) line(pts, z + h, ink(tone, (hot ? 0.6 : 0.34) * a), 1)
-        ctx.setLineDash([])
+        for (const pts of g.lines) (hot ? line : dashed)(pts, z + h, ink(tone, (hot ? 0.6 : 0.34) * a), 1)
       }
+      // its decks and stairs in outline
+      for (const poly of g.decks) { trace(poly, z, true); ctx.fillStyle = ink(tone, 0.03 * a); ctx.fill(); ctx.strokeStyle = ink(tone, (hot ? 0.4 : 0.22) * a); ctx.lineWidth = 1; ctx.stroke() }
+      ctx.beginPath()
+      for (const w of g.stairs) for (let i = 0; i <= w.steps; i++) {
+        const l = w.pt(i / w.steps, -1), r = w.pt(i / w.steps, 1), p = P(l[0], l[1], z + h * i / w.steps), q = P(r[0], r[1], z + h * i / w.steps)
+        ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1])
+      }
+      ctx.strokeStyle = ink(tone, (hot ? 0.4 : 0.24) * a); ctx.lineWidth = 1; ctx.stroke()
       drawThings(g.id, z, h / H, (hot ? 0.8 : 0.55) * a)
       ctx.beginPath()
       for (const s of S.idle) {
@@ -2107,15 +2599,14 @@
     }
     // Draw the other floors of one side (see above).
     function drawGhosts(side) {
+      if (compact) return
       const chosen = boomGoal ? M.floors[floorPick] : null, apart = boom > 0.02
       for (const g of M.ghosts) {
         if ((g.z > 0 ? 1 : -1) !== side) continue
         const hot = !!chosen && chosen.id === g.id, tone = hot ? 'accent-text' : 'text', f = M.floors.find(o => o.id === g.id)
         if (apart && f) drawStorey(g, subOf(f), hot)
         // a floor that is not pointed at is drawn in dashes – the one shown and the one pointed at in full lines
-        if (!hot) ctx.setLineDash([4, 4])
-        for (const pts of g.lines) line(pts, g.z, ink(tone, mix(0.16, hot ? 0.85 : 0.4, boom)), hot ? 1.5 : 1)
-        ctx.setLineDash([])
+        for (const pts of g.lines) (hot ? line : dashed)(pts, g.z, ink(tone, mix(0.16, hot ? 0.85 : 0.4, boom)), hot ? 1.5 : 1)
         if (!g.lines.length) continue
         const p = P(g.lines[0][0][0], g.lines[0][0][1], g.z)
         ctx.fillStyle = ink(hot ? 'text' : 'muted', mix(0.5, 1, boom)); ctx.fillText(g.name, p[0], p[1] - 10)
@@ -2131,7 +2622,7 @@
        in): the scene is built for it and the floors close again around it. */
     // Pull the floors apart, or let them close again.
     function explode(on) {
-      if (!M || M.floors.length < 2 || !!boomGoal === !!on) return
+      if (!M || compact || M.floors.length < 2 || !!boomGoal === !!on) return
       boomGoal = on ? 1 : 0
       if (on) { floorPick = Math.max(0, M.floors.indexOf(M.floor)); if (st.sel) select(null); M.floors.forEach(f => { if (f !== M.floor) subOf(f) }) }
       el.classList.toggle('sp-apart', !!on)
@@ -2149,7 +2640,7 @@
     function openFloor() {
       const f = M.floors[floorPick]
       if (f && f !== M.floor) {
-        lift -= ((f.level || 0) - (M.floor.level || 0)) * (STOREY + boom * SPREAD)
+        if (!compact) lift -= ((f.level || 0) - (M.floor.level || 0)) * (STOREY + boom * SPREAD)
         // the models of the other floors stay as they are, and the floor left behind becomes one of them
         const keep = subs, old = M
         st.floorId = f.id; st.sel = null
@@ -2194,7 +2685,7 @@
     // Build the models of the other floors ahead, one in each quiet moment (since 0.42.0): pulling the floors apart and
     // the lines of a satellite to another floor then find them ready instead of building all of them in one frame.
     function rgWarm() {
-      if (rgWarmT || !alive || !M || M.floors.length < 2) return
+      if (rgWarmT || compact || !alive || !M || M.floors.length < 2) return
       // (a plain timer: Safari has no idle callback, and test_compat bans its name)
       const later = fn => setTimeout(fn, 1500)
       // one floor per quiet moment, then the next
@@ -2213,132 +2704,257 @@
 
     /* ----- drawing: devices and hubs */
     const active = d => { const c = HO.devClass(d); return !!c && c !== 'off' }
-    // One device as a dot on its stem: green while it is active, a lamp in its light, grey without contact.
-    function drawDot(x, y, zb, z, d, chosen, now) {
-      const lamp = d.kind === 'light' ? lampOn(d) : null, p = P(x, y, z), on = d.kind === 'light' ? !!lamp : d.online && active(d)
-      line([[x, y, zb], [x, y, z]], null, ink('text', 0.18), 1)
-      const cols = lamp ? HO.lightColors(lamp) : []
-      ctx.beginPath(); ctx.arc(p[0], p[1], on ? 4.5 : 3.5, 0, TAU)
-      if (!d.online) { ctx.strokeStyle = ink('muted', 0.8); ctx.lineWidth = 1.5; ctx.stroke() }
-      else { ctx.fillStyle = cols.length ? rgba(cols[0], 1) : on ? ink('ok', 1) : ink('accent-text', 0.85); ctx.fill() }
-      if (on && d.kind === 'media' && d.playing && !REDUCED) {
-        for (let k = 0; k < 2; k++) { const f = (now / 1800 + k * 0.5) % 1; disc(x, y, zb, 0.3 + f * 1.4); ctx.strokeStyle = ink('ok', 0.5 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
-      }
-      if (!chosen) return
-      ctx.beginPath(); ctx.arc(p[0], p[1], 10 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
+    // The ring around what is chosen.
+    function chosenRing(p, r, now) {
+      ctx.beginPath(); ctx.arc(p[0], p[1], r + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
       ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
     }
-    /* A lamp as what it is (since 0.42.0; before, a dot on a stem like every device): a pendant on its cord, a ceiling
-       light as a flat disc, a floor lamp on its foot and pole, a light bar as a line of light along its length, a rail
-       with its spots – in the colours it shines while on, plain while off, grey without contact. Whatever hangs below
-       the ceiling hangs on a cord; since 0.43.0 a lamp below LG_HANG_M stands on a stem from the floor instead, and a
-       bar, a long ceiling light and a rail are as long and as thick as their symbols. In the mode "Lampen ausrichten"
-       every lamp is marked; the one chosen shows its way from floor to ceiling. */
+    // An icon of the interface in the middle of (x, y), `size` pixels wide.
+    function glyph(name, x, y, size, color) {
+      const path = HO.glyphPath && (HO.glyphPath(name) || HO.glyphPath('device'))
+      if (!path) return
+      ctx.save(); ctx.translate(x - size / 2, y - size / 2); ctx.scale(size / 24, size / 24)
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(path); ctx.restore()
+    }
+    /* The marks of a device or a group (as in the floor plan, at the same corners): lock top left, weak battery top right,
+       no contact, fault or alarm bottom right. Worked out with every refresh (`markUp`), not in every frame. */
+    function markUp(n) {
+      const rows = n.hub ? [] : n.group ? n.rows : [n.d], fault = d => d.alarm || (d.errors && d.errors.length) || (HO.alerts && HO.alerts.issues(d).length)
+      const offline = rows.some(d => !d.online), bad = rows.some(d => d.online && fault(d))
+      n.marks = { lock: !n.group && !!rows.length && !!rows[0].locked, battery: rows.some(HO.lowBattery), offline, fault: bad, alarm: rows.some(d => d.alarm) }
+      if (!n.marks.lock && !n.marks.battery && !offline && !bad) n.marks = null
+    }
+    // Draw them around p, `e` pixels from its middle.
+    function drawMarks2(n, p, e, now) {
+      const m = n.marks, r = 5.5 * unit
+      if (!m) return
+      // one mark: a small disc with its sign
+      const at = (sx, sy, tone, sign) => {
+        const x = p[0] + sx * e, y = p[1] + sy * e
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = tone; ctx.fill(); ctx.strokeStyle = ink('bg-2', 0.95); ctx.lineWidth = 1; ctx.stroke()
+        ctx.beginPath(); sign(x, y, r); ctx.lineWidth = 1.2 * unit; ctx.lineCap = 'round'; ctx.stroke()
+      }
+      if (m.lock) at(-1, -1, ink('card-3', 1), (x, y, q) => { ctx.rect(x - q * 0.42, y - q * 0.08, q * 0.84, q * 0.52); ctx.moveTo(x - q * 0.24, y - q * 0.08); ctx.arc(x, y - q * 0.2, q * 0.24, Math.PI, 0); ctx.strokeStyle = ink('text', 1) })
+      if (m.battery) at(1, -1, ink('warn', 1), (x, y, q) => { ctx.rect(x - q * 0.5, y - q * 0.28, q * 0.8, q * 0.56); ctx.moveTo(x + q * 0.5, y - q * 0.1); ctx.lineTo(x + q * 0.5, y + q * 0.1); ctx.strokeStyle = ink('bg', 1) })
+      if (m.offline) at(m.fault ? -1 : 1, 1, ink('bad', 1), (x, y, q) => { ctx.moveTo(x - q * 0.36, y - q * 0.36); ctx.lineTo(x + q * 0.36, y + q * 0.36); ctx.moveTo(x + q * 0.36, y - q * 0.36); ctx.lineTo(x - q * 0.36, y + q * 0.36); ctx.strokeStyle = ink('text', 1) })
+      if (m.fault) at(1, 1, ink('warn', m.alarm && !REDUCED ? 0.7 + 0.3 * Math.sin(now / 190) : 1), (x, y, q) => { ctx.moveTo(x, y - q * 0.48); ctx.lineTo(x, y + q * 0.1); ctx.moveTo(x, y + q * 0.46); ctx.lineTo(x, y + q * 0.47); ctx.strokeStyle = ink('bg', 1) })
+    }
+    // The name of a node under it: always for the one under the pointer; with `names` for all, once the eye is near
+    // (compact: always).
+    function nameTag(n, text, p, below) {
+      const a = n === hover && !compact ? 1 : st.names ? (compact ? 1 : close) * (1 - boom) : 0
+      if (a < 0.02 || !text) return
+      if (n.wideOf !== text || n.wideIn !== family) { n.wideOf = text; n.wideIn = family; n.wide = ctx.measureText(text).width / 2 + 3 }
+      nameList.push({ n, text, x: p[0], y: p[1] + below, a, first: n === hover })
+    }
+    const nameList = []      // the names of this frame
+    // Write the names of this frame, none over another: the one under the pointer first, then the ones shown before (so
+    // that they do not take turns while the scene moves), a name without room is left out.
+    function writeNames() {
+      nameList.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || (b.n.named ? 1 : 0) - (a.n.named ? 1 : 0))
+      if (!nameList.length) return
+      // the names of the rooms (drawLabels) keep their place
+      const set = M.faces.filter(f => f.key).map(f => { const p = labelAt(f); return { x: p[0], y: p[1] - 28, w: f.name.length * 4.6 + 4, h: 24 } })
+      for (const t of nameList) {
+        const w = t.n.wide
+        if (compact) t.x = clamp(t.x, w, Math.max(w, W - w))
+        t.n.named = t.first || !set.some(o => Math.abs(o.x - t.x) < o.w + w && Math.abs(o.y - t.y) < o.h)
+        if (!t.n.named) continue
+        set.push({ x: t.x, y: t.y, w, h: 14 })
+        ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = ink('bg', 0.7 * t.a); ctx.strokeText(t.text, t.x, t.y)
+        ctx.fillStyle = ink(t.first ? 'text' : 'text-2', 0.95 * t.a); ctx.fillText(t.text, t.x, t.y)
+      }
+      nameList.length = 0
+    }
+    // How far a node has opened from its dot to its glyph (0…1): near the eye, chosen or under the pointer; it eases.
+    function openness(n, chosen) {
+      const want = chosen || n === hover ? 1 : close
+      n.open = n.open == null || REDUCED ? want : mix(n.open, want, 0.22)
+      if (Math.abs(n.open - want) < 0.01) n.open = want; else dirty = true
+      return n.open
+    }
+    // The glyph node: a small dark disc with a thin rim in the colour of the state and the icon in it (`o` = how far it
+    // has opened from the dot `r0`). Returns its radius.
+    function glyphNode(p, o, r0, name, tone, on, dashed) {
+      const r = mix(r0, 11 * Math.max(unit, 0.8), o)
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.fillStyle = ink('bg', 0.92 * o); ctx.fill()
+      if (dashed) ctx.setLineDash([3, 3])
+      ctx.strokeStyle = tone; ctx.lineWidth = on ? 1.75 : 1.25; ctx.stroke()
+      if (dashed) ctx.setLineDash([])
+      if (o > 0.3) glyph(name, p[0], p[1], r * 1.22, ink('text', 0.95 * (o - 0.3) / 0.7))
+      return r
+    }
+    // One device on its stem: a dot at rest – green while it is active, a lamp in its light, grey without contact –, its
+    // glyph node from near, chosen or under the pointer. One with a plan symbol keeps the dot: its body says what it is.
+    function drawDot(n, chosen, now) {
+      const d = n.d, lamp = d.kind === 'light' ? lampOn(d) : null, p = P(n.x, n.y, n.z), on = d.kind === 'light' ? !!lamp : d.online && active(d)
+      line([[n.x, n.y, n.zb], [n.x, n.y, n.z]], null, ink('text', 0.18), 1)
+      const cols = lamp ? HO.lightColors(lamp) : [], o = n.thing ? 0 : openness(n, chosen)
+      const tone = !d.online ? ink('muted', 0.8) : cols.length ? rgba(cols[0], 1) : on ? ink('ok', 1) : ink('accent-text', 0.85)
+      let r = (on ? 4.5 : 3.5) * unit
+      if (o > 0.02) r = glyphNode(p, o, r, d.kind, tone, on)
+      if (o < 0.98) {
+        ctx.beginPath(); ctx.arc(p[0], p[1], (on ? 4.5 : 3.5) * unit, 0, TAU); ctx.globalAlpha = fresh * (1 - o)
+        if (!d.online) { ctx.strokeStyle = tone; ctx.lineWidth = 1.5; ctx.stroke() } else { ctx.fillStyle = tone; ctx.fill() }
+        ctx.globalAlpha = fresh
+      }
+      drawMarks2(n, p, mix(8 * unit, r * 0.8 + 2, o), now)
+      nameTag(n, d.name, p, r + 9)
+      if (chosen) chosenRing(p, o ? r + 4 : 10, now)
+    }
+    // A bulb: the point a lamp shines from – filled in its colour, an empty ring while it is off.
+    function drawBulb(b, zb, tone, rim, a) {
+      const p = P(b.p[0], b.p[1], zb + b.z), r = clamp(b.r * p[2] * 0.42, 2.2, tone ? 6.5 : 5) * unit
+      ctx.beginPath(); ctx.arc(p[0], p[1], tone ? r : r * 0.8, 0, TAU)
+      ctx.fillStyle = tone ? rgba(tone, a == null ? 1 : a) : ink('bg', 0.9); ctx.fill()
+      if (!tone) { ctx.strokeStyle = rim; ctx.lineWidth = 1.25; ctx.stroke() }
+    }
+    /* A lamp as what it is: the fixture of the library in the dark of the scene with a thin rim, and the bulb it shines
+       from in the colour it shines right now – empty while off, grey without contact; only a line of light shines along
+       its line. What hangs below the ceiling hangs on a cord, what stands on furniture has a stem from the floor. A group
+       drawn with a lamp is such a fixture too: its outlets take the colours of its members that are on in turn. In the
+       mode "Höhen einstellen" drawHeights marks it. */
     function lgDrawLamp(n, chosen, now) {
-      const d = n.d, f = n.lg, lamp = lampOn(d), cols = lamp ? HO.lightColors(lamp) : [], z = n.z, zb = n.zb
-      const fill = i => !d.online ? ink('bg', 0.85) : cols.length ? rgba(cols[Math.min(i, cols.length - 1)], 1) : ink('bg', 0.9)
-      const rim = !d.online ? ink('muted', 0.8) : ink('text', lamp ? 0.4 : 0.6)
-      // (since 0.43.0 only a lamp that hangs has a cord; one that stands has a stem from the floor up to its height)
-      const cord = p => { if (f.hang && zb + H - z > 0.12) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
-      const flat = (p, r, i) => { disc(p[0], p[1], z, r); ctx.fillStyle = fill(i); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
-      // a line of light lying flat at its height, as long and as thick as its symbol in the plan (since 0.43.0; before
-      // a stroke of at most 10 px), in its colours along it
-      const slot = () => {
-        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), paint = cols.length > 1 && d.online ? lgPaint(ctx, cols, a, b, d.light && d.light.gmode) : fill(0)
+      const f = n.lg, z = n.z, zb = n.zb, rows = n.group ? n.rows : [n.d], online = rows.some(d => d.online), shine = rows.map(lampOn).filter(Boolean)
+      const cols = online ? [].concat.apply([], shine.map(d => HO.lightColors(d))).slice(0, 8) : [], lit = shine.length > 0
+      const rim = !online ? ink('muted', 0.8) : ink('text', lit ? 0.4 : 0.6)
+      const cord = p => { if (f.hang && !f.corded && H - f.z > 0.2) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+      if (!f.hang && (f.form !== 'floor' || f.z - f.std / LG_ROOM_M * H > 0.05)) line([[f.src[0], f.src[1], zb], [f.src[0], f.src[1], z]], null, ink('text', 0.18), 1)
+      if (f.a) { cord(f.a); cord(f.b) } else if (f.heads) { cord(f.heads[0]); cord(f.heads[f.heads.length - 1]) } else cord(f.src)
+      if (f.solid && things) things.solid(f.solid, { z: zb, dark: true, rim })
+      if (f.a) {
+        // a line of light lying flat at its height, in its colours along it; never thinner than 2 px
+        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), d = rows[0]
+        const paint = cols.length > 1 ? lgPaint(ctx, cols, a, b, rows.length === 1 && d.light && d.light.gmode) : cols.length ? rgba(cols[0], 1) : ink('bg', 0.9)
         trace(f.body, z, true); ctx.fillStyle = paint; ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
-        // (far away or seen edge-on it never gets thinner than a line of 2 px)
         const s0 = P(f.side[0][0], f.side[0][1], z), s1 = P(f.side[1][0], f.side[1][1], z)
         if (Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) < 2) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = paint; ctx.lineWidth = 2; ctx.stroke() }
       }
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round'
-      if (!f.hang && f.form !== 'floor') line([[f.src[0], f.src[1], zb], [f.src[0], f.src[1], z]], null, ink('text', 0.18), 1)
-      if (f.form === 'floor') {
-        disc(f.base[0], f.base[1], zb + ZF, f.foot); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
-        line(roundPath([[f.base[0], f.base[1], zb], [f.base[0], f.base[1], zb + f.z * 0.72], [f.src[0], f.src[1], z]], 0.5), null, rim, 1.5)
-        flat(f.src, f.r, 0)
-      } else if (f.form === 'bar') {
-        cord(f.a); cord(f.b)
-        slot()
-      } else if (f.form === 'spots') {
-        const ends = [f.heads[0], f.heads[f.heads.length - 1]]
-        cord(ends[0]); cord(ends[1])
-        // the rail as thick as in the plan, the heads as large (before 0.43.0 a 2 px line and heads of 0.8)
-        trace(f.rail, z, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
-        f.heads.forEach((p, i) => flat(p, f.r, i))
-      } else {
-        cord(f.src)
-        if (f.form === 'ceiling' && f.body) slot()
-        else if (f.form === 'ceiling') flat(f.src, f.r, 0)
-        else {
-          // a pendant: a small shade and the bulb under it
-          disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
-          const p = P(f.src[0], f.src[1], z)
-          ctx.beginPath(); ctx.arc(p[0], p[1], lamp ? 4.5 : 3.5, 0, TAU)
-          ctx.fillStyle = fill(0); ctx.fill()
-          if (!cols.length) { ctx.strokeStyle = rim; ctx.lineWidth = 1.5; ctx.stroke() }
-        }
-      }
+      // a pendant without a fixture of the library: a small shade over its bulb
+      if (!f.solid && !f.a) { disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
+      for (const b of f.bulbs) drawBulb(b, zb, cols.length ? cols[b.j % cols.length] : null, rim)
       const p = P(f.src[0], f.src[1], z)
-      if (lgMode) {
-        const pick = n.id === lgPick
-        if (pick) {
-          const foot = P(f.src[0], f.src[1], zb), top = P(f.src[0], f.src[1], zb + H)
-          ctx.beginPath(); ctx.moveTo(foot[0], foot[1]); ctx.lineTo(top[0], top[1]); ctx.strokeStyle = ink('accent-text', 0.45); ctx.lineWidth = 1; ctx.stroke()
-          for (const q of [foot, top]) { ctx.beginPath(); ctx.moveTo(q[0] - 6, q[1]); ctx.lineTo(q[0] + 6, q[1]); ctx.stroke() }
-        }
-        if (!pick) ctx.setLineDash([3, 3])
-        ctx.beginPath(); ctx.arc(p[0], p[1], pick ? 15 : 12, 0, TAU); ctx.strokeStyle = ink('accent-text', pick ? 0.95 : 0.6); ctx.lineWidth = 1.5; ctx.stroke()
-        ctx.setLineDash([])
-        return
-      }
-      if (!chosen) return
-      ctx.beginPath(); ctx.arc(p[0], p[1], 10 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU)
-      ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
+      if (lgMode) return
+      // beside a group its number – next to the outlet furthest right on the screen
+      const edge = n.group || n.marks ? besideOf(f, zb) : p
+      if (n.group) groupCount(n, edge, 9 * unit, chosen)
+      drawMarks2(n, n.group ? edge : p, 9 * unit, now)
+      nameTag(n, n.group ? n.group.name || 'Gruppe' : n.d.name, p, 16)
+      if (chosen) chosenRing(p, 10, now)
     }
-    // A group is one symbol (since 0.40.2; before, its members stood around a knot and took much room): a diamond on
-    // its stem with the number of its members – green while one of them is active, in the light of its lamp, grey
-    // when none has contact. Who is in it stands in the readout. Its lamps count as on the way their light does
-    // (`lampOn`, since 0.41.0): the symbol changes together with the light, when the dot of the command arrives.
+    // The end of a fixture that lies furthest right on the canvas.
+    function besideOf(f, zb) {
+      let best = null
+      for (const q of f.a ? [f.a, f.b] : f.bulbs.map(b => b.p)) { const p = P(q[0], q[1], zb + f.z); if (!best || p[0] > best[0]) best = p }
+      return best
+    }
+    // The number of the members of a group, right of p.
+    function groupCount(n, p, off, chosen) {
+      ctx.textAlign = 'left'; ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(String(n.rows.length), p[0] + off, p[1]); ctx.textAlign = 'center'
+    }
+    /* A group is one symbol with the number of its members beside it: a diamond on its stem – green while one of them is
+       active, in the light of its lamp, grey when none has contact –, with a kind icon the diamond carries that glyph;
+       with a plan symbol it is that fixture (lgDrawLamp) or that body with its state above it. Who is in it stands in the
+       readout. Its lamps count as on the way their light does (`lampOn`). */
     function drawGroup(n, chosen, now) {
-      const k = P(n.x, n.y, n.z), up = n.rows.filter(d => d.online), on = up.filter(d => d.kind !== 'light' && active(d))
-      const lamp = n.rows.map(lampOn).find(Boolean), cols = lamp ? HO.lightColors(lamp) : []
-      line([[n.x, n.y, n.zb], [n.x, n.y, n.z]], null, ink('text', 0.18), 1)
+      if (n.lg) return lgDrawLamp(n, chosen, now)
+      const k = P(n.x, n.y, n.z), up = n.rows.filter(d => d.online), on = up.some(d => d.kind !== 'light' && active(d))
+      const lamp = n.rows.map(lampOn).find(Boolean), cols = lamp ? HO.lightColors(lamp) : [], icon = n.group.icon && !n.thing ? n.group.icon : ''
+      const tone = cols.length ? rgba(cols[0], 1) : on || lamp ? ink('ok', 1) : null, rim = ink(up.length ? 'accent-text' : 'muted', 0.95), s = (icon ? 9 : 5.5) * unit
+      if (!n.thing) line([[n.x, n.y, n.zb], [n.x, n.y, n.z]], null, ink('text', 0.18), 1)
       ctx.save(); ctx.translate(k[0], k[1]); ctx.rotate(Math.PI / 4)
-      ctx.fillStyle = cols.length ? rgba(cols[0], 1) : on.length || lamp ? ink('ok', 1) : ink('bg', 1)
-      ctx.strokeStyle = ink(up.length ? 'accent-text' : 'muted', 0.95); ctx.lineWidth = 1.5; ctx.lineJoin = 'round'
-      ctx.beginPath(); ctx.rect(-5.5, -5.5, 11, 11); ctx.fill(); ctx.stroke(); ctx.restore()
-      ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(String(n.rows.length), k[0] + 15, k[1])
-      if (!chosen) return
-      ctx.beginPath(); ctx.arc(k[0], k[1], 12 + (REDUCED ? 0 : Math.sin(now / 300)), 0, TAU); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
+      ctx.fillStyle = icon ? ink('bg', 0.92) : tone || ink('bg', 1)
+      ctx.strokeStyle = icon && tone ? tone : rim; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'
+      ctx.beginPath(); ctx.rect(-s, -s, 2 * s, 2 * s); ctx.fill(); ctx.stroke(); ctx.restore()
+      if (icon) glyph(icon, k[0], k[1], 14 * unit, cols.length ? tone : ink('text', 0.95))
+      groupCount(n, k, s * 1.42 + 5, chosen)
+      drawMarks2(n, k, s + 6 * unit, now)
+      nameTag(n, n.group.name || 'Gruppe', k, s * 1.42 + 9)
+      if (chosen) chosenRing(k, s * 1.42 + 5, now)
     }
     // A hub: the box of a plugin is a low cylinder, ComfyOS a cube – calm shapes with a soft glow on top while the
     // connection stands, grey without it. Its name stands below. The hubs of a group are one such shape with a second
     // ring around its middle and the name of the group (or how many hubs it holds).
     function drawHub(n, chosen, now) {
-      const d = n.d, up = hubUp(n), tone = up ? 'accent-text' : 'muted', beat = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now / 900 + n.x)
+      const zb = n.zb + n.up, d = n.d, up = hubUp(n), tone = up ? 'accent-text' : 'muted', beat = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now / 900 + n.x)
       ctx.lineJoin = 'round'
-      if (up && !REDUCED) { const f = (now / 3200 + n.x * 0.1) % 1; disc(n.x, n.y, n.zb, 0.6 + f * 1.3); ctx.strokeStyle = ink(tone, 0.35 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
+      if (n.up) line([[n.x, n.y, n.zb], [n.x, n.y, zb]], null, ink(tone, 0.5), 1.5)     // raised: its lines end below it
+      if (up && !REDUCED) { const f = (now / 3200 + n.x * 0.1) % 1; disc(n.x, n.y, zb, 0.6 + f * 1.3); ctx.strokeStyle = ink(tone, 0.35 * (1 - f)); ctx.lineWidth = 1; ctx.stroke() }
       if (d.core) {
         const c = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(q => [n.x + q[0], n.y + q[1]])
-        trace(c, n.zb, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = ink(tone, 0.5); ctx.lineWidth = 1; ctx.stroke()
-        for (const q of c) line([[q[0], q[1], n.zb], [q[0], q[1], n.z]], null, ink(tone, 0.7), 1.5)
+        trace(c, zb, true); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = ink(tone, 0.5); ctx.lineWidth = 1; ctx.stroke()
+        for (const q of c) line([[q[0], q[1], zb], [q[0], q[1], n.z]], null, ink(tone, 0.7), 1.5)
         trace(c, n.z, true); ctx.fillStyle = ink(tone, 0.2); ctx.fill(); ctx.strokeStyle = ink(tone, 0.95); ctx.lineWidth = 1.5; ctx.stroke()
         trace(c.map(q => [mix(n.x, q[0], 0.5), mix(n.y, q[1], 0.5)]), n.z, true); ctx.fillStyle = ink(tone, 0.25 + 0.5 * beat); ctx.fill()
       } else {
-        disc(n.x, n.y, n.zb, 0.55); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = ink(tone, 0.5); ctx.lineWidth = 1; ctx.stroke()
-        const l = P(n.x - 0.55 * cyaw, n.y + 0.55 * syaw, n.zb), r = P(n.x + 0.55 * cyaw, n.y - 0.55 * syaw, n.zb)
+        disc(n.x, n.y, zb, 0.55); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = ink(tone, 0.5); ctx.lineWidth = 1; ctx.stroke()
+        const l = P(n.x - 0.55 * cyaw, n.y + 0.55 * syaw, zb), r = P(n.x + 0.55 * cyaw, n.y - 0.55 * syaw, zb)
         const lt = P(n.x - 0.55 * cyaw, n.y + 0.55 * syaw, n.z), rt = P(n.x + 0.55 * cyaw, n.y - 0.55 * syaw, n.z)
         ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(lt[0], lt[1]); ctx.moveTo(r[0], r[1]); ctx.lineTo(rt[0], rt[1])
         ctx.strokeStyle = ink(tone, 0.7); ctx.lineWidth = 1.5; ctx.stroke()
-        if (n.stack) { disc(n.x, n.y, (n.zb + n.z) / 2, 0.55); ctx.strokeStyle = ink(tone, 0.7); ctx.lineWidth = 1; ctx.stroke() }
+        if (n.stack) { disc(n.x, n.y, (zb + n.z) / 2, 0.55); ctx.strokeStyle = ink(tone, 0.7); ctx.lineWidth = 1; ctx.stroke() }
         disc(n.x, n.y, n.z, 0.55); ctx.fillStyle = ink(tone, 0.18); ctx.fill(); ctx.strokeStyle = ink(tone, 0.95); ctx.lineWidth = 1.5; ctx.stroke()
         disc(n.x, n.y, n.z, 0.2); ctx.fillStyle = ink(tone, 0.25 + 0.5 * beat); ctx.fill()
       }
-      const p = P(n.x, n.y, n.zb)
-      ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(hubName(n), p[0], p[1] + 16)
+      const p = P(n.x, n.y, zb)
+      if (!compact || st.names) { ctx.fillStyle = ink(chosen ? 'text' : 'text-2', 0.95); ctx.fillText(hubName(n), p[0], p[1] + 16) }
       if (!chosen) return
       const t = P(n.x, n.y, n.z)
       ctx.beginPath(); ctx.arc(t[0], t[1], 16, 0, TAU); ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 1.5; ctx.stroke()
+    }
+    // The icon of the kind of an Objekt (floorplan.js LOAD_KINDS), when it has none of its own.
+    const LOAD_ICON = { candles: 'flame', heater: 'flame', radio: 'media', tv: 'media', fan: 'switch', appliance: 'switch' }
+    // What the Objekte show beyond their bodies: the bulbs of those that give light, their glyph from near or under the
+    // pointer (one with a plan symbol says what it is by itself), their name.
+    function drawLoads(now) {
+      for (const n of M.shines) {
+        const m = glows[n.id], a = m && m.draw ? Math.min(1, m.now * 1.4) : 0
+        // (a fire seen from behind its chimney only glows)
+        if (n.front && P(n.x + n.front[0], n.y + n.front[1], 0)[1] < P(n.x, n.y, 0)[1]) continue
+        const s = n.lg.a ? n.lg : n.lg.bar
+        if (n.tank) continue     // (the library lights its lid)
+        if (s) {
+          const p = P(s.a[0], s.a[1], n.z), q = P(s.b[0], s.b[1], n.z)
+          if (a > 0.03) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineCap = 'round'; ctx.strokeStyle = rgba(m.draw[0], a); ctx.lineWidth = clamp(s.r * p[2], 2, 7); ctx.stroke() }
+        } else for (const b of n.lg.bulbs) drawBulb(b, 0, a > 0.03 ? m.draw[b.j % m.draw.length] : null, ink('text', 0.45), a)
+      }
+      for (const t of M.things) {
+        if (t.floor !== M.floor.id || t.source !== 'load') continue
+        const f = t.fix
+        if (f && f.hang && !f.corded && H - f.z > 0.2) for (const p of f.a ? [f.a, f.b] : [f.src]) line([[p[0], p[1], H], [p[0], p[1], f.z]], null, ink('text', 0.2), 1)
+        const d = t.device && M.rowById[t.device], p = P(t.x, t.y, Math.min(t.top + 0.45, 3.1)), chosen = !!st.sel && st.sel.id === t.id
+        const o = t.key ? 0 : openness(t, chosen)
+        if (o > 0.02) {
+          const on = !!d && d.online && d.on === true, name = t.load && HO.iconPaths[t.load.icon] ? t.load.icon : LOAD_ICON[t.kind] || 'light'
+          if (t.note) p[0] += 12
+          glyphNode(p, o, 3.5, name, !d ? ink('muted', 0.8) : !d.online ? ink('muted', 0.8) : on ? ink('ok', 1) : ink('accent-text', 0.85), on, !d)
+        }
+        if (t.name) nameTag(t, t.name, P(t.x, t.y, t.lift), 12)
+      }
+    }
+    // Sound waves on the floor around what plays: speakers and their further parts, groups with one, radios and TVs among
+    // the Objekte – wider and stronger the louder it is; still rings with "reduce motion".
+    function drawSounds(now) {
+      if (!effectsOn()) return
+      for (const u of M.sounds || []) for (let k = 0; k < 2; k++) {
+        const f = REDUCED ? 0.35 + 0.3 * k : (now / 1800 + k * 0.5) % 1
+        disc(u.x, u.y, u.z, 0.3 + f * (0.9 + 0.9 * u.level)); ctx.strokeStyle = ink('ok', (0.3 + 0.35 * u.level) * (1 - f)); ctx.lineWidth = 1; ctx.stroke()
+      }
+    }
+    // Who plays right now (HO.floorplan.soundOf), with every refresh: M.sounds [{x, y, z, level}].
+    function buildSounds() {
+      const of = d => HO.floorplan.soundOf ? HO.floorplan.soundOf(d, M.rowById) : { plays: false, level: 0.5 }
+      M.sounds = []
+      for (const n of M.list) {
+        if (n.hub || n.zb) continue
+        const loud = (n.group ? n.rows : [n.d]).map(of).filter(x => x.plays).map(x => x.level)
+        if (loud.length) M.sounds.push({ x: n.x, y: n.y, z: n.thing ? n.thing.lift : n.lg || heightOf(n.at && heightEntry(st, n.at.f, n.at.list, n.at.id, n.at.q)) == null ? 0 : n.z, level: Math.max.apply(null, loud) })
+      }
+      for (const t of M.things) {
+        const d = t.floor === M.floor.id && t.source === 'load' && (t.kind === 'radio' || t.kind === 'tv') && M.rowById[t.device]
+        if (d && d.online && d.on === true) M.sounds.push({ x: t.x, y: t.y, z: t.lift, level: 0.5 })
+      }
     }
     // Devices, groups and hubs, the far ones first.
     function drawNodes(now) {
@@ -2349,8 +2965,10 @@
         if (n.hub) drawHub(n, n === chosen, now)
         else if (n.group) drawGroup(n, n === chosen, now)
         else if (n.lg) lgDrawLamp(n, n === chosen, now)
-        else drawDot(n.x, n.y, n.zb, n.z, n.d, n === chosen, now)
+        else drawDot(n, n === chosen, now)
       })
+      drawLoads(now)
+      if (lgMode) { nameList.length = 0; drawHeights() } else writeNames()
     }
 
     /* ----- drawing: data lines and what travels on them */
@@ -2409,7 +3027,7 @@
         ctx.beginPath(); ctx.arc(p[0], p[1], 8, 0, TAU); ctx.fillStyle = ink(k.tone, 0.18); ctx.fill()
       }
       for (let i = pulses.length - 1; i >= 0; i--) {
-        const u = pulses[i], f = (now - u.at) / 900
+        const u = pulses[i], f = Math.max(0, now - u.at) / 900     // (the clock of the frame may lie before the event)
         if (f >= 1) { pulses.splice(i, 1); continue }
         const p = P(u.x, u.y, u.z)
         ctx.beginPath(); ctx.arc(p[0], p[1], 5 + f * 20, 0, TAU); ctx.strokeStyle = ink(u.tone, 0.9 * (1 - f)); ctx.lineWidth = 1.5; ctx.stroke()
@@ -2421,7 +3039,7 @@
        (drawMarks). So the ring fills with the day. Without motion, and on economical devices, only the ember appears. */
     // An event at a node: send its comet on the way.
     function comet(n, tone) {
-      if (!n || document.hidden || comets.length > 12) return
+      if (!n || !st.ring || paused || document.hidden || comets.length > 12) return
       const date = new Date(), hour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
       if (REDUCED || low) land(hour, tone)
       else { const s = lgSrc(n); comets.push({ x: s[0], y: s[1], z: n.z, hour, at: performance.now(), tone }) }
@@ -2453,6 +3071,7 @@
        and where their devices stand in the plan). Nothing is shown for a floor where all is quiet. */
     // Write the figures of the floors (only when they changed).
     function drawTags() {
+      if (compact) return
       const html = (M ? M.floors : []).map(f => {
         const here = {}
         Object.keys(f.devices || {}).forEach(id => { if (f.devices[id]) here[id] = 1 })
@@ -2547,7 +3166,7 @@
           if (k >= 0) { const t = (k + 1) / (ids.length + 1); x = mix(o.a[0], o.b[0], t); y = mix(o.a[1], o.b[1], t); dock = true }
         }
         // a lamp of its own at its light and its height, as buildNodes sets it – the line does not jump once the model is built
-        const fx = !g && !d.hub && d.kind === 'light' && !dock ? lgFixture(q, x, y) : null
+        const fx = !g && !d.hub && d.kind === 'light' && !dock && !emberKey(q.furniture) ? lgFixture(q, x, y) : null
         const h = g ? 1.3 : d.hub ? (d.core ? 0.9 : 0.6) : fx ? fx.z : HEIGHT[d.kind] || 1.1
         return { f, x: fx ? fx.src[0] : x, y: fx ? fx.src[1] : y, zb, z: zb + h }
       }
@@ -2583,6 +3202,7 @@
     // Bring the satellites up to date. While the same ones stand there, each button keeps its place in the page and
     // only its content changes – a figure that counts (the power drawn) must not replace the button under a finger.
     function drawSats() {
+      if (compact) return
       const chosen = selFact()
       const inner = f => `${HO.icon(f.icon, 'sm')}${f.value ? `<b>${HO.esc(f.value)}</b>` : ''}`
       const same = sats.children.length === st.facts.length && st.facts.every((f, i) => sats.children[i].dataset.spFact === f.id)
@@ -2723,11 +3343,13 @@
     // Move the camera towards its goal; after a while without a touch it drifts slowly around the home.
     function moveCamera(now, dt) {
       const k = REDUCED ? 1 : 1 - Math.pow(0.002, dt / 1000)
-      const idle = !REDUCED && now - touched >= 8000
+      const idle = !REDUCED && !compact && now - touched >= 8000
       if (idle) driftT += dt
       drift = idle ? Math.sin(driftT / 9000) * 0.14 : 0
       const wide = ovShown && !phone() ? Math.min(170, W * 0.14) : 0     // room for the readout – not for the caption of a satellite (since 0.42.0)
-      const before = cam.yaw + cam.el + cam.zoom + cam.tx + cam.ty + shift + boom + lift + fresh
+      const before = cam.yaw + cam.el + cam.zoom + cam.tx + cam.ty + shift + boom + lift + fresh + panel
+      panel = mix(panel, lgMode && phone() ? lgBox.clientHeight - 54 : 0, k)
+      if (panel < 0.5) panel = 0
       fresh = REDUCED || fresh > 0.998 ? 1 : mix(fresh, 1, 1 - Math.pow(0.03, dt / 1000))
       // apart, the eye rests at the middle of the stack and leans a little towards the floor pointed at
       const span = stack(), mid = (span.lo + span.hi) / 2
@@ -2736,7 +3358,7 @@
       if (Math.abs(boom - boomGoal) < 0.002) boom = boomGoal
       cam.yaw = mix(cam.yaw, goal.yaw + drift, k); cam.el = mix(cam.el, goal.el, k); cam.zoom = mix(cam.zoom, goal.zoom, k)
       cam.tx = mix(cam.tx, goal.tx, k); cam.ty = mix(cam.ty, goal.ty, k); shift = mix(shift, wide, k)
-      return Math.abs(cam.yaw + cam.el + cam.zoom + cam.tx + cam.ty + shift + boom + lift + fresh - before) > 0.0002
+      return Math.abs(cam.yaw + cam.el + cam.zoom + cam.tx + cam.ty + shift + boom + lift + fresh + panel - before) > 0.0002
     }
     // Draw one frame of the scene.
     function draw(now) {
@@ -2752,11 +3374,12 @@
       if (wx) wx.grid(0)         // the ground plane with its dots over the floors below it (since 0.43.0)
       if (wx) wx.back()          // what of the weather lies behind the home
       // on a floor just opened the light, the lines and the devices fade in while the walls grow (`fresh`)
-      drawFloors(); ctx.globalAlpha = fresh; drawLights(now); ctx.globalAlpha = 1
+      drawDecks(false); drawFloors(); drawHeat(now); ctx.globalAlpha = fresh; drawWells(); drawLights(now); ctx.globalAlpha = 1
       if (wx) wx.inside(fresh)   // sun, moon and sky through the windows
       if (wx) wx.grid(1)         // a cellar shown: the ground plane over its floors, under its walls (since 0.43.0)
-      drawWalls(); ctx.globalAlpha = fresh; drawThings(M.floor.id, 0, 1, 1); drawGlow(); drawOpenings(now); drawColumns(); drawWind(now)
-      drawTraces(now); drawNodes(now); drawTraffic(now)
+      // (the data lines lie on the floor: what stands there covers them)
+      drawWalls(); ctx.globalAlpha = fresh; drawDecks(true); drawTraces(now); drawSounds(now); drawStairs(); drawThings(M.floor.id, 0, 1, 1, now); drawGlow(); drawOpenings(now); drawColumns(); drawWind(now)
+      drawNodes(now); drawTraffic(now)
       ctx.globalAlpha = 1
       drawSpine(now); drawGhosts(1)
       if (wx) wx.front()         // what of the weather lies in front of the home and above it
@@ -2767,27 +3390,35 @@
     // The loop: every frame while the page is visible; half the frames on economical devices; with "reduce motion"
     // only when something changed.
     function tick(now) {
-      if (!alive) return
+      if (!alive || paused) return
       raf = requestAnimationFrame(tick)
       if (document.hidden || !W) return
       const dt = Math.min(100, now - last); last = now
       const moved = M ? moveCamera(now, dt) : false
+      if (compact && moved && Math.round(cam.yaw * 180 / Math.PI) !== turned) drawWindArrow()
       if (now > instAt) drawInst()
       // (no comets fly without motion; the weather stands then – only a preview chosen anew is drawn)
       if (REDUCED && !moved && !dirty && !packets.length && !pulses.length && !(wx && wx.stale())) return
       if (low && !dirty && now - lastDraw < 32) return
+      // a widget: half the frames while something moves, a quarter while the home is quiet
+      if (compact && now - lastDraw < (moved || dirty || packets.length || pulses.length ? 32 : 66)) return
       lastDraw = now; dirty = false
       rollFigure(dt)
       draw(now)
     }
 
     /* ----- HTML above the canvas: names of the rooms, instruments, readout */
+    // Where the name of a room stands on the canvas: at the top of its column.
+    function labelAt(f) {
+      const row = roomRow(f.key), t = row && row.temperature
+      return P(f.label[0], f.label[1], t != null ? clamp((t - 12) / 14, 0.08, 1) * H : 0.4)
+    }
     // The names of the rooms as buttons at their columns (they move with the camera): tapping one chooses the room.
     // The buttons are written anew only when their text changed (since 0.41.0; before, every live message replaced
     // them – a room name in the keyboard focus lost it, and a tap during the change went nowhere).
     function drawLabels(force) {
       if (!M) return
-      const sig = [cam.yaw, cam.el, cam.zoom, cam.tx, cam.ty, shift, W, Ht, boom, lift, fresh].map(v => v.toFixed(3)).join()
+      const sig = [cam.yaw, cam.el, cam.zoom, cam.tx, cam.ty, view.cx, view.cy, view.s, boom, lift, fresh].map(v => v.toFixed(3)).join()
       if (force || labels.childElementCount !== M.faces.filter(f => f.key).length) {
         const chosen = selFace()
         const html = M.faces.filter(f => f.key).map(f => {
@@ -2802,8 +3433,7 @@
       camSig = sig
       const keyed = M.faces.filter(f => f.key)
       for (let i = 0; i < labels.children.length; i++) {
-        const f = keyed[i], row = roomRow(f.key), t = row && row.temperature
-        const p = P(f.label[0], f.label[1], t != null ? clamp((t - 12) / 14, 0.08, 1) * H : 0.4)
+        const p = labelAt(keyed[i])
         labels.children[i].style.transform = `translate(${Math.round(p[0])}px, ${Math.round(p[1] - 10)}px) translate(-50%, -100%)`
       }
     }
@@ -2861,6 +3491,7 @@
     // draws most, its climate and its network; on the right the flows (one lights up while it runs) and the trace of
     // what just happened.
     function drawInst() {
+      if (compact) return
       const now = performance.now()
       instAt = now + 700
       if (!M) return
@@ -2911,6 +3542,8 @@
       } else if (d.control_item && d.kind !== 'light' && d.kind !== 'switch' && HO.caps.has(d, 'playing', true)) {
         act = `<button type="button" class="btn-icon sm ${d.playing ? 'on' : ''}" data-media-act="playing" data-on="${d.playing ? 0 : 1}" data-id="${id}" aria-pressed="${!!d.playing}"
           aria-label="${d.playing ? 'Pause' : 'Wiedergabe'}">${HO.icon(d.playing ? 'pause' : 'play', 'sm')}</button>`
+      } else if (d.control_item && d.kind === 'computer') {
+        act = HO.wakeBtn(d, 'btn-icon sm')     // it can only be woken
       } else if (d.control_item && (on || d.kind === 'light' || d.kind === 'switch')) {
         // (only what ComfyOS can switch, as on the tiles of the plan – a writable cap alone is no way to switch it)
         act = `<button type="button" class="btn-icon sm ${d.on ? 'on' : ''} ${d._busy ? 'busy' : ''}" data-lt-toggle="${id}" aria-pressed="${!!d.on}"
@@ -2977,6 +3610,7 @@
     // Show or hide the readout and remember where it stands (the leader line ends at its edge). A chosen satellite
     // shows its caption and – only once "Liste" is open – the readout (since 0.42.0, ovBrief).
     function drawRead() {
+      if (compact) return
       const fact = M && st.sel ? selFact() : null, brief = !!fact && !ovOpen(fact), was = document.activeElement
       const html = M && st.sel && !brief ? readHTML() : ''
       if (!html && st.sel && !brief) st.sel = null
@@ -3008,7 +3642,7 @@
        colour –, and closing it hands the focus back to the readout with the choice kept. */
     // Open the dialog of a device row (a hub only tells what it stands for). Returns the sheet if there is one.
     const openRow = d => !d ? null : d.hub ? HO.hubs.sheet(d) : opts.onDevice ? opts.onDevice(d) : null
-    // Open the dialog of what is chosen right now: true if there was one to open (none in "Lampen ausrichten" – its
+    // Open the dialog of what is chosen right now: true if there was one to open (none in "Höhen einstellen" – its
     // readout is hidden there, and Enter or a tap belongs to the lamps).
     function spOpen() {
       const s = st.sel
@@ -3029,7 +3663,7 @@
         if (!n || (n.hub && n.stack)) return false      // a stack of hubs: its readout lists them, each opens itself
         sheet = n.group ? (opts.onGroup ? opts.onGroup(n.group) : null) : openRow(n.d)
       }
-      spBack(sheet)
+      if (!compact) spBack(sheet)
       return true
     }
     // When the dialog closes, the focus comes back to the view: to the control that opened it if it still stands,
@@ -3059,10 +3693,10 @@
        satellite tapped anew starts folded. The satellites keep above the caption (`ovRaise`), and the scene makes
        room on a wide screen only for the open readout (`ovShown`). A room, a device, a group, a hub or a thing keep
        their readout as it is: there the readout is what the tap is for (state, switch, the way to the dialog). */
-    const ovBox = document.createElement('div'), ovId = 'spRead' + Date.now().toString(36)
+    const ovBox = document.createElement('div'), ovId = 'spRead' + (++mounts)
     ovBox.className = 'sp-brief hidden'
     ovBox.setAttribute('role', 'group')
-    el.insertBefore(ovBox, read)     // before the readout: from "Liste" the keyboard goes on into the list
+    kit.insertBefore(ovBox, read)     // before the readout: from "Liste" the keyboard goes on into the list
     read.id = ovId
     let ovList = null       // the list of the satellite chosen: {id, open}
     let ovFor = ''          // the satellite (and its symbol) the caption was written for
@@ -3129,6 +3763,7 @@
     if (HO.pullToClose) HO.pullToClose(read, { panel: () => read, grip: '.pull-grip', close: () => { read.style.transform = ''; ovToggle(false) } })
     // The floors, when the home has more than one: a small switch at the edge.
     function drawFloorSwitch() {
+      if (compact) return drawFrame()
       const list = M ? M.floors : []
       const now = boomGoal && list[floorPick] ? list[floorPick] : M && M.floor
       HO.setHTML(floorsBox, list.length < 2 ? '' : `<div class="mb8"><button type="button" class="btn-icon sm ${boomGoal ? 'on' : ''}" data-sp-apart aria-pressed="${!!boomGoal}"
@@ -3136,143 +3771,219 @@
         <div class="seg" role="group" aria-label="Stockwerk">${list.slice().reverse().map(f =>
         `<button type="button" data-sp-floor="${HO.esc(f.id)}" class="${f === now ? 'active' : ''}" aria-pressed="${f === now}" title="${HO.esc(f.label)}">${HO.esc(f.short)}</button>`).join('')}</div>`)
     }
+    // Compact: what the frame shows besides title and effects switch.
+    const frameHas = () => ({ nav: opts.floorNav && M.floors.length > 1 ? M.floor.short : '', heat: !!st.heat })
+    // Compact: bring the frame up to date – title of home or room, floor buttons, effects switch, legend, wind.
+    function drawFrame() {
+      if (!M) return
+      const F = HO.floorplan, f = M.floor, i = M.floors.indexOf(f), has = frameHas()
+      const tempOf = key => { const row = roomRow(key); return row && row.temperature != null ? row.temperature : null }
+      const face = aimed && M.faces.find(o => o.key === aimed)
+      pills.title(M.faces.length ? F.homeTitle(st.plan, f.label, M.floors.length > 1, edges.slim) : null, M.faces.map(o => o.key ? tempOf(o.key) : null), face ? { name: face.name, temp: tempOf(face.key) } : null)
+      pills.nav(has.nav ? { label: f.label, short: f.short, up: M.floors[i + 1], down: M.floors[i - 1] } : null)
+      pills.effects(!!HO.weatherFx, effectsOn())
+      pills.legend(has.heat, st.heatRange)
+      drawWindArrow()
+    }
+    // Compact: the wind arrow, turned with the camera; no weather below the ground, as in the floor plan.
+    function drawWindArrow() {
+      turned = Math.round(cam.yaw * 180 / Math.PI)
+      pills.wind(M.floor.level < 0 ? null : st.weather, (+st.plan.north || 0) + turned)
+    }
+    // Compact: the room pointed at or tapped stands in the title (null = the home).
+    function aim(key) {
+      if (aimed === (key || null)) return
+      aimed = key || null
+      drawFrame()
+    }
+    // Compact: the tooltip of the floor plan for what lies under the mouse (nothing: it closes).
+    function drawTip(n) {
+      if (!n) return pills.tip()
+      const F = HO.floorplan, row = n.device ? M.rowById[n.device] : n.d
+      const html = n.group ? F.groupTip(n.d && n.d.name, n.rows) : n.load ? F.loadTip(n.load, M.rowById[n.load.device_id]) : row ? F.deviceTip(row) : ''
+      const p = P(n.x, n.y, n.lg || n.z == null ? n.top || 0 : n.z)
+      pills.tip(html, p[0], p[1] - 6, true)
+    }
     // A hint when the data lines are missing: ComfyOS has no place on the plan yet. While the floors are apart it says
     // how to choose one and open it – with a mouse by clicking (or Enter), on a touch screen by tapping.
     function drawHint() {
+      if (compact) return
       const missing = M && !M.nodes[HO.hubs.CORE], mouse = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches)
       hint.classList.toggle('hidden', !missing && !boomGoal)
       if (boomGoal) hint.textContent = mouse ? 'Stockwerk wählen: scrollen, ziehen oder Pfeiltasten. Klick auf ein Stockwerk öffnet es, Klick daneben oder Enter das gewählte.' : 'Stockwerk wählen: nach oben oder unten ziehen. Tipp auf ein Stockwerk öffnet es, daneben das gewählte.'
       else if (missing) hint.textContent = 'Für die Datenwege: „ComfyOS“ und deine Hubs im Grundriss-Editor platzieren.'
     }
 
-    /* ----- lamps: the mode "Lampen ausrichten" (since 0.42.0, wish of the operator: set the height of single lamps).
-       The round button at the lower left edge turns it on: the lamps of the floor shown are marked, a tap on one (or
-       the list) chooses it, and − / + (5 cm), the slider or – with the mouse or a pen – dragging the lamp up and down
-       set its height between floor and ceiling; fixture and light follow at once. "Fertig" (or the button again)
-       stores the heights in the plan (`devices[id].height`, metres – the standard of the form is not stored) through
-       the floor plan route, "Abbrechen" and Escape put them back. Pulling the floors apart ends the mode with "Fertig". */
+    /* ----- the mode "Höhen einstellen" (since 0.42.0 for lamps as "Lampen ausrichten", since 0.45 for everything with a
+       place in the plan). The round button at the lower left edge turns it on: a tap on something (or the list, by room)
+       chooses it, and − / + (5 cm), the slider or – with the mouse or a pen – dragging it up and down set its height
+       between floor and ceiling; "Auf den Boden" puts it down, "Auf das Möbel" on the furniture below it, "Zurücksetzen" gives it its automatic height back, "Alle
+       zurücksetzen" does so for the whole floor. All of it is a draft (`st.heights`, see settle): "Fertig" (or the button
+       again) stores it in the plan through the floor plan route, "Abbrechen" and Escape drop it. Pulling the floors apart
+       ends the mode with "Fertig". */
     const lgBox = document.createElement('div')
     lgBox.className = 'sp-lg'
-    el.appendChild(lgBox)
-    let lgMode = false, lgPick = null, lgSig = '', lgDrag = null, lgBusy = false, lgModel = null, lgApart = false
-    let lgSet = {}     // the heights changed in this round: device id → {floor, metres} (metres null = the standard)
-    // The lamps of the floor shown that have a place of their own (a lamp in a group or at a window has no height).
-    const lgLamps = () => M ? M.list.filter(n => n.lg && !n.zb) : []
+    kit.appendChild(lgBox)
+    let lgMode = false, lgPick = null, lgSig = '', lgDrag = null, lgBusy = false, lgApart = false
+    let lgList = null     // what can be set on the floor shown (lgItems), until the model is built anew
+    /* What the mode sets on the floor shown: [{key ('devices|<id>' …), at (its entry in the plan), name, room, n (its
+       node) and/or t (its body)}], by room and name. */
+    function lgItems() {
+      if (lgList || !M) return lgList || []
+      const out = [], roomAt = (x, y) => { const f = M.faces.find(o => inRoom(o, [x, y])); return (f && f.name) || '' }
+      // one entry; without a name of its own it is called what it is
+      const add = (at, name, room, n, t) => { if (at && !out.some(o => o.key === at.list + '|' + at.id)) out.push({ key: at.list + '|' + at.id, at, name, room, n, t }) }
+      for (const n of M.list) if (!n.zb) add(n.at, n.hub ? hubName(n) : n.group ? n.group.name || 'Gruppe' : n.d.name || 'Gerät', (n.face && n.face.name) || '', n, n.lg ? null : n.thing || null)
+      for (const t of M.things) if (t.floor === M.floor.id) add(t.at, t.name || (t.key ? HO.planSymbols[t.key].label : (t.load && t.load.name) || 'Objekt'), roomAt(t.x0 || 0, t.y0 || 0), null, t)
+      return (lgList = out.sort((a, b) => (a.room ? 0 : 1) - (b.room ? 0 : 1) || a.room.localeCompare(b.room, 'de') || a.name.localeCompare(b.name, 'de')))
+    }
+    // The item chosen, or null.
+    const lgItem = () => lgPick ? lgItems().find(o => o.key === lgPick) || null : null
+    /* The heights of an item in metres: `now`, `std` (automatic), `min`, `max`, `floor` (on the floor – for a lamp the
+       lowest its light can be with the fixture standing on it; a floor lamp always stands), `own` (it has one of its own),
+       `x`, `y`, `z` (where it is marked, scene units) and `deck` (the top of the furniture below, or null: lgDeck). */
+    function lgOf(o) {
+      const v = lgRange(o)
+      v.deck = lgDeck(o, v)
+      return v
+    }
+    // The same without the furniture below (`deck`).
+    function lgRange(o) {
+      const cm = v => Math.round(v * 100) / 100, own = heightOf(heightEntry(st, o.at.f, o.at.list, o.at.id, o.at.q)) != null, n = o.n, t = o.t, f = n ? n.lg : t.fix
+      if (f) {
+        const zs = f.solid ? f.solid.prims.filter(p => p.poly).map(p => p.z0) : [], low = zs.length && f.form !== 'floor' ? cm(clamp(f.metres - Math.min.apply(null, zs) / UNIT, LG_MIN_M, f.std)) : LG_MIN_M
+        const stands = f.form === 'floor' && f.std - low > 0.6
+        return { f, own, now: f.metres, std: f.std, min: low, max: LG_ROOM_M, floor: stands ? null : low, x: f.src[0], y: f.src[1], z: f.z }
+      }
+      if (t) return { own, now: cm(t.lift / UNIT), std: cm(t.auto / UNIT), min: 0, max: cm(t.max / UNIT), floor: 0, x: t.x, y: t.y, z: (t.lift + t.top) / 2 }
+      const base = n.hub ? n.up : n.z
+      return { own, now: cm(base / UNIT), std: cm((n.hub ? 0 : n.std) / UNIT), min: 0, max: n.hub ? cm((H - (n.d.core ? 0.9 : 0.6)) / UNIT) : LG_ROOM_M, floor: 0, x: n.x, y: n.y, z: n.z }
+    }
+    // The top of the furniture under an item, in metres, when it can stand there – or null. (A small lamp stands on it by
+    // itself; every other lamp hangs or has a foot of its own.)
+    function lgDeck(o, v) {
+      if (v.f) return null
+      const x = o.t ? o.t.x0 : v.x, y = o.t ? o.t.y0 : v.y, z = deckUnder(st, o.at.f, x, y, o.t ? o.t.id : '', v.max * UNIT + 0.02).z
+      return z > 0 ? Math.round(z / UNIT * 100) / 100 : null
+    }
     // A height as the panel shows it: "1,85 m".
     const lgText = metres => metres.toFixed(2).replace('.', ',') + '\u00a0m'
-    // The note under the slider: a height of its own or the standard of its form, and where the ceiling is.
-    // (since 0.43.0 also whether it hangs from the ceiling or stands – and from which height it hangs)
-    const lgNote = n => (n.lg.custom ? 'Eigene Höhe' : 'Standardhöhe') + ' · ' + (n.lg.form === 'floor' ? 'Decke bei ' + lgText(LG_ROOM_M)
-      : n.lg.hang ? 'hängt an der Decke' : 'steht · hängt ab ' + lgText(LG_HANG_M))
+    // The note under the slider: a height of its own or the automatic one, and what it means there.
+    function lgNote(v) {
+      const what = v.f ? (v.f.form === 'floor' ? 'Höhe des Lichts' : v.f.hang ? 'hängt an der Decke' : 'steht · hängt ab ' + lgText(LG_HANG_M))
+        : v.deck != null && Math.abs(v.now - v.deck) < 0.005 ? 'steht auf dem Möbel' : v.now === 0 ? 'auf dem Boden' : v.now > LG_ROOM_M - 0.01 ? 'an der Decke' : 'über dem Boden'
+      return (v.own ? 'Eigene Höhe' : 'Automatische Höhe') + ' · ' + what
+    }
+    // Does an action already apply – then its button is off.
+    const lgOff = { deck: v => Math.abs(v.now - v.deck) < 0.005, floor: v => v.floor == null || Math.abs(v.now - v.floor) < 0.005, std: v => !v.own, all: () => !lgItems().some(o => heightOf(heightEntry(st, o.at.f, o.at.list, o.at.id, o.at.q)) != null) }
     // The button and – in the mode – the panel above it.
-    function lgHTML(lamps, n) {
+    function lgHTML(items, o) {
       const btn = `<button type="button" class="btn-icon sp-lg-btn ${lgMode ? 'on' : ''}" data-sp-lg="toggle" aria-pressed="${lgMode}"
-        aria-label="Lampen ausrichten" title="Lampen ausrichten">${HO.icon('edit')}</button>`
+        aria-label="Höhen einstellen" title="Höhen einstellen">${HO.icon('edit')}</button>`
       if (!lgMode) return btn
-      const list = `<select data-sp-lg="pick" aria-label="Lampe"><option value="">Lampe wählen …</option>${lamps.map(x =>
-        `<option value="${HO.esc(x.id)}" ${x === n ? 'selected' : ''}>${HO.esc(x.d.name || 'Lampe')}</option>`).join('')}</select>`
-      const body = !n ? '<p class="sp-lg-hint">Tippe eine Lampe an oder wähle sie aus der Liste.</p>'
+      const rooms = items.map(x => x.room).filter((r, i, all) => all.indexOf(r) === i), v = o && lgOf(o)
+      const list = `<select data-sp-lg="pick" aria-label="Gerät oder Objekt"><option value="">Gerät oder Objekt wählen …</option>${rooms.map(r =>
+        `<optgroup label="${HO.esc(r || 'Ohne Raum')}">${items.filter(x => x.room === r).map(x => `<option value="${HO.esc(x.key)}" ${x === o ? 'selected' : ''}>${HO.esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
+      const body = !v ? '<p class="sp-lg-hint">Tippe etwas im Grundriss an oder wähle es aus der Liste.</p>'
         : `<div class="stepper"><button type="button" class="btn-icon" data-sp-lg="down" aria-label="Tiefer">${HO.icon('minus')}</button>
-          <span class="val" data-sp-lg="value">${lgText(n.lg.metres)}</span>
+          <span class="val" data-sp-lg="value">${lgText(v.now)}</span>
           <button type="button" class="btn-icon" data-sp-lg="up" aria-label="Höher">${HO.icon('plus')}</button></div>
-        <input type="range" data-sp-lg="range" min="${Math.round(LG_MIN_M * 100)}" max="${Math.round(LG_ROOM_M * 100)}" step="5"
-          value="${Math.round(n.lg.metres * 100)}" aria-label="Höhe über dem Boden in Zentimetern">
-        <p class="sp-lg-hint" data-sp-lg="note">${lgNote(n)}</p>
-        <button type="button" class="btn sm ghost ${n.lg.custom ? '' : 'hidden'}" data-sp-lg="std">Zurücksetzen</button>`
-      return `${btn}<div class="sp-lg-panel" role="group" aria-label="Lampen ausrichten"><span class="sp-cap">Lampen ausrichten</span>${list}${body}
+        <input type="range" data-sp-lg="range" min="${Math.floor(v.min * 20 + 0.001) * 5}" max="${Math.ceil(v.max * 20 - 0.001) * 5}" step="5"
+          value="${Math.round(v.now * 100)}" aria-label="Höhe über dem Boden in Zentimetern">
+        <p class="sp-lg-hint" data-sp-lg="note">${lgNote(v)}</p>
+        <div class="sp-lg-foot"><button type="button" class="btn sm" data-sp-lg="floor" ${lgOff.floor(v) ? 'disabled' : ''}>Auf den Boden</button>
+          ${v.deck == null ? '' : `<button type="button" class="btn sm" data-sp-lg="deck" ${lgOff.deck(v) ? 'disabled' : ''}>Auf das Möbel</button>`}
+          <button type="button" class="btn sm" data-sp-lg="std" ${lgOff.std(v) ? 'disabled' : ''}>Zurücksetzen</button></div>`
+      return `${btn}<div class="sp-lg-panel" role="group" aria-label="Höhen einstellen"><div class="sp-lg-head"><span class="sp-cap">Höhen einstellen</span>
+          <button type="button" class="btn sm ghost" data-sp-lg="all" ${lgOff.all() ? 'disabled' : ''}>Alle zurücksetzen</button></div>${list}${body}
         <div class="sp-lg-foot"><button type="button" class="btn ghost" data-sp-lg="cancel">Abbrechen</button>
           <button type="button" class="btn primary" data-sp-lg="done">Fertig</button></div></div>`
     }
-    // Bring the button and the panel up to date (after every build and every change of a height): written anew only
-    // when the mode, the lamps or the lamp chosen changed – the figure and the slider change in place, so that a
-    // slider being dragged is never taken from under the finger. A model built anew meanwhile gets the heights of this
-    // round back.
+    // Bring the button and the panel up to date (after every build and every change of a height): written anew only when
+    // the mode, the list or the choice changed – figure, slider, note and buttons change in place, so that a slider being
+    // dragged is never taken from under the finger.
     function lgSync() {
-      if (M && lgModel !== M) {
-        lgModel = M
-        for (const id of Object.keys(lgSet)) { const n = M.nodes[id]; if (n && n.lg && lgSet[id].floor === M.floor.id) lgFix(n, lgSet[id].metres) }
-      }
-      const lamps = lgLamps()
-      if (lgPick && !lamps.some(x => x.id === lgPick)) lgPick = null
-      // (whether the height is its own changes the note and "Zurücksetzen" in place too: a slider crossing the
-      // standard must not be written anew under the finger)
-      const n = lgPick ? M.nodes[lgPick] : null, sig = [lgMode, lamps.map(x => x.id + ':' + (x.d.name || '')).join(), lgPick].join('|')
+      if (compact) return
+      const items = lgItems()
+      if (lgPick && !lgItem()) lgPick = null
+      const o = lgItem(), sig = [lgMode, lgMode ? items.map(x => x.key + ':' + x.name + ':' + x.room).join() : items.length > 0, lgPick, !!o && lgOf(o).deck != null].join('|')
       el.classList.toggle('sp-lg-on', lgMode)
       if (sig !== lgSig) {
         const was = lgBox.contains(document.activeElement) ? document.activeElement.getAttribute('data-sp-lg') : null
         lgSig = sig
-        HO.setHTML(lgBox, lamps.length || lgMode ? lgHTML(lamps, n) : '')
+        HO.setHTML(lgBox, items.length || lgMode ? lgHTML(items, o) : '')
         const back = was && lgBox.querySelector(`[data-sp-lg="${was}"]`)
         if (back) back.focus()
       }
-      if (!n) return
-      const v = lgBox.querySelector('[data-sp-lg="value"]'), r = lgBox.querySelector('[data-sp-lg="range"]'), cm = Math.round(n.lg.metres * 100)
-      if (v && v.textContent !== lgText(n.lg.metres)) v.textContent = lgText(n.lg.metres)
-      if (r && Math.abs(+r.value - cm) >= 5) r.value = cm
-      const note = lgBox.querySelector('[data-sp-lg="note"]'), std = lgBox.querySelector('[data-sp-lg="std"]')
-      if (note && note.textContent !== lgNote(n)) note.textContent = lgNote(n)
-      if (std && std.classList.contains('hidden') === n.lg.custom) {
-        if (!n.lg.custom && document.activeElement === std && r) r.focus()     // the focus does not fall out of the panel
-        std.classList.toggle('hidden', !n.lg.custom)
-      }
+      if (!lgMode) return
+      const part = name => lgBox.querySelector(`[data-sp-lg="${name}"]`), v = o && lgOf(o)
+      // a button that goes off under the focus hands it on – it must not fall out of the panel
+      const off = (name, is) => { const b = part(name); if (!b || b.disabled === is) return; if (is && b === document.activeElement) (part('range') || part('pick')).focus(); b.disabled = is }
+      off('all', lgOff.all())
+      if (!v) return
+      const val = part('value'), range = part('range'), note = part('note'), cm = Math.round(v.now * 100)
+      if (val.textContent !== lgText(v.now)) val.textContent = lgText(v.now)
+      if (Math.abs(+range.value - cm) >= 5 || cm === 0) range.value = cm
+      if (note.textContent !== lgNote(v)) note.textContent = lgNote(v)
+      off('floor', lgOff.floor(v)); if (v.deck != null) off('deck', lgOff.deck(v)); off('std', lgOff.std(v))
     }
-    // Put a lamp at a height (metres; null = the standard of its form) – only in the scene.
-    function lgFix(n, metres) {
-      const q = Object.assign({}, n.lgAt)
-      if (metres == null) delete q.height; else q.height = metres
-      lgFit(n, q)
-      if (n.way) stemOf(n)     // its line ends at the lamp – up from the floor below LG_HANG_M, over the ceiling above it
-      dirty = true
-    }
-    // Set the height of the lamp chosen: rounded to a centimetre, between floor and ceiling; the standard of its form
-    // counts as no height of its own.
-    function lgHeight(n, metres) {
-      if (lgBusy) return     // (not while "Fertig" saves: the change would be dropped unseen)
-      let v = metres == null ? null : clamp(Math.round(metres * 100) / 100, LG_MIN_M, LG_ROOM_M)
-      if (v != null && Math.abs(v - n.lg.std) < 0.005) v = null
-      lgSet[n.id] = { floor: M.floor.id, metres: v }
-      lgFix(n, v)
+    // Take a changed draft over into the scene.
+    function lgPlace() {
+      settle(st, M); buildSounds()
+      rgSeen = null; dirty = true
       lgSync()
     }
-    // Choose a lamp (or none).
-    function lgChoose(id) {
-      lgPick = id || null
+    // Set the height of an item (metres; null = automatic): rounded to a centimetre, between floor and ceiling; the
+    // automatic height counts as none of its own.
+    function lgHeight(o, metres) {
+      if (lgBusy) return     // (not while "Fertig" saves: the change would be dropped unseen)
+      const v = lgOf(o)
+      let to = metres == null ? null : clamp(Math.round(metres * 100) / 100, v.min, v.max)
+      if (to != null && Math.abs(to - v.std) < 0.005) to = null
+      st.heights[heightKey(o.at.f, o.at.list, o.at.id)] = to
+      lgPlace()
+    }
+    // Choose an item (or none).
+    function lgChoose(key) {
+      lgPick = key || null
       lgSync(); dirty = true
     }
-    // Turn the mode on: nothing chosen in the scene, the lamps marked.
+    // Turn the mode on: nothing chosen in the scene.
     function lgStart() {
       if (!M || boomGoal || lgBusy) return
-      lgMode = true; lgSet = {}; lgPick = null
+      lgMode = true; st.heights = {}; lgPick = null
       if (st.sel) select(null)
       lgSync(); dirty = true
     }
-    // Leave the mode; without `kept` the heights of this round go back to what the plan holds.
+    // Leave the mode and drop the draft; `kept` = it stands in the plan now.
     function lgLeave(kept) {
-      if (!kept && M) for (const id of Object.keys(lgSet)) { const n = M.nodes[id]; if (n && n.lg && lgSet[id].floor === M.floor.id) lgFix(n, ((M.floor.devices || {})[id] || {}).height) }
-      lgMode = false; lgSet = {}; lgPick = null; lgDrag = null
-      lgSync(); dirty = true
+      lgMode = false; st.heights = {}; lgPick = null; lgDrag = null
+      if (M && !kept) lgPlace(); else lgSync()
+      dirty = true
     }
-    // "Fertig": the plan read anew (the editor may have saved meanwhile), the heights of this round written into it on
-    // their floors, saved through the floor plan route and taken over. A failed save keeps the mode and the heights.
+    // "Fertig": the plan read anew (the editor may have saved meanwhile), the draft written into it, saved through the
+    // floor plan route and taken over. A failed save keeps the mode and the draft.
     function lgDone() {
-      const want = lgSet, ids = Object.keys(want)
+      const want = st.heights, keys = Object.keys(want)
       if (lgBusy) return
-      if (!ids.length) return lgLeave(true)
+      if (!keys.length) return lgLeave(true)
       lgBusy = true
       HO.api('floorplan').then(plan => {
         const floors = HO.floorplan.floorsOf(plan)
-        for (const id of ids) {
-          const f = floors.find(o => o.id === want[id].floor), q = f && f.devices ? f.devices[id] : null
+        for (const key of keys) {
+          const at = key.split('|'), id = at.slice(2).join('|'), f = floors.find(o => o.id === at[0]), list = f && f[at[1]]
+          const q = !list ? null : at[1] === 'devices' ? list[id] : list.find(o => o && o.id === id)
           if (!q) continue
-          if (want[id].metres == null) delete q.height; else q.height = want[id].metres
+          if (want[key] == null) delete q.height; else q.height = want[key]
         }
         return HO.api('floorplan', { method: 'PUT', body: plan })
       }).then(saved => {
         lgBusy = false
         if (HO.state.overview && saved && typeof saved === 'object') HO.state.overview.floorplan = saved   // the home page keeps it
         if (!alive) return
-        lgLeave(true)
-        if (saved && typeof saved === 'object') { st.plan = saved; rebuild(false) }
+        const good = !!saved && typeof saved === 'object'
+        lgLeave(good)
+        if (good) { st.plan = saved; rebuild(false) }
       }, e => {
         lgBusy = false
         HO.toast('Höhen nicht gespeichert: ' + (e && e.message ? e.message : 'keine Verbindung'), 'bad')
@@ -3285,71 +3996,105 @@
       touched = performance.now()
       if (boomGoal && !lgApart) { lgApart = true; lgDone() }     // once per pulling apart (a failed save is not tried in every frame)
     }
-    // The lamp of the floor shown under a point of the canvas (its light, a spot, a bar end within reach), or null.
+    // The marks of the mode: a small dashed ring at everything that can be set; what is chosen shows its way from the
+    // floor to the ceiling and a tick at its height.
+    function drawHeights() {
+      ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.strokeStyle = ink('accent-text', 0.5)
+      const chosen = lgItem()
+      for (const o of lgItems()) {
+        if (o === chosen) continue
+        const v = lgRange(o), p = P(v.x, v.y, v.z)
+        ctx.beginPath(); ctx.arc(p[0], p[1], 9 * unit, 0, TAU); ctx.stroke()
+      }
+      ctx.setLineDash([])
+      if (!chosen) return
+      const v = lgRange(chosen), p = P(v.x, v.y, v.z), foot = P(v.x, v.y, 0), top = P(v.x, v.y, H), at = P(v.x, v.y, v.now * UNIT)
+      ctx.strokeStyle = ink('accent-text', 0.6); ctx.beginPath(); ctx.moveTo(foot[0], foot[1]); ctx.lineTo(top[0], top[1])
+      for (const q of [foot, top]) { ctx.moveTo(q[0] - 6, q[1]); ctx.lineTo(q[0] + 6, q[1]) }
+      ctx.stroke()
+      disc(v.x, v.y, 0, 0.4); ctx.stroke()
+      ctx.strokeStyle = ink('accent-text', 0.95); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(at[0] - 9, at[1]); ctx.lineTo(at[0] + 9, at[1]); ctx.stroke()
+      ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p[0], p[1], 14, 0, TAU); ctx.stroke()
+    }
+    // What can be set under a point of the canvas: the nearest mark within reach, else the body nearest to the eye.
     function lgHit(x, y) {
-      let best = null, least = 28
-      for (const n of lgLamps()) { const d = lgNear(n, x, y); if (d < least) { least = d; best = n } }
+      let best = null, least = 24, front = -1e9
+      for (const o of lgItems()) {
+        const v = lgRange(o), p = P(v.x, v.y, v.z), d = o.n && o.n.lg ? lgNear(o.n, x, y) : Math.hypot(p[0] - x, p[1] - y)
+        if (d < least) { least = d; best = o }
+      }
+      if (best) return best
+      for (const o of lgItems()) {
+        const t = o.t || (o.n && o.n.lg && o.n.lg.solid), y0 = t ? P(t.x, t.y, 0)[1] : 0
+        if (t && y0 > front && over(t, x, y)) { front = y0; best = o }
+      }
       return best
     }
     // How far a point of the canvas is from a lamp: from its light, a spot or an end of a bar, at its height (also what
-    // a tap outside the mode chooses – since 0.43.0 a floor lamp at its shade and a bar along it, not at the middle of
-    // its symbol).
+    // a tap outside the mode chooses).
     function lgNear(n, x, y) {
       const f = n.lg
       let least = 1e9
       for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) { const p = P(q[0], q[1], n.z); least = Math.min(least, Math.hypot(p[0] - x, p[1] - y)) }
       return least
     }
-    // A press on the scene in the mode: with the mouse or a pen on a lamp it chooses the lamp and drags it up and
-    // down; a finger turns the scene as always (its tap chooses – lgTap).
+    // A press on the scene in the mode: with the mouse or a pen on something it chooses it and drags it up and down; a
+    // finger turns the scene as always (its tap chooses – lgTap).
     function lgDown(e) {
       if (!lgMode || !M || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return false
-      const box = canvas.getBoundingClientRect(), n = lgHit(e.clientX - box.left, e.clientY - box.top)
-      if (!n) return false
-      if (n.id !== lgPick) lgChoose(n.id)
-      const p = P(n.lg.src[0], n.lg.src[1], n.z), q = P(n.lg.src[0], n.lg.src[1], n.z + lgUnits(1))
-      lgDrag = { id: e.pointerId, n, y: e.clientY, from: n.lg.metres, per: Math.max(8, p[1] - q[1]) }
+      const box = canvas.getBoundingClientRect(), o = lgHit(e.clientX - box.left, e.clientY - box.top)
+      if (!o) return false
+      if (o.key !== lgPick) lgChoose(o.key)
+      const v = lgOf(o), p = P(v.x, v.y, 0), q = P(v.x, v.y, UNIT)
+      lgDrag = { id: e.pointerId, key: o.key, y: e.clientY, from: v.now, per: Math.max(8, p[1] - q[1]), moved: false }
       e.preventDefault()
       return true
     }
-    // Dragging a lamp: up is higher; near its standard it snaps there.
+    // Dragging: up is higher; near the automatic height it snaps there.
     function lgMove(e) {
       if (!lgDrag || e.pointerId !== lgDrag.id) return false
-      const n = lgDrag.n, v = lgDrag.from + (lgDrag.y - e.clientY) / lgDrag.per
-      lgHeight(n, Math.abs(v - n.lg.std) < 0.03 ? n.lg.std : v)
+      const o = lgItem(), dy = lgDrag.y - e.clientY
+      if (Math.abs(dy) > 3) lgDrag.moved = true     // (a click only chooses)
+      if (!o || !lgDrag.moved) return true
+      const v = lgDrag.from + dy / lgDrag.per, std = lgOf(o).std
+      lgHeight(o, Math.abs(v - std) < 0.03 ? std : v)
       return true
     }
-    // The end of dragging a lamp.
+    // The end of dragging.
     function lgUp(e) {
       if (!lgDrag || e.pointerId !== lgDrag.id) return false
       lgDrag = null
       return true
     }
-    // A tap on the scene in the mode chooses the lamp under it (a tap beside every lamp keeps the choice).
+    // A tap on the scene in the mode chooses what lies under it (a tap beside everything keeps the choice).
     function lgTap(x, y) {
-      const n = lgHit(x, y)
-      if (n) lgChoose(n.id)
+      const o = lgHit(x, y)
+      if (o) lgChoose(o.key)
     }
-    // Escape in the mode puts the heights back and leaves it.
+    // Escape in the mode drops the draft and leaves it.
     function lgKey(e) {
       if (!lgMode || e.key !== 'Escape') return false
       if (!lgBusy) lgLeave(false)     // (not while "Fertig" saves – the heights would be stored all the same)
       return true
     }
     lgBox.addEventListener('click', e => {
-      const t = e.target.closest('[data-sp-lg]'), what = t ? t.getAttribute('data-sp-lg') : ''
+      const b = e.target.closest('[data-sp-lg]'), what = b ? b.getAttribute('data-sp-lg') : ''
       if (!M || !what) return
       if (what === 'toggle') return lgMode ? lgDone() : lgStart()
       if (what === 'done') return lgDone()
       if (what === 'cancel') return lgBusy ? null : lgLeave(false)
-      const n = lgPick ? M.nodes[lgPick] : null
-      if (!n) return
-      if (what === 'up' || what === 'down') lgHeight(n, (Math.round(n.lg.metres * 20) + (what === 'up' ? 1 : -1)) / 20)
-      else if (what === 'std') lgHeight(n, null)
+      if (what === 'all') { if (!lgBusy) { lgItems().forEach(o => { st.heights[heightKey(o.at.f, o.at.list, o.at.id)] = null }); lgPlace() } return }
+      const o = lgItem()
+      if (!o) return
+      const v = lgOf(o)
+      if (what === 'up' || what === 'down') lgHeight(o, (Math.round(v.now * 20) + (what === 'up' ? 1 : -1)) / 20)
+      else if (what === 'floor') lgHeight(o, v.floor)
+      else if (what === 'deck') lgHeight(o, v.deck)
+      else if (what === 'std') lgHeight(o, null)
     })
     lgBox.addEventListener('input', e => {
-      const n = lgPick && M ? M.nodes[lgPick] : null
-      if (n && e.target.getAttribute('data-sp-lg') === 'range') lgHeight(n, +e.target.value / 100)
+      const o = lgItem()
+      if (o && e.target.getAttribute('data-sp-lg') === 'range') { const v = +e.target.value / 100, std = lgOf(o).std; lgHeight(o, Math.abs(v - std) < 0.025 ? std : v) }
     })
     lgBox.addEventListener('change', e => { if (e.target.getAttribute('data-sp-lg') === 'pick') lgChoose(e.target.value) })
 
@@ -3360,7 +4105,7 @@
     // Send a dot along the line of a device: `up` from the device over its hub to ComfyOS, otherwise the way back.
     // Returns when it arrives (0 = nothing was sent).
     function send(n, up, tone) {
-      if (!n || !n.path || packets.length > 40) return 0
+      if (!n || !n.path || paused || packets.length > 40) return 0
       const back = n.hubId !== HO.hubs.CORE && M.back[n.hubId], dur = p => clamp(p.len / 45, 0.18, 0.7) * 1000, now = performance.now()
       const legs = up ? [n.path].concat(back ? [back.path] : []) : (back ? [back.path] : []).concat([n.path])
       let at = now
@@ -3375,7 +4120,7 @@
     }
     // A ring where something happened.
     function pulse(n, tone) {
-      if (!n || pulses.length > 40) return     // a hidden page draws nothing and so takes none away: never more than these
+      if (!n || paused || pulses.length > 40) return     // a hidden page draws nothing and so takes none away: never more than these
       const s = lgSrc(n)
       pulses.push({ x: s[0], y: s[1], z: n.z, at: performance.now(), tone: tone || 'accent-text' })
       dirty = true
@@ -3437,16 +4182,50 @@
       }
       if (best) return { type: best.hub ? 'hub' : best.group ? 'group' : 'dev', id: best.id }
       if (thing) return { type: 'thing', id: thing.t.id }
+      // the body of a lamp, a device or a group, the nearest to the eye first; then the stairs
+      let body = null, front = -1e9
+      for (const n of M.list) {
+        const t = n.zb ? null : (n.lg && n.lg.solid) || n.thing, y0 = t ? P(t.x, t.y, 0)[1] : 0
+        if (t && y0 > front && over(t, x, y)) { front = y0; body = n }
+      }
+      if (body) return { type: body.group ? 'group' : 'dev', id: body.id }
+      for (const w of M.stairs.concat(M.wells)) if (w.to && inPoly([w.pt(0, -1), w.pt(1, -1), w.pt(1, 1), w.pt(0, 1)].map(q => P(q[0], q[1], 0)), [x, y])) return { type: 'stairs', id: w.to }
       for (const f of M.faces) {
         if (!f.key) continue
-        if (inPoly(f.poly.map(q => P(q[0], q[1], 0)), [x, y])) return { type: 'room', id: f.key }
+        const at = ring => inPoly(ring.map(q => P(q[0], q[1], 0)), [x, y])
+        if (at(f.poly) && !f.holes.some(at)) return { type: 'room', id: f.key }
       }
       return null
+    }
+    // Does a point of the canvas lie on a placed body of the floor shown?
+    function over(t, x, y) {
+      const pts = []
+      for (const p of t.prims) { if (p.poly) for (const q of p.poly) pts.push(P(q[0], q[1], p.z0), P(q[0], q[1], p.z1)); else if (!p.cord) for (const q of p.line) pts.push(P(q[0], q[1], q[2])) }
+      return inPoly(lgHull(pts), [x, y])
+    }
+    // Compact: a tap opens the dialog of what it hit at once; nothing stays chosen.
+    function tapOpen(hit) {
+      drawTip(null)
+      aim(hit && hit.type === 'room' ? hit.id : null)
+      if (!hit) return
+      if (hit.type === 'stairs') { setFloor(hit.id); return }
+      st.sel = hit
+      const n = selNode()
+      if (n && n.hub) HO.hubs.sheet(n.d); else spOpen()
+      st.sel = null
+    }
+    let wheels = false
+    // Whether the view stands (`still`): then the wheel and the finger belong to the page.
+    function syncStill() {
+      el.classList.toggle('sp-still', st.still)
+      if (wheels === !st.still) return
+      wheels = !st.still
+      if (wheels) canvas.addEventListener('wheel', onWheel, { passive: false }); else canvas.removeEventListener('wheel', onWheel)
     }
     // A finger or the mouse goes down on the scene.
     function onDown(e) {
       if (!M || (e.pointerType === 'mouse' && e.button !== 0)) return
-      if (lgDown(e)) return                 // the mode "Lampen ausrichten": a lamp dragged up or down
+      if (lgDown(e)) return                 // the mode "Höhen einstellen": something dragged up or down
       fingers[e.pointerId] = [e.clientX, e.clientY]
       const ids = Object.keys(fingers)
       holdView()
@@ -3460,7 +4239,7 @@
       fingers[e.pointerId] = [e.clientX, e.clientY]
       const ids = Object.keys(fingers)
       holdView(); dirty = true
-      if (ids.length > 1 && gesture.span) {
+      if (ids.length > 1 && gesture.span && !st.still) {
         const wide = dist(fingers[ids[0]], fingers[ids[1]]) / gesture.span
         gesture.moved = 99
         // pinching out beyond the widest view pulls the floors apart, pinching in opens the floor pointed at
@@ -3471,7 +4250,7 @@
       }
       const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y
       gesture.moved = Math.max(gesture.moved, Math.hypot(dx, dy))
-      if (gesture.moved < 6) return
+      if (gesture.moved < 6 || st.still) return
       goal.yaw = gesture.yaw + dx * 0.006
       if (boomGoal) { const i = clamp(gesture.floor + Math.round(dy / 70), 0, M.floors.length - 1); if (i !== floorPick) pointAt(i); return }
       goal.el = clamp(gesture.el + dy * 0.004, 0.38, 1.35)
@@ -3492,12 +4271,14 @@
       if (!g || g.moved > (boomGoal ? 10 : 6) || (!boomGoal && held > 600) || e.type === 'pointercancel') return
       const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
       if (boomGoal) return rgOpenAt(x, y)
-      if (lgMode) return lgTap(x, y)          // in the mode "Lampen ausrichten" a tap chooses a lamp
+      if (compact) return tapOpen(pick(x, y))
+      if (lgMode) return lgTap(x, y)          // in the mode "Höhen einstellen" a tap chooses what to set
       if (rgTap(x, y)) return
       // tapped again, what is chosen opens its dialog (since 0.43.0) – a room, being large, only on a double tap: a
       // finger that just misses a device in the chosen room must not open the room
       const hit = pick(x, y), now = performance.now(), quick = now - spTapAt < 450
       spTapAt = now
+      if (hit && hit.type === 'stairs') return rgGoto(hit.id)      // as in the floor plan: the stairs change the floor
       if ((!hit || hit.type !== 'room' || quick) && spAgain(hit)) return
       select(hit)
     }
@@ -3541,6 +4322,7 @@
       if (t.hasAttribute('data-sp-apart')) return boomGoal ? openFloor() : explode(true)
       // a room name: the first tap chooses the room, the next one opens its dialog (since 0.43.0; ✕, Escape or a tap
       // beside the home let go)
+      if (compact && t.dataset.spRoom) return tapOpen({ type: 'room', id: t.dataset.spRoom })
       if (t.dataset.spRoom) { const hit = { type: 'room', id: t.dataset.spRoom }; if (!spAgain(hit)) select(hit); return }
       if (t.hasAttribute('data-sp-close')) return select(null)
       if (t.dataset.spFloor) {
@@ -3589,7 +4371,9 @@
         M = build(st); subs = {}
         el.dataset.spCuts = M.cuts || 0
         st.floorId = M.floor.id
-        packets.length = 0; pulses.length = 0
+        lgList = null
+        packets.length = 0; pulses.length = 0; hover = null
+        if (compact) drawTip(null)
         floorPick = Math.min(floorPick, M.floors.length - 1)
         if (fresh && !st.sel && performance.now() - touched > 8000) { cam = home(); goal = home(); framed = false }
         fit()
@@ -3605,32 +4389,73 @@
       }
       buildCast()
       lgSync()
+      M.heat = st.heat && HO.floorplan.heatImage ? HO.floorplan.heatImage({ floor: Object.assign({}, M.floor, { walls: M.rawWalls }), width: +st.plan.width || 24, height: +st.plan.height || 14,
+        devices: st.devices, heatRange: st.heatRange }) : null
+      M.list.forEach(markUp); buildSounds(); fxPref = HO.floorplan.effectsOn()
       drawRead(); drawInst(); drawSats(); drawTags()
+      if (compact) drawFrame()
       dirty = true
     }
 
+    let hoverAt = 0
+    // The node or Objekt under a resting mouse opens to its glyph and says its name.
+    function onHover(e) {
+      const now = performance.now()
+      if (e.pointerType !== 'mouse' || gesture || !M || lgDrag || (now - hoverAt < 40 && e.type !== 'pointerleave')) return
+      hoverAt = now
+      const box = canvas.getBoundingClientRect(), hit = e.type === 'pointerleave' || boomGoal ? null : pick(e.clientX - box.left, e.clientY - box.top)
+      const n = !hit ? null : hit.type === 'thing' ? M.things.find(t => t.id === hit.id) : hit.type === 'room' || hit.type === 'stairs' ? null : M.nodes[hit.id]
+      if (n !== hover) { hover = n || null; dirty = true; if (compact) drawTip(hover) }
+      if (compact) aim(!hit ? null : hit.type === 'room' ? hit.id : n && n.face ? n.face.key : aimed)
+      canvas.style.cursor = hit && !gesture ? 'pointer' : ''
+    }
+    canvas.addEventListener('pointermove', onHover)
+    canvas.addEventListener('pointerleave', onHover)
     canvas.addEventListener('pointerdown', onDown)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
+    syncStill()
     el.addEventListener('click', onClick)
     // the satellites wait while the pointer or the keyboard is on them – a moving button is hard to hit
     for (const name of ['pointerover', 'focusin']) sats.addEventListener(name, () => { satHold = true })
     for (const name of ['pointerout', 'focusout']) sats.addEventListener(name, () => { satHold = false })
-    document.addEventListener('keydown', onKey)
+    if (!compact) document.addEventListener('keydown', onKey)
     const onResize = () => { resize(); if (st.sel) drawRead() }
     const watcher = window.ResizeObserver ? new ResizeObserver(onResize) : null
     if (watcher) watcher.observe(el); else window.addEventListener('resize', onResize)
     resize()
     rebuild(true)
     raf = requestAnimationFrame(tick)
+    // Show another floor at once, without pulling the floors apart. Returns whether there was one to change to.
+    function setFloor(id) {
+      const i = M ? M.floors.findIndex(f => f.id === id) : -1
+      if (i < 0 || M.floors[i] === M.floor) return false
+      floorPick = i
+      openFloor()
+      return true
+    }
 
-    return {
+    const api = {
       // Take over fresh data (plan, devices, rooms, weather, flows …) – only what is given changes.
       update(data) {
-        ['plan', 'devices', 'rooms', 'weather', 'geo', 'flows', 'facts', 'marks'].forEach(k => { if (data[k] !== undefined && data[k] !== null) st[k] = data[k] })
+        const ring = st.ring, heat = st.heat
+        ;['plan', 'devices', 'rooms', 'weather', 'geo', 'flows', 'facts', 'marks', 'heatRange', 'ring', 'heat', 'names', 'effects', 'still'].forEach(k => { if (data[k] !== undefined && (data[k] !== null || (compact && k === 'weather'))) st[k] = data[k] })
+        st.still = compact && !!st.still
+        syncStill()
         rebuild(false)
+        if (ring !== st.ring || heat !== st.heat) fit()
+      },
+      resize() { onResize() },
+      setFloor,
+      // Out of sight (true): no frame is drawn, what happens is still taken over. Back again (false): drawn at once.
+      pause(on) {
+        if (paused === !!on || !alive) return
+        paused = !!on
+        cancelAnimationFrame(raf)
+        if (paused) { packets.length = 0; pulses.length = 0; return }
+        dirty = true; last = performance.now()
+        tick(last)
       },
       signal,
       // Back to the view the scene opened with, nothing chosen.
@@ -3638,6 +4463,7 @@
       // Stop the loop and take the scene out of the page.
       destroy() {
         alive = false
+        effectsOff()
         cancelAnimationFrame(raf)
         if (wx) wx.destroy()
         if (rgWarmT) clearTimeout(rgWarmT)     // the floors built ahead
@@ -3645,9 +4471,12 @@
         document.removeEventListener('keydown', onKey)
         if (watcher) watcher.disconnect(); else window.removeEventListener('resize', onResize)
         el.innerHTML = ''
+        canvas.width = canvas.height = 0       // its memory back at once: Firefox draws in software when it runs short (dev/perf.md)
       }
     }
+    const effectsOff = HO.floorplan.onEffects(on => api.update({ effects: on }))     // the switch "Effekte", wherever it was pressed
+    return api
   }
 
-  HO.spatial = { mount }
+  HO.spatial = { mount, routes }
 })(window.HO)

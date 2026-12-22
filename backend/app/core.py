@@ -315,7 +315,7 @@ async def _plugin_switch(plugin_id: str, device_id: str, state) -> dict:
 
 # ---------------------------------------------------------------- Access for plugins with permission ("access")
 VIEW_STATE = ("on", "brightness", "target", "temperature", "open", "motion", "alarm", "power_w", "position", "valve",
-              "present", "humidity", "playing", "volume", "muted", "illuminance")    # what a plugin with "devices" sees
+              "present", "humidity", "playing", "volume", "muted", "illuminance", "wake")    # what a plugin with "devices" sees
 
 
 def view_row(d: dict) -> dict:
@@ -551,7 +551,7 @@ async def device_loop():
 LIVE_TICK = 3.0
 LIVE_FIELDS = ("online", "on", "brightness", "light", "target", "temperature", "open", "motion", "alarm",
                "power_w", "position", "locked", "valve", "present", "humidity", "playing", "volume", "muted", "media",
-               "illuminance")
+               "illuminance", "wake")
 
 
 async def live_loop():

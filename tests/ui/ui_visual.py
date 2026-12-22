@@ -104,6 +104,7 @@ PAGES = [
     ("ereignisse", "#events", ".section, .card", 800, True),
     ("system", "#settings", "#sysGrid", 3500, True),       # the tiles redistribute in the first seconds
     ("plugins", "#settings?tab=plugins", "[data-plugin]", 3500, True),
+    ("alarm", "#settings?tab=alarm", "#alarmCard .mgroups", 1200, True),
 ]
 problems, taken = [], []
 

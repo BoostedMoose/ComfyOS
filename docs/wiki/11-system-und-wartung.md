@@ -1,6 +1,6 @@
 # System und Wartung
 
-Die Seite **System** hat drei Reiter: **Einstellungen**, **Plugins** und **Grundriss** (der Editor, siehe [Grundriss](05-grundriss.md)). Die Kacheln lassen sich in 1, 2 oder 3 Spalten anordnen und mit **Anordnen** verschieben.
+Die Seite **System** hat vier Reiter: **Einstellungen**, **Plugins**, **Alarm & Wächter** (siehe [Alarmanlage](16-alarmanlage.md) und [Wächter](15-waechter.md)) und **Grundriss** (der Editor, siehe [Grundriss](05-grundriss.md)). Die Kacheln unter „Einstellungen“ und „Plugins“ lassen sich in 1, 2 oder 3 Spalten anordnen und mit **Anordnen** verschieben.
 
 ## HTTPS
 

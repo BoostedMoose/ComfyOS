@@ -1,4 +1,4 @@
-"""UI check of the System page with Playwright: tabs "Einstellungen" and "Plugins", pairing and importing Hue,
+"""UI check of the System page with Playwright: tabs "Einstellungen", "Plugins" and "Alarm & Wächter", pairing and importing Hue,
 tiles in columns and freely arranged, passwords as dots, plus lamps and scene chips of the home page; since 0.29.2 the
 demo home is opened and left again with "Demo beenden" (test world world_hue; desktop, iPhone/Chromium, iPhone/WebKit).
 
@@ -132,6 +132,28 @@ def run(p, engine, name, **ctx_args):
     wide = page.evaluate(WIDE_JS)
     if wide:
         problems.append(f"{name}: tab Einstellungen sticks out over the screen: {wide}")
+    # System page in columns (since 0.19.2): two on the desktop (default), one on the phone; columns flush at the top, about equally long,
+    # no tile with a gap at the top (0.19.1: `.card + .card` gave plugin tiles 16 px)
+    # Measured before anything is opened or tapped: a tap ends the redistribution of the first seconds (HO.tileGrid), and
+    # a group opened by the test makes a tile a thousand pixels higher. Measuring only happens once the column heights have not changed for half a second (wait at most five seconds).
+    heights_now = lambda: page.evaluate(  # noqa: E731
+        "() => [...document.querySelectorAll('#sysGrid > .mz-col')].map(c => Math.round(c.getBoundingClientRect().height))")
+    page.wait_for_timeout(600)
+    seen = heights_now()
+    for _ in range(9):
+        page.wait_for_timeout(500)
+        if heights_now() == seen:
+            break
+        seen = heights_now()
+    lay = page.evaluate("""() => { const cols = [...document.querySelectorAll('#sysGrid > .mz-col')]
+      const tiles = cols.flatMap(c => [...c.children])
+      return { n: cols.length, tops: cols.map(c => Math.round(c.getBoundingClientRect().top)), heights: cols.map(c => c.getBoundingClientRect().height),
+        tallest: Math.max(...tiles.map(t => t.getBoundingClientRect().height)), stray: document.querySelectorAll('#sysGrid > .card').length,
+        shifted: tiles.filter(t => parseFloat(getComputedStyle(t).marginTop) !== 0).map(t => t.id) } }""")
+    want = 2 if name == "desktop" else 1
+    if lay["n"] != want or lay["stray"] or lay["shifted"] or len(set(lay["tops"])) != 1 \
+            or (want == 2 and abs(lay["heights"][0] - lay["heights"][1]) > lay["tallest"] + 20):
+        problems.append(f"{name}: Spalten der Systemseite falsch: {lay}")
     # Tile "Externe Verbindungen" (short since 0.23.1): the state is a dot (green = active, otherwise grey – since 0.24 no
     # yellow; the word in its label), no
     # badge; title short, the text of an entry uses the whole width of the tile next to the dot (seen squeezed on the phone
@@ -156,61 +178,6 @@ def run(p, engine, name, **ctx_args):
     if narrow:
         problems.append(f"{name}: external connections: dot, short title or full width missing: {narrow}")
     page.locator("#egressCard").screenshot(path=str(SHOTS / f"system-{name}-0c-egress.png"))
-    # Tile "Wächter" (since 0.37): the notices raised right now are a closed group "Gerade gemeldet" in front of the
-    # watchers – its head with the dot of the worst notice still shown and the count; opened, each one with "Ausblenden"
-    try:
-        page.wait_for_selector("#alertsCard [data-al-body] .mgroups", timeout=8000)
-        # two notices for one loading of the tile (one alarm shown, one hint hidden), then the real answer again
-        def with_notices(route):
-            """The real answer of /api/alerts with the two notices."""
-            resp = route.fetch()
-            body = resp.json()
-            body["active"] = [
-                {"key": "k1", "type": "frost", "level": "bad", "title": "Frostgefahr", "place": "Keller", "detail": "4 °C",
-                 "since": time.time() - 900},
-                {"key": "k2", "type": "humid_high", "level": "warn", "title": "Luft sehr feucht", "place": "Bad", "detail": "78 %",
-                 "since": time.time() - 3600, "dismissed": True}]
-            route.fulfill(response=resp, json=body)
-        page.route("**/api/alerts", with_notices)
-        try:
-            page.evaluate("() => HO.alerts.mount(document)")
-        finally:
-            page.unroute("**/api/alerts", with_notices)
-        page.wait_for_selector('#alertsCard details.mgroup[data-g="now"]', state="attached", timeout=5000)
-        now = page.evaluate("""() => { const g = document.querySelector('#alertsCard details.mgroup[data-g="now"]')
-            return { open: g.open, first: g === document.querySelector('#alertsCard details.mgroup'),
-              bad: !!g.querySelector('summary .statusdot.bad[aria-label]'), count: +g.querySelector('summary .badge').textContent,
-              rows: g.querySelectorAll('.li').length, hide: g.querySelectorAll('[data-al-dismiss]').length,
-              loose: !!document.querySelector('#alertsCard [data-al-body] > .list') } }""")
-        if now != {"open": False, "first": True, "bad": True, "count": 2, "rows": 2, "hide": 1, "loose": False}:
-            problems.append(f"{name}: Wächter: the notices are not a closed group \"Gerade gemeldet\" with dot and count: {now}")
-        page.click('#alertsCard details.mgroup[data-g="now"] > summary')
-        page.locator("#alertsCard").screenshot(path=str(SHOTS / f"system-{name}-0d-waechter.png"))
-        page.evaluate("() => HO.alerts.mount(document)")
-    except Exception as e:
-        problems.append(f"{name}: Wächter: tile or notices missing ({type(e).__name__})")
-    # System page in columns (since 0.19.2): two on the desktop (default), one on the phone; columns flush at the top, about equally long,
-    # no tile with a gap at the top (0.19.1: `.card + .card` gave plugin tiles 16 px)
-    # The tiles load their content later and redistribute in the first seconds (HO.tileGrid): measuring only
-    # happens once the column heights have not changed for half a second (wait at most five seconds).
-    heights_now = lambda: page.evaluate(  # noqa: E731
-        "() => [...document.querySelectorAll('#sysGrid > .mz-col')].map(c => Math.round(c.getBoundingClientRect().height))")
-    page.wait_for_timeout(600)
-    seen = heights_now()
-    for _ in range(9):
-        page.wait_for_timeout(500)
-        if heights_now() == seen:
-            break
-        seen = heights_now()
-    lay = page.evaluate("""() => { const cols = [...document.querySelectorAll('#sysGrid > .mz-col')]
-      const tiles = cols.flatMap(c => [...c.children])
-      return { n: cols.length, tops: cols.map(c => Math.round(c.getBoundingClientRect().top)), heights: cols.map(c => c.getBoundingClientRect().height),
-        tallest: Math.max(...tiles.map(t => t.getBoundingClientRect().height)), stray: document.querySelectorAll('#sysGrid > .card').length,
-        shifted: tiles.filter(t => parseFloat(getComputedStyle(t).marginTop) !== 0).map(t => t.id) } }""")
-    want = 2 if name == "desktop" else 1
-    if lay["n"] != want or lay["stray"] or lay["shifted"] or len(set(lay["tops"])) != 1 \
-            or (want == 2 and abs(lay["heights"][0] - lay["heights"][1]) > lay["tallest"] + 20):
-        problems.append(f"{name}: Spalten der Systemseite falsch: {lay}")
     tile_ids = lambda: page.evaluate("() => [...document.querySelectorAll('#sysGrid > .mz-col')].map(c => [...c.children].map(t => t.id))")  # noqa: E731
     saved_layout = lambda: page.evaluate("() => fetch('/api/settings').then(r => r.json()).then(s => (s.layout || {}).system || {})")  # noqa: E731
     # arranging: the arrow "down" moves the first tile, the arrangement ends up in the settings per number of columns
@@ -264,6 +231,94 @@ def run(p, engine, name, **ctx_args):
     if page.locator("#sysGrid .mz-over").count():
         problems.append(f"{name}: drag areas stay after „Fertig“")
     shot("0b-system-spalten")
+    # Tab "Alarm & Wächter" (since 0.45; before, two tiles under "Einstellungen"): the old address leads to it, the alarm
+    # system comes first, side by side on the desktop and below each other on the phone
+    if page.locator("#alarmCard, #alertsCard").count():
+        problems.append(f"{name}: the tab Einstellungen still shows the alarm system or the watchers")
+    def in_alarm_tab(way):
+        """Wait for both tiles; the tab is the active one and the address names it."""
+        page.wait_for_selector("#alarmCard [data-am-body] .mgroups", timeout=8000)
+        page.wait_for_selector("#alertsCard [data-al-body] .mgroups", timeout=8000)
+        try:
+            page.wait_for_function("() => location.hash === '#settings?tab=alarm'", timeout=5000)
+        except Exception:
+            problems.append(f"{name}: {way}: the address is not the one of the tab Alarm & Wächter ({page.url})")
+        if page.locator('[data-systab="alarm"].active[aria-selected="true"]').count() != 1:
+            problems.append(f"{name}: {way} does not lead into the tab Alarm & Wächter")
+    page.evaluate("() => { location.hash = 'settings?show=alarm' }")
+    in_alarm_tab("the old address")
+    place = page.evaluate("""() => { const r = id => document.querySelector(id).getBoundingClientRect(), a = r('#alarmCard'), w = r('#alertsCard')
+      const bar = document.querySelector('.sys-tabs')
+      return { beside: Math.abs(a.top - w.top) < 2 && a.right < w.left, below: a.bottom < w.top && Math.abs(a.left - w.left) < 2,
+        bar: bar.scrollWidth <= bar.clientWidth, tabs: bar.querySelectorAll('[role="tab"]').length } }""")
+    if not place["beside" if name == "desktop" else "below"] or not place["bar"] or place["tabs"] != 4:
+        problems.append(f"{name}: tab Alarm & Wächter: order of the tiles or width of the tab bar wrong: {place}")
+    wide = page.evaluate(WIDE_JS)
+    if wide:
+        problems.append(f"{name}: tab Alarm & Wächter sticks out over the screen: {wide}")
+    shot("0e-alarm-waechter", full_page=True)
+    # the alarm system works there: add a detector – the shield appears, its dialog leads back to the tab
+    page.click('#alarmCard details[data-g="sensors"] > summary')
+    page.click('#alarmCard [data-am-sensor=""]')
+    page.click(".sheet .btn.primary")
+    page.wait_for_selector('#alarmCard [data-am-sensor]:not([data-am-sensor=""])', timeout=8000)
+    page.click('[data-systab="system"]')
+    page.wait_for_selector("#sysGrid #updateCard")
+    page.click("#alarmBtn")
+    page.click('.sheet .btn:has-text("Einstellen")')
+    in_alarm_tab("„Einstellen“ behind the shield")
+    page.evaluate("""() => HO.api('alarm').then(d => HO.api('alarm/config', { method: 'PUT',
+        body: { sensors: [], modes: d.modes, actions: d.actions, auto: d.auto } }))""")
+    # the watchers: a switch works, "Wächter einstellen" leads to their tile
+    page.click('#alertsCard details.mgroup:not([data-g="now"]):not([data-g="own"]) > summary')
+    knob = page.locator("#alertsCard [data-al-on]").first
+    rule, was = knob.get_attribute("data-al-on"), knob.get_attribute("aria-checked")
+    for expect in ("false" if was == "true" else "true", was):
+        page.click(f'#alertsCard [data-al-on="{rule}"]')
+        page.wait_for_selector(f'#alertsCard [data-al-on="{rule}"][aria-checked="{expect}"]', timeout=5000)
+    page.click('[data-systab="system"]')
+    page.wait_for_selector("#sysGrid #updateCard")
+    page.evaluate("() => HO.alerts.sheet()")
+    page.click('.sheet .btn:has-text("Wächter einstellen")')
+    in_alarm_tab("„Wächter einstellen“")
+    try:
+        page.wait_for_function("""() => { const r = document.querySelector('#alertsCard').getBoundingClientRect()
+            return r.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && r.top < innerHeight / 2 }""", timeout=5000)
+    except Exception:
+        problems.append(f"{name}: „Wächter einstellen“ does not show the tile of the watchers")
+    # Tile "Wächter" (since 0.37): the notices raised right now are a closed group "Gerade gemeldet" in front of the
+    # watchers – its head with the dot of the worst notice still shown and the count; opened, each one with "Ausblenden"
+    try:
+        page.wait_for_selector("#alertsCard [data-al-body] .mgroups", timeout=8000)
+        # two notices for one loading of the tile (one alarm shown, one hint hidden), then the real answer again
+        def with_notices(route):
+            """The real answer of /api/alerts with the two notices."""
+            resp = route.fetch()
+            body = resp.json()
+            body["active"] = [
+                {"key": "k1", "type": "frost", "level": "bad", "title": "Frostgefahr", "place": "Keller", "detail": "4 °C",
+                 "since": time.time() - 900},
+                {"key": "k2", "type": "humid_high", "level": "warn", "title": "Luft sehr feucht", "place": "Bad", "detail": "78 %",
+                 "since": time.time() - 3600, "dismissed": True}]
+            route.fulfill(response=resp, json=body)
+        page.route("**/api/alerts", with_notices)
+        try:
+            page.evaluate("() => HO.alerts.mount(document)")
+        finally:
+            page.unroute("**/api/alerts", with_notices)
+        page.wait_for_selector('#alertsCard details.mgroup[data-g="now"]', state="attached", timeout=5000)
+        now = page.evaluate("""() => { const g = document.querySelector('#alertsCard details.mgroup[data-g="now"]')
+            return { open: g.open, first: g === document.querySelector('#alertsCard details.mgroup'),
+              bad: !!g.querySelector('summary .statusdot.bad[aria-label]'), count: +g.querySelector('summary .badge').textContent,
+              rows: g.querySelectorAll('.li').length, hide: g.querySelectorAll('[data-al-dismiss]').length,
+              loose: !!document.querySelector('#alertsCard [data-al-body] > .list') } }""")
+        if now != {"open": False, "first": True, "bad": True, "count": 2, "rows": 2, "hide": 1, "loose": False}:
+            problems.append(f"{name}: Wächter: the notices are not a closed group \"Gerade gemeldet\" with dot and count: {now}")
+        page.click('#alertsCard details.mgroup[data-g="now"] > summary')
+        page.locator("#alertsCard").screenshot(path=str(SHOTS / f"system-{name}-0d-waechter.png"))
+        page.evaluate("() => HO.alerts.mount(document)")
+    except Exception as e:
+        problems.append(f"{name}: Wächter: tile or notices missing ({type(e).__name__})")
     # back to the plugins through the connection pill at the top (leads into the tab "Plugins")
     page.click("#connPill")
     page.wait_for_selector("#plugin-qivicon .mgroup")
