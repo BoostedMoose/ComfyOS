@@ -12,7 +12,8 @@
   'use strict'
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   // Safari and every browser on an iPhone or iPad (all WebKit): fades are canvas gradients there, as up to 0.44 – the
-  // small images of 0.45 (fadeCanvas, made for Firefox) came out as solid white areas on an iPhone (since 0.47).
+  // small images of 0.45 (fadeCanvas, made for Firefox) came out as solid white areas on an iPhone (since 0.47). What
+  // still is an image is drawn as one there, never as a pattern (`stamp`, since 0.48.0).
   const SAT_APART = 46        // pixels two satellites keep between their middles (a tap target and a little air)
   const WEBKIT = /AppleWebKit\//.test(navigator.userAgent || '') && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent || '')
   const TAU = Math.PI * 2
@@ -201,6 +202,7 @@
   // always stands.
   const LG_HANG_M = 1.5
   const UPRIGHT = 0.12        // a light bar higher than this (cells) stands or hangs upright (its profile alone: 0.06)
+  const LG_THICK = 0.06       // how far the upper side of a flat light bar lies above its lower one (its profile, in cells)
   const LG_HALO_W = 0.9       // how far the halo of a line of light reaches beyond its body, in cells (weather_fx LAMP_HALO_W)
   // pixels per cell of the baked light of a line of light (lgPool): its fade is soft, and its hard edges come from the
   // outlines it is laid into, so few are enough
@@ -2150,13 +2152,20 @@
       }
       return p
     }
+    // Fill the area traced last (by the rule `rule`) with an image whose corner lies at the origin; `pat` = the same as a
+    // pattern without repetition. An iPhone paints white where such a pattern has ended – a room that reaches beyond the light
+    // of a bar turned white from the edge of its image on –, so WebKit cuts the image out instead (since 0.48.0).
+    function stamp(img, pat, rule) {
+      if (!WEBKIT) { ctx.fillStyle = pat; ctx.fill(rule); return }
+      ctx.save(); ctx.clip(rule); ctx.drawImage(img, 0, 0); ctx.restore()
+    }
     // Fill an area at the height z with the light of a line of light (lgPool), laid along the lamp.
     function lgShed(poly, z, f, p, alpha) {
       if (!poly || poly.length < 3 || alpha < 0.004 || !p.pat) return
       trace(poly, z, true)
       plane(f.src[0], f.src[1], z)
       ctx.translate(f.src[0], f.src[1]); ctx.rotate(f.turn); ctx.translate(-p.w / 2, -p.h / 2); ctx.scale(p.w / p.cv.width, p.h / p.cv.height)
-      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; ctx.fillStyle = p.pat; ctx.fill()
+      ctx.globalAlpha = Math.min(alpha, 0.8) * fresh; stamp(p.cv, p.pat, 'nonzero')
       flatView(); ctx.globalAlpha = fresh
     }
     // The colour number a place of a lamp shines in: along a bar the colours run from one end to the other (as in
@@ -2217,42 +2226,61 @@
         return { c: lit ? HO.lightColors(lit)[0] : null, up: n.ups[j % n.ups.length] === '1' }
       })
     }
+    // Does a group shine both ways from one light (a bar, a single bulb – no outlets of their own, see lgOutlets)? Then
+    // its lamps lie on top of each other, each over the whole light, instead of side by side along it (since 0.48.0).
+    const lgBoth = n => !!n.ups && n.ups.length > 1 && !(n.lg && n.lg.heads)
+    // The lamps of such a group that are on and shine the way `way` ('1' = upwards); `on` = its rows as lampOn gives them.
+    const lgHalf = (n, on, way) => on.filter((d, i) => d && n.ups[i % n.ups.length] === way)
+    // The glow of the lamps of such a group that shine upwards is kept beside the one of those that shine down.
+    const LG_UP = '#up'
+    // How much of the glow `m` shows where the other half of its group shines itself (the floor belongs to the lamps that
+    // shine down, the halo to those that shine up): 1 = all of it, as for every other lamp.
+    function lgShare(m) {
+      const other = m.half ? glows[m.n.id + (m.half === '1' ? '' : LG_UP)] : null
+      return other ? 1 - Math.min(1, other.level) : 1
+    }
     // How much of a light that shines upwards still reaches the floor less.
     const lgDim = up => 1 - 0.65 * up
     // At most three of the colours of a lamp: the first, the middle one and the last.
     const three = cols => cols.length <= 3 ? cols : [cols[0], cols[cols.length >> 1], cols[cols.length - 1]]
     // The glow of a source of light (a lamp node, a shining Objekt) eased towards the colours `want`, the brightness `level`
-    // and the share `up` of its light that goes upwards (0 … 1) it shines now – made when it starts to shine.
-    function glowTo(n, want, level, ease, up) {
-      const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), up, level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
+    // and the share `up` of its light that goes upwards (0 … 1) it shines now – made when it starts to shine. `half` = the way
+    // of the lamps it stands for ('0' down, '1' up) when a group shines both ways (lgBoth), else ''.
+    function glowTo(n, want, level, ease, up, half) {
+      const id = n.id + (half === '1' ? LG_UP : '')
+      const m = glows[id] || (glows[id] = { cols: want.map(c => c.slice()), up, level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
       if (m.cols.length !== want.length) { const old = m.cols; m.cols = want.map((c, i) => old[Math.floor(i * old.length / want.length)].slice()) }
       m.cols.forEach((c, i) => { for (let k = 0; k < 3; k++) c[k] += (want[i][k] - c[k]) * ease })
       m.level += (level - m.level) * ease; m.up += (up - m.up) * ease
       if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
-      m.n = n
+      m.n = n; m.half = half || ''
       return m
     }
     /* Which lamps shine in this frame and how (`shining`): colours and brightness ease towards what the lamp shines
        now, a lamp switched off fades out; a running effect flickers (candle, fire), twinkles (sparkle, glisten) or
        breathes, a gradient strip plays it over its length (HO.effectColors). A group shines once, in the colours of
-       its lamps that are on; a shining Objekt as a lamp of one colour. Lamps are a little less striking by day. */
+       its lamps that are on – or once each way (lgBoth); a shining Objekt as a lamp of one colour. Lamps are a little less
+       striking by day. */
     function feedLights(now) {
       const dt = lightAt ? Math.min(100, now - lightAt) : 16, ease = REDUCED ? 1 : 1 - Math.exp(-dt / 1000 / LC.EASE), t = now / 1000, live = {}
       const date = new Date(), hour = date.getHours() + date.getMinutes() / 60, day = M.sun && hour > M.sun.rise && hour < M.sun.set ? 1 : 0
       lightAt = now
       for (const n of M.list) {
         if (n.zb || n.hub) continue
-        const on = (n.group ? n.rows : [n.d]).map(lampOn), rows = on.filter(Boolean)
-        const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
-        if (!want.length) continue
-        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)) * (n.ember ? LG_FAINT : 1), ease,
-          n.ups ? on.filter((d, i) => d && n.ups[i % n.ups.length] === '1').length / rows.length : 0)
-        m.heads = lgOutlets(n, on)
-        m.fx = rows.map(effectOf).filter(Boolean)[0] || null
-        m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
-        // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
-        m.gmode = rows.length === 1 && rows[0].light && !m.strip ? rows[0].light.gmode || '' : ''
-        live[n.id] = true
+        const on = (n.group ? n.rows : [n.d]).map(lampOn)
+        for (const half of lgBoth(n) ? ['0', '1'] : ['']) {
+          const rows = half ? lgHalf(n, on, half) : on.filter(Boolean)
+          const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
+          if (!want.length) continue
+          const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)) * (n.ember ? LG_FAINT : 1), ease,
+            half ? +half : n.ups ? lgHalf(n, on, '1').length / rows.length : 0, half)
+          m.heads = lgOutlets(n, on)
+          m.fx = rows.map(effectOf).filter(Boolean)[0] || null
+          m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
+          // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
+          m.gmode = rows.length === 1 && rows[0].light && !m.strip ? rows[0].light.gmode || '' : ''
+          live[n.id + (half === '1' ? LG_UP : '')] = true
+        }
       }
       // the Objekte that give light (buildShines, since 0.44.0) while their device is shown as on: in their one colour,
       // their brightness and the effect of their kind – a string of lights twinkles, candles flicker
@@ -2290,7 +2318,7 @@
       // (since 0.42.0 by the form of the lamp: a bar sheds an elongated pool from points along its length, every spot
       // a small pool of its own; the share that fills the whole room comes from the middle of the lamp)
       for (const m of shining) {
-        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, all = LC.LIGHT * m.now, a = all * lgDim(m.up), amb = n.face ? LC.AMBIENT : 0
+        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, all = LC.LIGHT * m.now * (m.half === '1' ? lgShare(m) : 1), a = all * lgDim(m.up), amb = n.face ? LC.AMBIENT : 0
         // a line of light casts from its whole length, as in the floor plan (lgPool, since 0.43.0)
         if (f.core) {
           const p = lgPool(m, 0)
@@ -2309,7 +2337,7 @@
       ctx.restore()
       for (const m of shining) {
         const f = fixOf(m.n), geo = lightGeo(m, m.n)
-        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0]), LC.LIGHT * m.now * lgDim(m.up) * LC.GLASS * LC.OUT * 0.5)
+        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0]), LC.LIGHT * m.now * (m.half === '1' ? lgShare(m) : 1) * lgDim(m.up) * LC.GLASS * LC.OUT * 0.5)
       }
     }
     // A cone of light from a spot down to its pool on the floor (since 0.42.0; `to` = the height it ends at: the ceiling for
@@ -2357,13 +2385,14 @@
           if (m.up > 0.02) air(-4, 0.2 * m.up)
         } else {
           // (a bar that stands upright shines to both sides of its middle)
-          const up = Math.max(m.up, 0.5 * Math.min(1, f.rise / H))
+          const up = m.half ? m.up : Math.max(m.up, 0.5 * Math.min(1, f.rise / H))
           for (let layer = 1; layer <= 3; layer++) {
             if (up < 0.98) air(layer, 0.14 * (1 - up))
             if (up > 0.02) air(-layer, 0.14 * up)
           }
           if (m.up > 0.02) air(-4, 0.2 * m.up)
         }
+        const veil = m.half === '0' ? lgShare(m) : 1      // (the halo of a group that shines both ways: that of its upper side)
         if (f.halo) {
           // a line of light: one band along its outline, LG_HALO_W beyond it, in its colours along it, and a second
           // half as wide so that it grows brighter towards the body – as the floor plan lays its halo (since 0.43.0;
@@ -2371,7 +2400,7 @@
           // strength of the plan's one band: next to the body the two together are as strong as it, beyond half.
           const ends = barEnds(f, f.z)
           ctx.fillStyle = lgPaint(ctx, m.all || m.draw, ends[0], ends[1], m.gmode)
-          ctx.globalAlpha = Math.min(0.15, LC.HALO * 0.55 * m.now / 2) * fresh
+          ctx.globalAlpha = Math.min(0.15, LC.HALO * 0.55 * m.now / 2) * veil * fresh
           barPath(f, f.halo, f.z, LG_HALO_W); ctx.fill(); barPath(f, f.glow, f.z, LG_HALO_W / 2); ctx.fill()
           ctx.globalAlpha = fresh
           continue
@@ -2380,7 +2409,7 @@
         const r = (f.bulbs.length > 1 ? 14 : 22) * unit
         f.bulbs.forEach(b => {
           const tone = m.heads ? m.heads[b.j].c : m.draw[b.j % k], p = P(b.p[0], b.p[1], b.z)
-          if (tone) halo(tone, p, r, Math.min(0.6, LC.HALO * 2.4 * m.now))
+          if (tone) halo(tone, p, r, Math.min(0.6, LC.HALO * 2.4 * m.now) * veil)
         })
       }
     }
@@ -2525,7 +2554,7 @@
         }
       }
     }
-    let heatPat = { key: '', pat: null, cv: null, at: 0 }
+    let heatPat = { key: '', pat: null, img: null, cv: null, at: 0 }
     /* The heat map on the floors (HO.floorplan.heatImage, taken over with every refresh as `M.heat`): the image laid into
        every room; cold air at an open window displaces it, slowly pulsing (drawn into a small copy, a few times a second). */
     function drawHeat(now) {
@@ -2547,12 +2576,12 @@
           }
           heatPat.cv = from = cv
         }
-        heatPat.pat = ctx.createPattern(from, 'no-repeat'); heatPat.key = key; heatPat.at = now
+        heatPat.pat = ctx.createPattern(from, 'no-repeat'); heatPat.img = from; heatPat.key = key; heatPat.at = now
       }
       for (const f of M.faces) {
         traceRoom(f, 0); plane(f.label[0], f.label[1], 0)
         ctx.scale(h.width / h.canvas.width, h.height / h.canvas.height)
-        ctx.globalAlpha = (compact ? 0.8 : 0.5) * fresh; ctx.fillStyle = heatPat.pat; ctx.fill('evenodd')
+        ctx.globalAlpha = (compact ? 0.8 : 0.5) * fresh; stamp(heatPat.img, heatPat.pat, 'evenodd')
         flatView()
       }
       ctx.globalAlpha = 1
@@ -2912,7 +2941,10 @@
        mode "Höhen einstellen" drawHeights marks it. */
     function lgDrawLamp(n, chosen, now) {
       const f = n.lg, z = n.z, zb = n.zb, rows = n.group ? n.rows : [n.d], online = rows.some(d => d.online), on = rows.map(lampOn), shine = on.filter(Boolean), outs = lgOutlets(n, on)
-      const cols = online ? [].concat.apply([], shine.map(d => HO.lightColors(d))).slice(0, 8) : [], lit = shine.length > 0
+      const colours = list => online ? [].concat.apply([], list.map(d => HO.lightColors(d))).slice(0, 8) : []
+      const cols = colours(shine), lit = shine.length > 0
+      // the upper side of a light that shines both ways (lgBoth): what one sees of it from above
+      const top = lgBoth(n) ? colours(lgHalf(n, on, '1')) : []
       const rim = !online ? ink('muted', 0.8) : ink('text', lit ? 0.4 : 0.6)
       const cord = p => { if (f.hang && !f.corded && H - f.z - f.rise > 0.2) line([[p[0], p[1], zb + H], [p[0], p[1], z + f.rise]], null, ink('text', 0.2), 1) }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'
@@ -2922,11 +2954,13 @@
       if (f.solid && things) things.solid(f.solid, { z: zb, dark: true, rim })
       if (f.a) {
         const d = rows[0]
-        drawBar(f, z, cols, rows.length === 1 && d.light && d.light.gmode, cols.length ? rim : ink(online ? 'text' : 'muted', 0.45))
+        drawBar(f, z, top.length ? colours(lgHalf(n, on, '0')) : cols, rows.length === 1 && d.light && d.light.gmode, cols.length ? rim : ink(online ? 'text' : 'muted', 0.45))
+        // its upper side: a thin line of light on it, the upper half of a bar set upright
+        if (top.length) drawBar(Object.assign({}, f, { rise: f.rise / 2 }), z + (f.rise / 2 || LG_THICK), top, '', null)
       }
       // a pendant without a fixture of the library: a small shade over its bulb
       if (!f.solid && !f.a) { disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
-      for (const b of f.bulbs) drawBulb(b, zb, outs ? outs[b.j].c : cols.length ? cols[b.j % cols.length] : null, rim)
+      for (const b of f.bulbs) drawBulb(b, zb, outs ? outs[b.j].c : cols.length ? (top.length ? top : cols)[b.j % (top.length || cols.length)] : null, rim)
       const p = P(f.src[0], f.src[1], z)
       if (lgMode) return
       // beside a group its number – next to the outlet furthest right on the screen
@@ -4346,9 +4380,37 @@
       note({ id: m.id, kind: 'report' })
     }
 
-    /* ----- input: drag turns, pinch and wheel zoom, a tap chooses */
+    /* ----- input: drag turns, pinch and wheel zoom, a tap chooses. Zoomed in, one finger moves the view, as in the floor
+       plan (since 0.48.0; before, it only turned, and what lay beyond the edge was out of reach); two fingers turn it at any
+       zoom – twisted or dragged side by side –, the mouse turns and moves with Shift held. */
     const fingers = {}
     let gesture = null
+    const PAN_FROM = 1.05       // from this zoom on one finger moves the view
+    // What is left of a movement beyond the first `play` of it: a pinch must not turn the scene a little every time.
+    const beyond = (v, play) => Math.sign(v) * Math.max(0, Math.abs(v) - play)
+    // How far two fingers went the same way: nothing when one of them rests or they move apart.
+    const along = (a, b) => a * b > 0 ? Math.sign(a) * Math.min(Math.abs(a), Math.abs(b)) : 0
+    // The place on the floor (plan units from the middle of the view) under a point of the canvas, seen with the turn, tilt
+    // and zoom of `v` – P backwards.
+    function groundAt(x, y, v) {
+      const s = view.s / cam.zoom * v.zoom, se = Math.sin(v.el), ce = Math.cos(v.el), u = (x - view.cx) / s, w = (y - view.cy) / s
+      const ry = w * DIST / Math.max(1, DIST * se + w * ce), rx = u * (DIST - ry * ce) / DIST, c = Math.cos(v.yaw), n = Math.sin(v.yaw)
+      return [rx * c + ry * n, ry * c - rx * n]
+    }
+    // Move the eye so that the place of the floor `a` (groundAt before the movement, the eye at tx, ty) lies where `b` is now. It
+    // stays over the home, and comes back to its middle as the zoom goes back to the whole view.
+    function moveEye(tx, ty, a, b) {
+      const room = clamp((goal.zoom - 1) / 0.2, 0, 1) / 2, w = (M.box[2] - M.box[0]) * room, h = (M.box[3] - M.box[1]) * room
+      goal.tx = clamp(tx + a[0] - b[0], -w, w); goal.ty = clamp(ty + a[1] - b[1], -h, h)
+    }
+    // Start a gesture with the fingers that are down right now; `more` = it goes on from one with more or fewer of them, so
+    // it never ends as a tap.
+    function grip(e, more) {
+      const box = canvas.getBoundingClientRect(), at = Object.keys(fingers).map(id => fingers[id].slice()), a = at[0], b = at[1]
+      gesture = { x: a[0], y: a[1], left: box.left, top: box.top, at: performance.now(), t: e.timeStamp, moved: 0, more: !!more, floor: floorPick,
+        yaw: goal.yaw, el: goal.el, zoom: goal.zoom, tx: goal.tx, ty: goal.ty, a, b, span: b ? dist(a, b) : 0, ang: b ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0, twist: 0,
+        pan: !b && (e.pointerType === 'mouse' ? e.shiftKey : goal.zoom > PAN_FROM) }
+    }
     // What lies under a point of the canvas: the note of a pinned board, a device, a group or a hub near it, an Objekt
     // with a board or a device (spatial_things.js), else the room below it.
     function pick(x, y) {
@@ -4405,31 +4467,45 @@
     function onDown(e) {
       if (!M || (e.pointerType === 'mouse' && e.button !== 0)) return
       if (lgDown(e)) return                 // the mode "Höhen einstellen": something dragged up or down
+      const more = Object.keys(fingers).length > 0
       fingers[e.pointerId] = [e.clientX, e.clientY]
-      const ids = Object.keys(fingers)
       holdView()
-      gesture = { x: e.clientX, y: e.clientY, at: performance.now(), t: e.timeStamp, moved: 0, yaw: goal.yaw, el: goal.el, zoom: goal.zoom, floor: floorPick,
-        span: ids.length > 1 ? dist(fingers[ids[0]], fingers[ids[1]]) : 0 }
+      grip(e, more)
     }
-    // Dragging turns the scene and tilts it a little; two fingers zoom.
+    // Dragging turns the scene and tilts it a little, or moves it (`pan`); two fingers zoom around their middle and turn.
     function onMove(e) {
       if (lgMove(e)) return
       if (!gesture || !fingers[e.pointerId]) return
       fingers[e.pointerId] = [e.clientX, e.clientY]
       const ids = Object.keys(fingers)
       holdView(); dirty = true
-      if (ids.length > 1 && gesture.span && !st.still) {
-        const wide = dist(fingers[ids[0]], fingers[ids[1]]) / gesture.span
-        gesture.moved = 99
+      if (ids.length > 1) {
+        const g = gesture
+        g.moved = 99
+        if (!g.span || st.still) return        // (the floors just parted or closed: the fingers lift first)
+        const a = fingers[ids[0]], b = fingers[ids[1]], wide = dist(a, b) / g.span, ang = Math.atan2(b[1] - a[1], b[0] - a[0])
+        g.twist += Math.atan2(Math.sin(ang - g.ang), Math.cos(ang - g.ang)); g.ang = ang
         // pinching out beyond the widest view pulls the floors apart, pinching in opens the floor pointed at
         if (boomGoal) { if (wide > 1.25) { gesture.span = 0; openFloor() } return }
         if (gesture.zoom * wide < 0.5 && M.floors.length > 1) { gesture.span = 0; explode(true); return }
-        goal.zoom = clamp(gesture.zoom * wide, 0.6, 2.8)
+        goal.zoom = clamp(g.zoom * wide, 0.6, 2.8)
+        goal.yaw = g.yaw + beyond(g.twist, 0.12) + beyond(along(a[0] - g.a[0], b[0] - g.b[0]), 10) * 0.006
+        goal.el = clamp(g.el + beyond(along(a[1] - g.a[1], b[1] - g.b[1]), 10) * 0.004, 0.38, 1.35)
+        const x = (g.a[0] + g.b[0]) / 2 - g.left, y = (g.a[1] + g.b[1]) / 2 - g.top
+        moveEye(g.tx, g.ty, groundAt(x, y, g), groundAt(x, y, goal))
         return
       }
       const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y
       gesture.moved = Math.max(gesture.moved, Math.hypot(dx, dy))
       if (gesture.moved < 6 || st.still) return
+      if (gesture.pan && !boomGoal) {
+        // what was grabbed stays under the finger: the camera follows at once instead of easing after it, and letting go
+        // of a chosen room no longer leads back to the middle
+        const x = gesture.x - gesture.left, y = gesture.y - gesture.top, tx = goal.tx, ty = goal.ty
+        moveEye(gesture.tx, gesture.ty, groundAt(x, y, goal), groundAt(x + dx, y + dy, goal))
+        cam.tx += goal.tx - tx; cam.ty += goal.ty - ty; framed = false
+        return
+      }
       goal.yaw = gesture.yaw + dx * 0.006
       if (boomGoal) { const i = clamp(gesture.floor + Math.round(dy / 70), 0, M.floors.length - 1); if (i !== floorPick) pointAt(i); return }
       goal.el = clamp(gesture.el + dy * 0.004, 0.38, 1.35)
@@ -4444,10 +4520,11 @@
       delete fingers[e.pointerId]
       rgUp = performance.now()
       const g = gesture
-      if (Object.keys(fingers).length) { gesture = null; return }
+      // a finger is still down: it goes on by itself (since 0.48.0; before, the view stood still until it was lifted too)
+      if (Object.keys(fingers).length) { grip(e, true); return }
       gesture = null
       const held = g && g.t != null && e.timeStamp >= g.t ? e.timeStamp - g.t : g ? performance.now() - g.at : 0
-      if (!g || g.moved > (boomGoal ? 10 : 6) || (!boomGoal && held > 600) || e.type === 'pointercancel') return
+      if (!g || g.more || g.moved > (boomGoal ? 10 : 6) || (!boomGoal && held > 600) || e.type === 'pointercancel') return
       const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
       if (boomGoal) return rgOpenAt(x, y)
       if (compact) return tapOpen(pick(x, y))
@@ -4461,14 +4538,17 @@
       if ((!hit || hit.type !== 'room' || quick) && spAgain(hit)) return
       select(hit)
     }
-    // The wheel zooms; turned on beyond the widest view it pulls the floors apart, and there it steps from floor to floor.
+    // The wheel zooms around the pointer; turned on beyond the widest view it pulls the floors apart, and there it steps from floor to floor.
     function onWheel(e) {
       e.preventDefault()
       const now = performance.now()
       if (boomGoal) { if (now - wheelAt > 220) { wheelAt = now; pointAt(floorPick + (e.deltaY < 0 ? 1 : -1)) } return }
       if (e.deltaY > 0 && goal.zoom <= 0.61 && M && M.floors.length > 1) { wheelAt = now + 400; explode(true); return }
-      goal.zoom = clamp(goal.zoom * Math.exp(-e.deltaY * 0.0012), 0.6, 2.8)
       holdView(); dirty = true
+      if (!M) return
+      const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, was = groundAt(x, y, goal)
+      goal.zoom = clamp(goal.zoom * Math.exp(-e.deltaY * 0.0012), 0.6, 2.8)
+      moveEye(goal.tx, goal.ty, was, groundAt(x, y, goal))
     }
     // Taps on the HTML of the scene: a room name, the floor switch, the buttons of the readout.
     function onClick(e) {

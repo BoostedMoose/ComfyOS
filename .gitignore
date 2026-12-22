@@ -42,6 +42,9 @@ tests/shots/
 # Claude Code
 .claude/
 
+# AtlasOS (Aufgabenberichte, Briefing)
+.atlas/
+
 # System / Editor
 .DS_Store
 .idea/

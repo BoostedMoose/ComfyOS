@@ -4,10 +4,16 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.48.0 – a light that shines both ways
+
+- **`up` counts in the plan, too, where lamps of a group share one light** (`waysOf`: a light bar, a single bulb, a node): the
+  fixture shows the colour of the lamps that shine up – that is what one sees from above –, the light on the floor
+  that of the lamps that shine down (of the upper ones while no lower one is on). Never both side by side along the bar.
+
 ## Since 0.46 – vertical size, light upwards, thin light bars
 
 - **`tall`** (metres) and **`up`** (`true`, of a group the ids of its members that shine upwards) beside `height`: optional,
-  additive, set in "Spatial" only (`STAND_FIELDS` carries them along; another symbol drops `tall`). The plan itself looks the same.
+  additive, set in "Spatial" only (`STAND_FIELDS` carries them along; another symbol drops `tall`). The plan itself looks the same (but for a light that shines both ways, 0.48.0).
 - **A light bar** has limits of its own (`floorplan_store.SYMBOL_LIMITS`, `HO.planSymbolLimits`; everything that scales asks
   `HO.planSymbolScale`). Its thickness follows `size` alone, its length `size × stretch`; no 26 px minimum, never under 2 px.
 

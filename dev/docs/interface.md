@@ -18,6 +18,26 @@ when something was added.
 - **`dev/safari_shots.py`** photographs the view and the widget on an iPhone-sized screen in WebKit and Chromium and
   prints where every satellite stands (report: white areas on the iPhone, satellites missing).
 
+## Since 0.48.0 – moving "Spatial", images on WebKit
+
+- **Gestures** (`grip`, `onMove`): one finger or the mouse turns; from the zoom `PAN_FROM` on one finger moves the view (`gesture.pan`,
+  the mouse with Shift at any zoom); two fingers zoom around their middle and turn – twisted, or dragged the same way (`along`), each
+  after a little play (`beyond`). The number of fingers changing starts the gesture anew (`grip(e, true)`), never as a tap.
+- **`groundAt`** is `P` backwards for the floor; `moveEye` keeps the place grabbed under the finger and the eye over the home. The
+  range shrinks to nothing at zoom 1, so zooming out leads back to the middle.
+- **WebKit never fills with a pattern** (`stamp`): an iPhone paints white where a pattern with `no-repeat` has ended. Seen on a
+  picture of the operator: the white began at the edge of the baked light of a bar (`lgPool`), parallel to the bar. There the image
+  is cut out with `clip` and `drawImage`. Not to be seen in WebKit on Windows – to be confirmed on the device.
+
+## Since 0.48.0 – a light that shines both ways
+
+- **A group whose lamps shine up and down from one light** (`lgBoth`: a light bar, a single bulb – no outlets of their own) is
+  two lights on top of each other: `feedLights` keeps two glows (`m.half`, the upper one under the id with `LG_UP`), each in
+  its own colours over the whole light. Before, the colours lay side by side along the bar, half and half.
+- **Who shows where:** the floor belongs to the lamps that shine down, the halo to those that shine up; each fades in there as
+  the other goes out (`lgShare`). Ceiling, upper air and the top of the walls take the upper colour. The body is drawn in two
+  layers, the upper side on top (`lgDrawLamp`). Spots stay as they were (`lgOutlets`).
+
 ## Since 0.46 – vertical size and the way of the light in "Spatial"
 
 - **"Höhen einstellen"** also sets `tall` and `up` (draft `st.forms` beside `st.heights`; `floorplan.md`). `spatialThings.place`
@@ -26,7 +46,7 @@ when something was added.
 - **A light bar set upright** (`f.rise`) is a column on the canvas (`drawBar`, `barPath`); its colours run upwards once it is higher
   than long. An unlit one is opal (`spatialThings.OPAL`).
 - **Upwards** (`n.ups`, `m.up`): less on the floor (`lgDim`), walls from the top, layers of air up to the ceiling (`lgFar`). In a
-  group with both ways every outlet belongs to a fixed lamp (`lgOutlets`); otherwise they take the colours in turn.
+  group with both ways every outlet belongs to a fixed lamp (`lgOutlets`); otherwise they take the colours in turn (a single light: see 0.48.0).
 - **Plugin panels** (the AI assistant) are a satellite in "Spatial" and a glyph in the capsule of the full screen
   (`HO.plugins.panels`), because both hide the top bar.
 

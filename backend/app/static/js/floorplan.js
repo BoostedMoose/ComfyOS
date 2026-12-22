@@ -530,6 +530,15 @@
     const body = HO.planSymbolBody(box.key, box.ax, box.ay)
     return body && body.lights.length ? body.lights : [{ x: 24, y: 24, r: 6 }]
   }
+  /* The lamps `rows` of the group `g` by the way they shine (`up`, set in "Spatial") when they share one light – a bar, a
+     single bulb, a node –: {up, down}. They lie on top of each other there, each over the whole light, never side by side
+     (since 0.48.0): from above one sees the upper lamps in the fixture and the light of the lower ones on the floor. Null
+     when all shine the same way or the symbol (`box`) has several outlets, which take the colours in turn. */
+  function waysOf(g, box, rows) {
+    const lamps = Array.isArray(g.up) ? rows.filter(d => d && d.kind === 'light') : [], up = lamps.filter(d => g.up.indexOf(d.id) >= 0)
+    if (!up.length || up.length === lamps.length || (box && outletsOf(box).length > 1)) return null
+    return { up, down: lamps.filter(d => up.indexOf(d) < 0) }
+  }
   /* Where a lamp at (x, y) shines from, in plan units: {a, b – the line its light and its colours lie along, both the same
      for a single point –, slot – that whole line shines –, pts – its outlets, r – how thick a bar is (0 = a point)}. */
   function lampShape(box, x, y) {
@@ -2408,7 +2417,8 @@
           const ms = g.members.map(id => db[id]).filter(Boolean)
           if (!ms.length) continue
           const n = ms.length, box = symbolBox(g, u), kindIcon = !box && g.icon && HO.iconPaths[g.icon] ? g.icon : '', hubs = !box && !kindIcon && ms.every(d => d.hub)
-          const glow = !!box && isTank(g), cols = glow ? tankColors(g, ms) : ms.some(d => d.kind === 'light') ? [].concat.apply([], ms.map(d => HO.lightColors(d))) : null
+          const glow = !!box && isTank(g), colours = list => [].concat.apply([], list.map(d => HO.lightColors(d))), ways = glow ? null : waysOf(g, box, ms), top = ways ? colours(ways.up) : []
+          const cols = glow ? tankColors(g, ms) : top.length ? top : ms.some(d => d.kind === 'light') ? colours(ms) : null
           const hasErr = ms.some(d => d.alarm || (d.errors && d.errors.length)), hasOffline = ms.some(d => !d.online), low = ms.some(HO.lowBattery)
           const r0 = R * GROUP_SCALE, edge = r0 * 0.74, [cx, cy] = box ? cornerOf(box) : [edge, edge]
           const countX = box ? cx : hubs ? r0 : r0 * 0.86, countY = box ? -cy : hubs ? -r0 * 0.8 : -r0 * 0.7
@@ -2596,10 +2606,14 @@
         }
         for (const g of own ? st.plan.groups : []) {
           const glow = isTank(g), rows = g.members.map(id => db[id]), tank = glow && tankColors(g, rows)
-          const members = rows.filter(d => tank ? d && d.online && d.on === true : shine(d).length), room = roomOf([g.x, g.y])
+          const box = symbolBox(g, u), ways = glow ? null : waysOf(g, box, rows), room = roomOf([g.x, g.y])
+          let members = rows.filter(d => tank ? d && d.online && d.on === true : shine(d).length)
           if (!members.length || room < 0) continue
+          // lamps that shine both ways from one light: the floor belongs to those that shine down while one of them is on
+          const below = ways ? ways.down.filter(d => shine(d).length) : []
+          if (below.length) members = below
           const colors = (tank || [].concat.apply([], members.map(shine))).slice(0, 8)
-          lamps.push({ id: 'group:' + g.id, x: g.x, y: g.y, room, shape: lampShape(symbolBox(g, u), g.x, g.y), colors,
+          lamps.push({ id: 'group:' + g.id, x: g.x, y: g.y, room, shape: lampShape(box, g.x, g.y), colors,
             level: Math.max.apply(null, members.map(level)) * (glow ? GLOW_FAINT : 1), effect: members.map(effectOf).filter(Boolean)[0] || null })
         }
         // loads (since 0.29): a light whose device is on shines in its white tone or colour and its brightness; a string

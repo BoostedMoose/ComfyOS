@@ -2,6 +2,29 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.48.0 – 2026-12-22
+
+„Spatial“ lässt sich jetzt auch verschieben, und die weißen Flächen auf dem iPhone haben eine gefundene Ursache.
+
+### Neu
+
+- **„Spatial“ verschieben:** Hast du hineingezoomt, verschiebst du die Ansicht mit einem Finger, so wie den Grundriss. Mit zwei Fingern drehst und kippst du sie: gegeneinander drehen oder beide zusammen ziehen. Mit der Maus verschiebst du mit gedrückter Umschalttaste.
+
+### Verbessert
+
+- **Zoomen in „Spatial“** geht auf die Stelle zwischen deinen Fingern oder unter dem Mauszeiger zu statt immer auf die Mitte.
+
+### Behoben
+
+- **Weiße Flächen in „Spatial“ auf dem iPhone:** Leuchtete eine Lichtleiste in einen großen Raum oder durch eine Tür, wurde der Boden dort weiß, wo ihr Licht zu Ende war.
+- **Nach dem Zoomen mit zwei Fingern** reagierte „Spatial“ nicht mehr, solange noch ein Finger auflag.
+- **Lampen, die nach oben und nach unten leuchten:** Teilen sich zwei Lampen einer Gruppe eine Leuchte, etwa eine lange Hängelampe über dem Tisch, war ihr Licht in der Mitte geteilt – die eine Hälfte in der einen Farbe, die andere in der anderen. Jetzt leuchtet jede über die ganze Länge: die untere auf Tisch und Boden, die obere zur Decke. Im Grundriss zeigt die Leuchte die Farbe der oberen Lampe und der Boden das Licht der unteren.
+
+### Hinweise
+
+- Hineingezoomt dreht ein Finger die Ansicht nicht mehr, sondern verschiebt sie. In der Gesamtansicht dreht er wie bisher.
+- Wohin eine Lampe der Gruppe leuchtet, stellst du in „Spatial“ unter **Höhen einstellen** ein. Ohne diese Einstellung liegen die Farben wie bisher nebeneinander.
+
 ## 0.47.0 – 2026-12-22
 
 Ein neues Symbol für deine Lampen, und der KI-Assistent zeigt, woran er gerade arbeitet.
