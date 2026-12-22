@@ -151,7 +151,7 @@ Einen Raspberry Pi oder einen anderen Rechner mit Python 3.10 oder neuer, der da
 
 ## Projektstand
 
-Aktuell ist **Version 0.45**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
+Aktuell ist **Version 0.46**. ComfyOS läuft täglich in einem echten Zuhause mit Home Base, Hue, FRITZ!Box und Sonos. Was dort noch nicht nachgeprüft werden konnte, ist als offen vermerkt, zum Beispiel Zigbee2MQTT-Geräte und Matter am Echo.
 
 Als Nächstes folgt ein Docker-Image mit Installation per Einzeiler. Bis Version 1.0 ist ComfyOS eine Vorabversion für erste Tester.
 

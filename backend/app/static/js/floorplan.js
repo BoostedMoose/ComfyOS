@@ -26,9 +26,9 @@
   // radius of the disc of a device in pixels, at `ppu` pixels per cell
   const nodePx = ppu => clamp(ppu * 0.5, 8, 13)
   const MAX_DOCKED = 4   // devices at one window, door or radiator (floorplan_store.MAX_DOCKED)
-  const SYMBOL_CELLS = 2, SYMBOL_MIN = 0.5, SYMBOL_MAX = 4, SYMBOL_STEP = 0.1, SYMBOL_TURN = 45, SYMBOL_MIN_PX = 26
+  const SYMBOL_CELLS = 2, SYMBOL_STEP = 0.1, SYMBOL_TURN = 45, SYMBOL_MIN_PX = 26   // (how far a symbol is scaled: HO.planSymbolLimits)
   const SYMBOL_SNAP = 6   // degrees: turning with the knob snaps to a multiple of SYMBOL_TURN this close to it (since 0.29)
-  const STRETCH_MIN = 0.25, STRETCH_MAX = 8   // width of a symbol against its height (floorplan_store.SYMBOL_STRETCH)
+  const BAR_MIN_PX = 14, BAR_BOX = 7   // a light bar may be thin (since 0.46): only its length stays readable; units its frame is high
   // Several floors: what every floor holds of its own (floorplan_store.CONTENT_KEYS, since 0.29 plus `loads`) and how
   // many a plan can have
   const CONTENT = ['walls', 'rooms', 'openings', 'devices', 'groups', 'decks', 'stairs', 'loads'], MAX_FLOORS = 8, GROUND_ID = 'ground'
@@ -58,6 +58,8 @@
   // The key of the plan symbol a stored entry carries – `furniture` of a device or load, `icon` of a group (which can
   // also be the glyph of a device kind) – or ''; and how that symbol is scaled and turned.
   const SYM_FIELDS = ['size', 'rot', 'stretch']
+  // what the view "Spatial" sets: metres above the floor (0 = on it), vertical size in metres, light upwards (since 0.46)
+  const STAND_FIELDS = ['height', 'tall', 'up']
   const symKey = e => { const key = e && (e.furniture || (e.members && e.icon)); return key && HO.planSymbols[key] ? key : '' }
   // Is an entry drawn as a symbol that is no lamp but shines while its device is on (an aquarium)? Its light against that
   // of a lamp (as in "Spatial").
@@ -364,7 +366,7 @@
         members: (g.members || []).filter(id => !grouped.has(id) && grouped.add(id)) }
       // size, turn and stretch of its plan symbol (since 0.45) – also of one this version does not know: kept as stored
       if (out.icon) for (const key of SYM_FIELDS) if (g[key] != null) out[key] = g[key]
-      if (g.height != null) out.height = g.height   // metres above the floor, set in the view "Spatial" (0 = on it)
+      for (const key of STAND_FIELDS) if (g[key] != null) out[key] = g[key]
       return out
     }).filter(g => g.members.length)
     for (const id of grouped) delete c.devices[id]
@@ -495,10 +497,9 @@
   function symbolBox(entry, u) {
     const key = symKey(entry), sym = key && HO.planSymbols[key]
     if (!sym) return null
-    const size = clamp(Number(entry.size) || 1, SYMBOL_MIN, SYMBOL_MAX), rot = ((Math.round(Number(entry.rot) || 0) % 360) + 360) % 360
-    const stretch = clamp(Number(entry.stretch) || 1, STRETCH_MIN, STRETCH_MAX)
-    const k = Math.max(SYMBOL_CELLS * size, SYMBOL_MIN_PX * u) / 48, kx = k * stretch, m = Math.min(k, kx)
-    const a = rot * Math.PI / 180, w = sym.w * kx / 2, h = sym.h * k / 2
+    const { size, stretch } = HO.planSymbolScale(key, entry), rot = ((Math.round(Number(entry.rot) || 0) % 360) + 360) % 360, bar = sym.lamp === 'bar'
+    const k = Math.max(SYMBOL_CELLS * size / 48, bar ? BAR_MIN_PX * u / (sym.w * stretch) : SYMBOL_MIN_PX * u / 48), kx = k * stretch, m = Math.min(k, kx)
+    const a = rot * Math.PI / 180, w = sym.w * kx / 2, h = (bar ? BAR_BOX : sym.h) * k / 2
     return { key, sym, size, rot, stretch, k, kx, m, ax: kx / m, ay: k / m, lw: w, lh: h,
       hw: Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), hh: Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a)) }
   }
@@ -1226,8 +1227,8 @@
         const target = levels().find(f => f.id === floorId), here = st.plan.floor, pos = posOf(id)
         if (!target || target === here || !pos) return
         const entry = { x: pos.x, y: pos.y }, stored = here.devices[id] || {}
-        // (the height above the floor, since 0.42.0 – set in the view "Spatial" – goes along)
-        for (const key of ['furniture', 'size', 'rot', 'stretch', 'height']) if (stored[key] != null) entry[key] = stored[key]
+        // (what the view "Spatial" sets goes along)
+        for (const key of ['furniture'].concat(SYM_FIELDS, STAND_FIELDS)) if (stored[key] != null) entry[key] = stored[key]
         for (const f of levels()) removeFrom(f, id)
         target.devices[id] = entry
         st.sel = null
@@ -1518,19 +1519,20 @@
         st.plan.groups = st.plan.groups.filter(x => x !== g)
         st.sel = null
       }
-      // Size of a plan symbol (1 = standard, in steps of 5 %); the standard size is not stored. The proportion stays.
+      // Steps per 1 a scale is rounded to: 5 %, for a light bar 1 % (since 0.46).
+      const grainOf = entry => symKey(entry) === 'light-bar' ? 100 : 20
+      // Size of a plan symbol (1 = standard); the standard size is not stored. The proportion stays.
       function setSymbolSize(entry, size) {
-        const v = clamp(Math.round(size * 20) / 20, SYMBOL_MIN, SYMBOL_MAX)
+        const g = grainOf(entry), l = HO.planSymbolLimits(symKey(entry)).size, v = clamp(Math.round(size * g) / g, l[0], l[1])
         if (v === 1) delete entry.size; else entry.size = v
       }
-      // Width and height of a plan symbol on their own (since 0.28, 1 = as drawn at standard size, steps of 5 %): the
+      // Width and height of a plan symbol on their own (since 0.28, 1 = as drawn at standard size): the
       // height is `size`, the width is `size × stretch`. null keeps that side as it is.
       function setSymbolSides(entry, width, height) {
-        const size = clamp(Number(entry.size) || 1, SYMBOL_MIN, SYMBOL_MAX), was = size * clamp(Number(entry.stretch) || 1, STRETCH_MIN, STRETCH_MAX)
+        const key = symKey(entry), before = HO.planSymbolScale(key, entry), g = grainOf(entry), l = HO.planSymbolLimits(key).stretch
         if (height != null) setSymbolSize(entry, height)
-        const h = clamp(Number(entry.size) || 1, SYMBOL_MIN, SYMBOL_MAX)
-        const w = width != null ? Math.round(width * 20) / 20 : was
-        const v = clamp(Math.round(w / h * 100) / 100, STRETCH_MIN, STRETCH_MAX)   // two places, as floorplan_store keeps it
+        const h = HO.planSymbolScale(key, entry).size, w = width != null ? Math.round(width * g) / g : before.size * before.stretch
+        const v = clamp(Math.round(w / h * 100) / 100, l[0], l[1])   // two places, as floorplan_store keeps it
         if (v === 1) delete entry.stretch; else entry.stretch = v
       }
       // Collective state of a group: the most conspicuous wins (motion, heating, on, open)
@@ -2314,7 +2316,7 @@
               const r = r3(Math.min(l.r * 0.85, R * 0.42 / box.m)), at = `cx="${r3(l.x)}" cy="${r3(l.y)}"`, c = cols[i % (cols.length || 1)]
               return c ? `<circle class="halo" ${at} r="${r3(r * 3.2)}" fill="${glowOf(c)}"/><circle class="bulb" ${at} r="${r}" fill="${css(c)}"/>` : `<circle class="bulb" ${at} r="${r}"/>`
             }
-            const d = `M${r3(l.a[0])} ${r3(l.a[1])}L${r3(l.b[0])} ${r3(l.b[1])}`, w = r3(Math.min(l.r * 1.1, R * 0.8 / box.m))
+            const d = `M${r3(l.a[0])} ${r3(l.a[1])}L${r3(l.b[0])} ${r3(l.b[1])}`, w = r3(Math.max(Math.min(l.r * 1.5, R * 0.8 / box.m), 2 * u / box.m))   // (never thinner than 2 pixels)
             if (!cols.length) return `<path class="bulb line" d="${d}"/>`
             let paint = css(cols[0])
             if (cols.length > 1) {
@@ -2334,7 +2336,7 @@
         const symbolSVG = (box, id, cols, gmode) => {
           const hx = Math.max(box.hw, R), hy = Math.max(box.hh, R), at = `transform="rotate(${box.rot}) scale(${box.m.toFixed(5)}) translate(-24 -24)"`
           return `<rect class="hit" x="${r3(-hx)}" y="${r3(-hy)}" width="${r3(2 * hx)}" height="${r3(2 * hy)}" rx="${r3(R * 0.3)}"/>
-            <g class="fp-sym${cols && !box.sym.glow ? ' lamp' : ''}" ${at}>${HO.planSymbolShape(box.key, box.ax, box.ay, HO.planSymbolVariant(box.key, id)).svg}</g>${cols ? `<g class="fp-bulbs" ${at}>${bulbsSVG(box, cols, gmode)}</g>` : ''}`
+            <g class="fp-sym${cols && !box.sym.glow ? ' lamp' : ''}${box.sym.lamp === 'bar' ? ' bar' : ''}" ${at}>${HO.planSymbolShape(box.key, box.ax, box.ay, HO.planSymbolVariant(box.key, id)).svg}</g>${cols ? `<g class="fp-bulbs" ${at}>${bulbsSVG(box, cols, gmode)}</g>` : ''}`
         }
         // The node of a device or load without a plan symbol: a dark disc with its glyph; the bulb of a lamp fills with
         // the colour it shines in.
@@ -2859,14 +2861,14 @@
       // Size, width, height and turn of a plan symbol (a device or a load) for the panel – the finger needs no handle.
       // Size keeps the proportion, width and height go on their own (since 0.28), the turn goes to the next 45° (0.29).
       function symbolControlsHTML(box) {
-        const width = box.size * box.stretch
+        const width = box.size * box.stretch, limits = HO.planSymbolLimits(box.key), size = limits.size, ratio = limits.stretch
         const step = (act, label, value, lo, hi) => `<div class="row wrap g8 mt8"><span class="small muted fp-symlabel">${label}</span>
           <button class="btn sm" data-act="${act}" data-v="-1" title="${label}: kleiner" aria-label="${label}: kleiner" ${value <= lo + 1e-6 ? 'disabled' : ''}>${HO.icon('minus', 'sm')}</button>
           <b class="fp-symsize">${Math.round(value * 100)} %</b>
           <button class="btn sm" data-act="${act}" data-v="1" title="${label}: größer" aria-label="${label}: größer" ${value >= hi - 1e-6 ? 'disabled' : ''}>${HO.icon('plus', 'sm')}</button></div>`
-        return `<div class="mt2">${step('symsize', 'Größe', box.size, SYMBOL_MIN, SYMBOL_MAX)}
-          ${step('symwidth', 'Breite', width, box.size * STRETCH_MIN, box.size * STRETCH_MAX)}
-          ${step('symheight', 'Höhe', box.size, Math.max(SYMBOL_MIN, width / STRETCH_MAX), Math.min(SYMBOL_MAX, width / STRETCH_MIN))}</div>
+        return `<div class="mt2">${step('symsize', 'Größe', box.size, size[0], size[1])}
+          ${step('symwidth', 'Breite', width, box.size * ratio[0], box.size * ratio[1])}
+          ${step('symheight', 'Höhe', box.size, Math.max(size[0], width / ratio[1]), Math.min(size[1], width / ratio[0]))}</div>
           <div class="row wrap g8 mt8"><span class="small muted fp-symlabel">Drehung</span>
             <button class="btn sm" data-act="symturn" data-v="-1" title="Nach links drehen (45°-Schritte)" aria-label="Nach links drehen">${HO.icon('minus', 'sm')}</button>
             <b class="fp-symsize">${box.rot}°</b>
@@ -3650,8 +3652,8 @@
           const e = symEntry(), c = target.dataset.c || 'se', box = symbolBox(e, 1 / st.ppu)
           const a = (box ? box.rot : 0) * Math.PI / 180, axis = c === 'e' ? [Math.cos(a), Math.sin(a)] : c === 's' ? [-Math.sin(a), Math.cos(a)] : null
           const along = q => axis ? Math.abs((q[0] - e.x) * axis[0] + (q[1] - e.y) * axis[1]) : dist(q, [e.x, e.y])
-          const size = clamp(Number(e.size) || 1, SYMBOL_MIN, SYMBOL_MAX)
-          st.drag = { mode: 'symscale', sel: { ...st.sel }, c, along, size, width: size * clamp(Number(e.stretch) || 1, STRETCH_MIN, STRETCH_MAX), reach: Math.max(along(p), EPS), moved: false }
+          const { size, stretch } = HO.planSymbolScale(symKey(e), e)
+          st.drag = { mode: 'symscale', sel: { ...st.sel }, c, along, size, width: size * stretch, reach: Math.max(along(p), EPS), moved: false }
           return
         }
         if (kind === 'symrot' && symEntry()) {
@@ -4050,6 +4052,8 @@
         else if (act === 'sym') {
           // symbol picker: plan symbol of the selected device (empty = standard bubble) or symbol of the selected group
           const key = t.dataset.v || '', entry = st.sel && symEntryOf(st.sel), load = st.sel && st.sel.type === 'load'
+          // (the vertical size belongs to the old symbol)
+          if (entry && symKey(entry) !== key) delete entry.tall
           if (entry && entry.members) { entry.icon = key; if (!symKey(entry)) SYM_FIELDS.forEach(f => delete entry[f]) }
           else if (entry && HO.planSymbols[key]) { entry.furniture = key; delete entry.icon }
           else if (entry) {
@@ -4063,7 +4067,9 @@
         else if (['symsize', 'symwidth', 'symheight', 'symturn', 'symratio'].includes(act)) {
           const entry = symEntry(), box = entry && symbolBox(entry, 1 / st.ppu)
           if (!box) return
-          const by = t.dataset.v === '-1' ? -SYMBOL_STEP : SYMBOL_STEP
+          // (a light bar gets thin and short in finer steps)
+          const now = act === 'symwidth' ? box.size * box.stretch : box.size, fine = grainOf(entry) > 20 && now < (t.dataset.v === '-1' ? 0.31 : 0.29)
+          const by = (t.dataset.v === '-1' ? -1 : 1) * (fine ? 0.05 : SYMBOL_STEP)
           if (act === 'symsize') setSymbolSize(entry, box.size + by)
           else if (act === 'symwidth') setSymbolSides(entry, box.size * box.stretch + by, null)
           else if (act === 'symheight') setSymbolSides(entry, null, box.size + by)
@@ -4141,6 +4147,7 @@
           // another kind: a symbol that was the one of the old kind becomes the one of the new kind (or the bubble)
           const was = LOAD_KINDS[it.kind] || LOAD_KINDS.lamp, next = LOAD_KINDS[t.value]
           if (it.furniture && it.furniture === was.symbol) {
+            if (next.symbol !== was.symbol) delete it.tall
             if (next.symbol) it.furniture = next.symbol
             else { delete it.furniture; delete it.size; delete it.rot; delete it.stretch }
           }

@@ -4,6 +4,18 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.46 – vertical size and the way of the light in "Spatial"
+
+- **"Höhen einstellen"** also sets `tall` and `up` (draft `st.forms` beside `st.heights`; `floorplan.md`). `spatialThings.place`
+  stretches a body from its lowest point; the highest a thing can be set is where its top meets the ceiling (`lgFixture`
+  `most`, `t.max`; "An die Decke"). Floor lamps have no vertical size, their pole grows with the height.
+- **A light bar set upright** (`f.rise`) is a column on the canvas (`drawBar`, `barPath`); its colours run upwards once it is higher
+  than long. An unlit one is opal (`spatialThings.OPAL`).
+- **Upwards** (`n.ups`, `m.up`): less on the floor (`lgDim`), walls from the top, layers of air up to the ceiling (`lgFar`). In a
+  group with both ways every outlet belongs to a fixed lamp (`lgOutlets`); otherwise they take the colours in turn.
+- **Plugin panels** (the AI assistant) are a satellite in "Spatial" and a glyph in the capsule of the full screen
+  (`HO.plugins.panels`), because both hide the top bar.
+
 ## Since 0.45 – "Spatial" shows everything the plan does
 
 - **"Höhen einstellen"** (`lg*`, `.sp-lg*`, replaces "Lampen ausrichten"): sets `height` of everything placed on the floor

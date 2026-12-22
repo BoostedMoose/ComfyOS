@@ -34,6 +34,11 @@
      lights {x, y, z, r} per outlet, or a line of light {slot: true, a, b, z, r}
      tone 'glass' = a tank one looks into; tank {x0, y0, x1, y1, z0, z1, n} = its water, for n fish (spatial_things.js)
      neck = the height of a floor lamp above which nothing is stretched when the lamp is set higher or lower
+     low = its lowest height; ref = the height its place in the room is measured at, where that is not its first light
+     A last argument `ups` (since 0.46, e.g. '01') says which outlets of a rail of spots point upwards, in turn; a slot has
+     `rise` = the height of its profile.
+   HO.planSymbolLimits(key)          {size: [least, most], stretch: [least, most]} – a light bar gets thinner than the rest
+   HO.planSymbolScale(key, entry)    {size, stretch} of a stored entry within them
    HO.planLoadBody(kind)             the same for an Objekt without a symbol
    HO.glyphPath(name)                Path2D of an icon of HO.iconPaths (box of 24) or null
    Results are remembered: never change one. */
@@ -118,8 +123,8 @@
   /* ---------- The sheet a symbol is laid out on */
 
   // The drawing functions for a box of W × H units around (24, 24). Boxes are given by their edges.
-  function sheet(W, H, variant) {
-    const s = { W, H, variant: variant || 0, x0: 24 - W / 2, x1: 24 + W / 2, y0: 24 - H / 2, y1: 24 + H / 2, list: [], lights: [] }
+  function sheet(W, H, variant, ups) {
+    const s = { W, H, variant: variant || 0, ups: ups || '0', x0: 24 - W / 2, x1: 24 + W / 2, y0: 24 - H / 2, y1: 24 + H / 2, list: [], lights: [] }
     let at = null                                                       // turn of what is drawn right now (s.turned)
     const put = (x, y) => at ? [at.x + x * at.c - y * at.s, at.y + x * at.s + y * at.c] : [x, y]
     const solid = (o, z0, z1, tone) => { s.list.push({ d: o.d, fine: o.fine, prim: { pts: o.pts, z0, z1, tone: tone || 'body', round: o.round, posts: o.posts } }) }
@@ -284,26 +289,30 @@
     const nx = Math.max(1, Math.floor(s.W / each + 0.25)), ny = Math.max(1, Math.floor(s.H / each + 0.25))
     s.row(s.x0, s.x1, nx, 0, (a, b, i) => s.row(s.y0, s.y1, ny, 0, (c, d, j) => fn(s, (a + b) / 2, (c + d) / 2, s.variant * 7 + i * 3 + j * 5)))
   }
-  // A line of light: the profile, its diffuser and the light along its longer side.
-  function lightBar(s, x0, y0, x1, y1, r, z) {
-    const w = x1 - x0, h = y1 - y0, level = w >= h, t = Math.min(w, h) / 2, i = Math.min(1.9, t * 0.5)
-    s.box(x0, y0, x1, y1, r, z, z + 0.1)
-    s.box(x0 + i, y0 + i, x1 - i, y1 - i, Math.max(0.5, r - i), z + 0.1, z + 0.1, 'soft')
-    s.lights.push({ slot: true, a: level ? [x0 + t, 24] : [24, y0 + t], b: level ? [x1 - t, 24] : [24, y1 - t], z, r: t })
+  // A line of light: a flat profile `2 * t` thick with round ends, its diffuser and the light along its longer side.
+  function lightBar(s, t, z) {
+    const y0 = 24 - t, y1 = 24 + t, level = s.W >= 2 * t, r = Math.min(t, s.W / 2), i = r * 0.35, rise = 0.0625
+    s.box(s.x0, y0, s.x1, y1, r, z, z + rise)
+    s.box(s.x0 + i, y0 + i, s.x1 - i, y1 - i, r - i, z + rise, z + rise, 'soft')
+    s.lights.push({ slot: true, a: level ? [s.x0 + r, 24] : [24, y0 + r], b: level ? [s.x1 - r, 24] : [24, y1 - r], z, r, rise })
   }
   const LOOKS = [-0.42, 0.24, 0.55, -0.16, 0.36, -0.55]           // how far each head is turned to the side
   // Spots on a slim rail: at least `min` heads, more once they would stand too far apart; rows of rails in a deep box.
-  // Each head is a short cylinder on a joint and looks its own way; its light sits in its mouth.
+  // Each head is a short cylinder on a joint and looks its own way; its light sits in its mouth. A head that shines upwards
+  // (`s.ups`) stands on the rail, which then hangs lower.
   function spots(s, min) {
-    const e = 6, n = Math.max(min, Math.ceil((s.W - 2 * e) / 34) + 1), rows = Math.max(1, Math.floor(s.H / 26))
+    const e = 6, n = Math.max(min, Math.ceil((s.W - 2 * e) / 34) + 1), rows = Math.max(1, Math.floor(s.H / 26)), some = s.ups.indexOf('1') >= 0
+    const rail = some ? 2.5 : 2.92
+    if (some) s.ref = s.ups.indexOf('0') < 0 ? rail : rail - 0.33
     s.row(s.y0, s.y1, rows, 0, (a, b) => {
       const y = (a + b) / 2 - 3.9
-      s.box(s.x0, y - 1.5, s.x1, y + 1.5, 1.2, 2.92, 3)
+      s.box(s.x0, y - 1.5, s.x1, y + 1.5, 1.2, rail, rail + 0.08)
       for (let i = 0; i < n; i++) {
-        const t = LOOKS[i % LOOKS.length], x = s.x0 + e + (s.W - 2 * e) * i / (n - 1), c = Math.sin(t), d = Math.cos(t), at = (u, z) => [x + c * u, y + d * u, z]
-        s.disc(x, y, 1.3, 2.86, 2.92, 'soft'); s.line([[x, y, 2.86], at(1.2, 2.8)])
-        s.tube(at(1.2, 2.84), at(7, 2.58), 3.1, 3.9, 'b')
-        s.light(at(6.8, 0)[0], at(6.8, 0)[1], 2.59, 3)
+        const t = LOOKS[i % LOOKS.length], x = s.x0 + e + (s.W - 2 * e) * i / (n - 1), c = Math.sin(t), d = Math.cos(t), up = s.ups[s.lights.length % s.ups.length] === '1'
+        const z = v => up ? rail + 0.08 + v : rail - v, at = (u, v) => [x + c * u, y + d * u, z(v)], ends = [z(0), z(0.06)]
+        s.disc(x, y, 1.3, Math.min(ends[0], ends[1]), Math.max(ends[0], ends[1]), 'soft'); s.line([[x, y, z(0.06)], at(1.2, 0.12)])
+        s.tube(at(1.2, 0.08), at(7, 0.34), 3.1, 3.9, 'b')
+        s.light(at(6.8, 0)[0], at(6.8, 0)[1], z(0.33), 3)
       }
     })
   }
@@ -371,8 +380,7 @@
       })
     } },
     'light-bar': { label: 'Lichtleiste', group: 'Licht', w: 40, h: 21, lamp: 'bar', draw(s) {
-      const t = 3.5 + (s.H - 21) / 2
-      lightBar(s, s.x0, 24 - t, s.x1, 24 + t, 3.5, 2.5)
+      lightBar(s, 1.75 * s.H / 21, 2.5)     // (as thick as its height is set, whatever its length)
     } },
     'spot-2': { label: 'Spots (2er)', group: 'Licht', w: 36, h: 14, lamp: 'spots', grows: true, draw(s) { spots(s, 2) } },
     'spot-3': { label: 'Spots (3er)', group: 'Licht', w: 44, h: 13, lamp: 'spots', grows: true, draw(s) { spots(s, 3) } },
@@ -838,33 +846,42 @@
     return [cut(own, pts, !e.prim.line || !!e.over)].concat(more.map(m => m.line ? cut({ d: m.d, cls: m.cls }, m.line, m.cls !== 'l') : m)).filter(q => q.d)
   }
   // A symbol laid out for a box of w × h: {body, shape}, remembered under `id`.
-  function lay(id, draw, w, h, variant) {
+  function lay(id, draw, w, h, variant, ups) {
     if (laid[id]) return laid[id]
     if (laidCount >= REMEMBER) { laid = {}; laidCount = 0 }
-    const s = sheet(w, h, variant)
+    const s = sheet(w, h, variant, ups)
     draw(s)
     const list = s.list.map((e, i) => ({ e, i, z: lowest(e) })).sort((a, b) => a.z - b.z || a.i - b.i).map(o => o.e)
     const parts = []
     list.filter(e => !e.prim.face && !e.prim.cord && e.prim.tone !== 'glass' && !covered(e, list) && (e.only || e.prim.tube ||
       !(e.prim.line && e.prim.line.every(p => Math.hypot(p[0] - e.prim.line[0][0], p[1] - e.prim.line[0][1]) < 0.3))))
       .forEach(e => { for (const q of above(e, list.indexOf(e), list)) parts.push(q) })
+    const firm = list.filter(e => !e.prim.cord && !e.only)
     laidCount++
     return (laid[id] = {
-      body: { prims: list.filter(e => !e.only).map(e => e.prim), lights: s.lights, w, h, top: Math.max.apply(null, list.filter(e => !e.prim.cord && !e.only).map(highest)),
-        tank: s.tank || null, neck: s.neck || 0 },
+      body: { prims: list.filter(e => !e.only).map(e => e.prim), lights: s.lights, w, h, top: Math.max.apply(null, firm.map(highest)), low: Math.min.apply(null, firm.map(lowest)),
+        tank: s.tank || null, neck: s.neck || 0, ref: s.ref || 0 },
       shape: { parts, svg: parts.map(p => `<path${p.cls ? ` class="${p.cls}"` : ''} d="${p.d}"/>`).join(''), w, h }
     })
   }
   // A symbol in its stretch and look, or null for an unknown key.
-  function symbol(key, ax, ay, variant) {
+  function symbol(key, ax, ay, variant, ups) {
     const sym = Object.prototype.hasOwnProperty.call(HO.planSymbols, key) ? HO.planSymbols[key] : null
     if (!sym) return null
     ax = Math.max(1, Number(ax) || 1); ay = Math.max(1, Number(ay) || 1)
     const look = sym.varies ? Math.max(0, Math.floor(Number(variant) || 0)) % LOOKS_OF : 0
-    return lay(key + '|' + ax.toFixed(3) + '|' + ay.toFixed(3) + '|' + look, sym.draw, sym.w * ax, sym.h * ay, look)
+    const heads = sym.lamp === 'spots' && ups && ups.indexOf('1') >= 0 ? ups : ''
+    return lay(key + '|' + ax.toFixed(3) + '|' + ay.toFixed(3) + '|' + look + heads, sym.draw, sym.w * ax, sym.h * ay, look, heads)
+  }
+  // How far symbols are scaled (floorplan_store SYMBOL_SIZE/SYMBOL_STRETCH and, for a light bar, SYMBOL_LIMITS).
+  const LIMITS = { size: [0.5, 4], stretch: [0.25, 8] }, BAR_LIMITS = { size: [0.1, 4], stretch: [0.1, 40] }
+  HO.planSymbolLimits = key => key === 'light-bar' ? BAR_LIMITS : LIMITS
+  HO.planSymbolScale = (key, e) => {
+    const of = name => { const l = HO.planSymbolLimits(key)[name]; return Math.max(l[0], Math.min(l[1], Number(e[name]) || 1)) }
+    return { size: of('size'), stretch: of('stretch') }
   }
   HO.planSymbolShape = (key, ax, ay, variant) => { const o = symbol(key, ax, ay, variant); return o && o.shape }
-  HO.planSymbolBody = (key, ax, ay, variant) => { const o = symbol(key, ax, ay, variant); return o && o.body }
+  HO.planSymbolBody = (key, ax, ay, variant, ups) => { const o = symbol(key, ax, ay, variant, ups); return o && o.body }
   HO.planSymbolVariant = (key, id) => {
     if (!HO.planSymbols[key] || !HO.planSymbols[key].varies) return 0
     let h = 7

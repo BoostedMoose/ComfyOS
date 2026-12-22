@@ -71,7 +71,7 @@ Ein Keller zeigt kein Wetter. Weitere Stockwerke gehören zu Pro, Balkone und Te
 - **Symbole:** Jedes Gerät erscheint als Kreis mit dem Zeichen seiner Art – der Rand ist grün, wenn es an oder aktiv ist, bei einer Lampe zeigt er ihre Farbe. Oder du gibst ihm ein eigenes Symbol in Draufsicht (Pro): über 50 Möbel, Lampen und Geräte, nach Gruppen geordnet. Ein farbiger Punkt an der Ecke zeigt den Zustand.
 - **Größe und Drehung:** Im Editor zieht die Ecke des Rahmens die Größe, die Mitte rechts die Breite, die Mitte unten die Höhe; der Knopf über dem Rahmen dreht (er rastet bei 45° ein, mit Umschalttaste in 15°-Schritten). Nichts verzerrt: Ein breiteres Sofa bekommt mehr Kissen, eine längere Schiene mehr Spots.
 - **Gruppen** erscheinen als Raute mit der Anzahl – oder als Symbol, etwa „Spots“: Dann zeigen beide Ansichten sie als diese Leuchte, in den Farben ihrer Lampen.
-- **Höhe:** Wie hoch etwas hängt oder steht, stellst du in der Ansicht „Spatial“ mit **Höhen einstellen** ein ([Startseite](04-startseite-und-widgets.md#ansicht-spatial-pro)). Die Höhe zieht mit auf ein anderes Stockwerk; wird ein Gerät neu platziert oder in eine Gruppe gezogen, fällt sie weg.
+- **Höhe:** Wie hoch etwas hängt oder steht, seine vertikale Größe und die Richtung des Lichts stellst du in der Ansicht „Spatial“ mit **Höhen einstellen** ein ([Startseite](04-startseite-und-widgets.md#ansicht-spatial-pro)). Das zieht mit auf ein anderes Stockwerk; wird ein Gerät neu platziert oder in eine Gruppe gezogen, fällt es weg.
 
 Ein Gerät gehört zu dem Raum, in dem es steht. Mit Home Base schreibt ComfyOS Räume und Zuordnungen auch dorthin.
 

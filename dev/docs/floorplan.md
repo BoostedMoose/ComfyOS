@@ -4,6 +4,13 @@ Area documentation of ComfyOS – part of the guide `CLAUDE.md` (which says when
 This file says how the area is built and what to watch out for when changing it; version notes ("since 0.x") name
 when something was added.
 
+## Since 0.46 – vertical size, light upwards, thin light bars
+
+- **`tall`** (metres) and **`up`** (`true`, of a group the ids of its members that shine upwards) beside `height`: optional,
+  additive, set in "Spatial" only (`STAND_FIELDS` carries them along; another symbol drops `tall`). The plan itself looks the same.
+- **A light bar** has limits of its own (`floorplan_store.SYMBOL_LIMITS`, `HO.planSymbolLimits`; everything that scales asks
+  `HO.planSymbolScale`). Its thickness follows `size` alone, its length `size × stretch`; no 26 px minimum, never under 2 px.
+
 ## Since 0.45 – the look of "Spatial", straight from above
 
 - **Names of the devices** show only where there is room at the drawn scale (`namesThatFit`): chosen or pointed at first, then marks,

@@ -196,6 +196,7 @@
   // (since 0.43.0). A pendant over a dining table (about 1.6 m) still hangs; a floor lamp has a symbol of its own and
   // always stands.
   const LG_HANG_M = 1.5
+  const UPRIGHT = 0.12        // a light bar higher than this (cells) stands or hangs upright (its profile alone: 0.06)
   const LG_HALO_W = 0.9       // how far the halo of a line of light reaches beyond its body, in cells (weather_fx LAMP_HALO_W)
   // pixels per cell of the baked light of a line of light (lgPool): its fade is soft, and its hard edges come from the
   // outlines it is laid into, so few are enough
@@ -212,12 +213,12 @@
   // A plan symbol laid out where it stands: `at` = a point of its drawing (units, centre 24/24) in the plan, `m` = cells
   // per unit, ax/ay = its stretch (floorplan.js symbolBox), hw/hh = half its width and height.
   function lgLay(e, sym, x, y) {
-    const k = LG_CELLS * clamp(+e.size || 1, 0.5, 4) / 48, kx = k * clamp(+e.stretch || 1, 0.25, 8), m = Math.min(k, kx)
+    const s = sym ? HO.planSymbolScale(e.furniture, e) : { size: 1, stretch: 1 }, k = LG_CELLS * s.size / 48, kx = k * s.stretch, m = Math.min(k, kx)
     const turn = (+e.rot || 0) * Math.PI / 180, c = Math.cos(turn), n = Math.sin(turn)
     return { m, turn, ax: kx / m, ay: k / m, hw: sym ? sym.w * kx / 2 : 0, hh: sym ? sym.h * k / 2 : 0,
       at: (u, v) => [x + ((u - 24) * c - (v - 24) * n) * m, y + ((u - 24) * n + (v - 24) * c) * m] }
   }
-  /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height) at (x, y), laid out by
+  /* The fixture of a lamp from its place in the plan (`q`: furniture, size, rot, stretch, height, tall, ups) at (x, y), laid out by
      the library (HO.spatialThings.place; `kind` = that of an Objekt without a symbol, `lift` = the height of the furniture
      a table lamp stands on): `form` (the library's `lamp`: ceiling, floor, bar, spots, bulb), `body` = it placed, null for
      a plain pendant, `bulbs` = its outlets {p, z, r, j}, its height `z`
@@ -225,19 +226,23 @@
      where its light comes from, `lights` = the places it is cast from ({p, j, t}: the point, its number, its share along
      the lamp), `heads` = outlets far enough apart to throw a light each, the ends `a`/`b` of a line of light and the foot
      `base` of a floor lamp; `pool` = the size of its pool of light against a pendant at the standard height (lower hangs
-     tighter); `key` changes only when a place does. */
+     tighter); `rise` = how high a light bar set upright is (0 = it lies flat), `mid` = the middle of its light, `most`/`least` =
+     the metres its height can be set to: its top at the ceiling, the lowest place; `key` changes only when a place does. */
   function lgFixture(q, x, y, lift, kind) {
     const e = q || {}, sym = (e.furniture && HO.planSymbols && HO.planSymbols[e.furniture]) || null, L = lgLay(e, sym, x, y), up = lift || 0, T = HO.spatialThings
     const body = T && (sym ? sym.lamp : kind) ? T.place(sym ? e.furniture : null, kind, Object.assign({}, e, { x, y }), up) : null, outs = (body && body.lights) || [], slot = outs.find(o => o.slot)
     // a lamp drawn with a symbol that is no lamp – a strip drawn as a long "Soundbar" – is a line of light over its box
     // when that symbol is long, as the floor plan casts it; else a pendant above it
     const long = !!sym && !outs.length && Math.abs(L.hw - L.hh) >= 0.15, form = long || slot ? 'bar' : (sym && sym.lamp) || 'bulb'
-    const lz = outs.length ? outs[0].z : 0, std = lz ? Math.round(lz * LG_ROOM_M / H * 100) / 100 : LG_STD
+    const lz = outs.length ? body.ref || outs[0].z : 0, std = lz ? Math.round(lz * LG_ROOM_M / H * 100) / 100 : LG_STD
     const stored = e.height != null && e.height !== '' && isFinite(+e.height) ? +e.height : null
-    const metres = clamp(stored == null ? std : stored, LG_MIN_M, LG_ROOM_M), z = stored == null && lz ? lz : lgUnits(metres)
-    const f = { form, std, metres, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * z / H, solid: null, bulbs: [], heads: null, base: null }
+    const most = body ? Math.min(LG_ROOM_M, LG_ROOM_M - (body.top - lz) / UNIT) : LG_ROOM_M, least = slot || (e.ups === '1' && form === 'spots') ? 0 : LG_MIN_M
+    const metres = clamp(stored == null ? std : stored, least, most), z = stored == null && lz ? lz : lgUnits(metres)
+    const rise = slot && slot.rise > UPRIGHT ? slot.rise : 0, mid = z + rise / 2
+    const f = { form, std, metres, most, least, rise, mid, custom: stored != null, z, src: [x, y], r: 0.24, lights: [], pool: 0.5 + 0.6 * mid / H, solid: null, bulbs: [], heads: null, base: null }
     // it hangs from the ceiling from LG_HANG_M up; what stands on a foot of its own never does
-    f.hang = form !== 'floor' && metres > LG_HANG_M - 0.005
+    // (a bar set upright hangs when it is nearer to the ceiling than to the floor)
+    f.hang = form !== 'floor' && (rise ? metres > most - metres : metres > LG_HANG_M - 0.005)
     if (body) {
       // hung lower or higher the whole fixture moves – its cord still ends at the ceiling –, a floor lamp grows
       T.setHeight(body, z)
@@ -738,17 +743,30 @@
      Objekt – may carry `height` in metres above its floor: for what is drawn as a lamp the height of its light, for
      everything else that of its underside (0 = on the floor). Without it the height is automatic: a lamp at the standard
      of its form, a small thing on the furniture below it, any other body on the floor, a dot at the standard of its kind.
-     While the mode "Höhen einstellen" is open, `st.heights` holds what it changed ('floor|list|id' → metres, null =
-     automatic); it wins over the plan until it is saved or dropped. */
+     Since 0.46 also `tall` (its vertical size in metres, absent = that of its form) and `up` (a lamp shines upwards: true, of
+     a group the ids that do). While the mode "Höhen einstellen" is open, `st.heights` holds what it changed ('floor|list|id'
+     → metres, null = automatic) and `st.forms` the other two (→ {tall, up}, null = by its form, downwards); they win
+     over the plan until they are saved or dropped. */
   const UNIT = H / LG_ROOM_M      // scene units per metre
   const heightKey = (f, list, id) => f.id + '|' + list + '|' + id
-  // An entry of the plan with the height that counts right now.
+  // An entry of the plan with the height, the vertical size and the way of its light that count right now.
   function heightEntry(st, f, list, id, q) {
-    const v = st.heights ? st.heights[heightKey(f, list, id)] : undefined
-    if (v === undefined) return q
-    const e = Object.assign({}, q)
-    if (v == null) delete e.height; else e.height = v
+    const key = heightKey(f, list, id), v = st.heights ? st.heights[key] : undefined, form = st.forms && st.forms[key]
+    if (v === undefined && !form) return q
+    return standAs(Object.assign({}, q), v, form)
+  }
+  // Write a draft of the mode into an entry of the plan (`height`, `form` as in st.heights, st.forms).
+  function standAs(e, height, form) {
+    const set = Object.assign({ height }, form)
+    for (const name of ['height', 'tall', 'up']) if (set[name] === null) delete e[name]; else if (set[name] !== undefined) e[name] = set[name]
     return e
+  }
+  // Which lamps of an entry shine upwards, one digit per lamp (`rows` = the members of a group): '' = all down, '1' = all
+  // up, else mixed ('010').
+  function upsOf(e, rows) {
+    if (!rows) return e && e.up === true ? '1' : ''
+    const up = (e && Array.isArray(e.up) && e.up) || [], s = rows.map(d => up.indexOf(d.id) >= 0 ? '1' : '0').join('')
+    return s.indexOf('1') < 0 ? '' : s.indexOf('0') < 0 ? '1' : s
   }
   // The height of its own an entry has, in metres – or null (0 is one: on the floor).
   const heightOf = q => q && typeof q.height === 'number' && isFinite(q.height) ? clamp(q.height, 0, LG_ROOM_M) : null
@@ -759,7 +777,7 @@
     // take a piece of furniture into account when the point lies on it
     const look = (list, id, raw, thing) => {
       if (!T || !raw || !raw.furniture || thing === not) return
-      const top = T.deckAt({ loads: [raw] }, x, y), z = top ? top + (heightOf(heightEntry(st, f, list, id, raw)) || 0) * UNIT : 0
+      const e = heightEntry(st, f, list, id, raw), top = T.deckAt({ loads: [e] }, x, y), z = top ? top + (heightOf(e) || 0) * UNIT : 0
       if (z > best.z && (most == null || z <= most)) { best.z = z; best.id = thing }
     }
     for (const id of Object.keys(f.devices || {})) look('devices', id, f.devices[id], 'thing:dev:' + id)
@@ -772,18 +790,22 @@
     for (const t of M.things) {
       if (!t.at) continue
       const f = t.at.f, e = heightEntry(st, f, t.at.list, t.at.id, t.at.q), own = heightOf(e), under = t.small ? deckUnder(st, f, t.x0, t.y0) : null
-      const auto = under ? under.z : 0, sig = own + '|' + auto
+      const auto = under ? under.z : 0, ups = upsOf(e), sig = [own, auto, e.tall, ups].join('|')
       t.auto = auto; t.own = own
       if (t.sig === sig) continue
       t.sig = sig; t.still = null; t.fix = null
       if (lampOf(t.key)) {
-        const fix = lgFixture(e, t.x0, t.y0, auto)
+        const fix = lgFixture(Object.assign({}, e, { ups }), t.x0, t.y0, auto)
         t.lift = auto; t.fix = fix
         Object.assign(t, fix.solid)
         t.top = Math.max.apply(null, [fix.z].concat(fix.solid.prims.map(p => p.line ? 0 : p.z1)))
       } else {
-        t.lift = own == null ? auto : Math.min(own * UNIT, t.max)
-        Object.assign(t, T.place(t.key, t.kind, e, t.lift, t.device && t.source === 'device' ? t.device : t.at.q.id))
+        // (its own size says how high it can stand: its top ends at the ceiling)
+        const at = z => T.place(t.key, t.kind, e, z, t.device && t.source === 'device' ? t.device : t.at.q.id)
+        let body = at(auto)
+        t.max = Math.max(0, H - body.top + auto); t.lift = own == null ? auto : Math.min(own * UNIT, t.max)
+        if (Math.abs(t.lift - auto) > 0.001) body = at(t.lift)
+        Object.assign(t, body)
       }
     }
     // what a thing stands on or hangs above – by itself or by a height set by hand – is drawn before it (drawThings)
@@ -795,9 +817,10 @@
     }
     for (const n of M.list) {
       const at = n.at, e = at ? heightEntry(st, at.f, at.list, at.id, at.q) : null, own = heightOf(e)
+      n.ups = at && !n.hub ? upsOf(e, n.group && n.rows) : ''
       if (n.hub) { n.up = own == null ? 0 : Math.min(own * UNIT, H - (n.d.core ? 0.9 : 0.6)); n.z = n.zb + n.up + (n.d.core ? 0.9 : 0.6); continue }
       if (!at) continue
-      if (n.lg) { const q = e.icon && at.list === 'groups' ? Object.assign({}, e, { furniture: e.icon }) : e; n.deck = n.small ? deckUnder(st, at.f, n.x, n.y).z : 0; lgFit(n, q) }
+      if (n.lg) { const q = Object.assign({}, e, { ups: n.ups }, at.list === 'groups' ? { furniture: e.icon } : null); n.deck = n.small ? deckUnder(st, at.f, n.x, n.y).z : 0; lgFit(n, q) }
       else if (n.thing) { const o = emberOf(n.thing); n.z = Math.min(n.thing.top + 0.4, H); n.ember = o ? lgEmber(o) : null }
       else n.z = own == null ? n.std : own * UNIT
     }
@@ -827,7 +850,7 @@
       const key = l.furniture && HO.planSymbols[l.furniture] ? l.furniture : null, plain = !!key && !HO.planSymbols[key].lamp
       const lg = (t && t.fix) || lgFixture(Object.assign({}, l, { furniture: key, height: plain && t ? t.top / UNIT : null }), x, y, t ? t.lift : 0, t ? t.kind : 'lamp')
       const n = { id: 'load:' + l.id, key: 'obj:' + l.device_id, device: l.device_id, x, y, zb: 0, z: lg.z, face, lg,
-        want: [s.rgb], brightness: s.brightness, effect: s.effect }
+        want: [s.rgb], brightness: s.brightness, effect: s.effect, ups: upsOf(heightEntry(st, M.floor, 'loads', l.id, l)) }
       M.shines.push(n); M.shineOf[n.id] = n
     }
     // a fire or an aquarium on a device – or a device drawn as one – shines faintly while that is on: what its body
@@ -854,7 +877,7 @@
   // The fixture of such a light: a small pool around its middle; `bar` = the line it shines along.
   function lgEmber(o) {
     const p = o.slot ? [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2] : [o.x, o.y], f = lgFixture(null, p[0], p[1])
-    f.z = o.z; f.pool = 0.4; f.bar = o.slot ? o : null
+    f.z = f.mid = o.z; f.pool = 0.4; f.bar = o.slot ? o : null
     f.bulbs = (o.slot ? [0.25, 0.75] : [0.5]).map(w => ({ p: o.slot ? [mix(o.a[0], o.b[0], w), mix(o.a[1], o.b[1], w)] : p, z: o.z, r: o.r, j: 0 }))
     return f
   }
@@ -2006,7 +2029,7 @@
     }
     /* The fixture a node shines from (since 0.42.0, lgFixture): a lamp of its own has one (n.lg); a group shines as a
        pendant at its node, as before. */
-    const fixOf = n => n.lg || n.ember || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, pool: 1 }))
+    const fixOf = n => n.lg || n.ember || n.lgDef || (n.lgDef = Object.assign(lgFixture(null, n.x, n.y), { z: n.z - n.zb, mid: n.z - n.zb, pool: 1 }))
     /* Fades as small images (since 0.45.0): Firefox draws a fill with a gradient in software and sends it to the graphics
        card, for every light in every frame (dev/perf.md) – a fill with a pattern stays on the card. The images are kept in
        plain memory (`willReadFrequently`), so they take no place among the canvases the card draws. */
@@ -2066,6 +2089,9 @@
       o.pat = ctx.createPattern(o.cv, 'no-repeat'); o.far = far
       return o
     }
+    // How far the layer `layer` of the air is from a lamp: 0 = the floor (its light as the plan casts it), 1 … 3 on the way
+    // up to it, -1 … -4 from it to the ceiling (since 0.46, for a light that shines upwards).
+    const lgFar = (f, layer) => layer > 0 ? f.mid * (1 - layer / 4) : layer < 0 ? (H - f.mid) * -layer / 4 : 0
     // The source width of a lamp's light (lgFixture `seed`; 0 = the small disc of a pendant, as in the floor plan).
     const lgSeed = f => f.seed || LC.SEED
     // One colour, or the colours of a lamp as a gradient from a to b on the canvas g, laid out by the gradient mode of
@@ -2084,7 +2110,7 @@
        (0 = the floor), in the colours along the lamp. Baked in the frame of the line – white, then tinted – only when
        its shape, height or colours change: {pat (laid by lgShed), w, h (plan units), cv}. */
     function lgPool(m, layer) {
-      const f = fixOf(m.n), s = f.pool, dz = layer ? f.z * (1 - layer / 4) : 0, cols = m.all || m.draw
+      const f = fixOf(m.n), s = f.pool, dz = lgFar(f, layer), cols = m.all || m.draw
       const pools = m.pools || (m.pools = {}), p = pools[layer] || (pools[layer] = { white: fadeCanvas(2, 2).cv, cv: fadeCanvas(2, 2).cv, shape: '', key: '' })
       const shape = [f.core, f.seed, s, dz].map(v => Math.round(v * 20)).join()
       if (p.shape !== shape) {
@@ -2161,7 +2187,7 @@
     // only when the colour or the height of the lamp changed; `shed` lays it around any point. Several colours lie side
     // by side across the lamp, as in the floor plan.
     function gradOf(m, i, layer, c) {
-      const f = fixOf(m.n), dz = layer ? f.z * (1 - layer / 4) : 0, id = layer + '/' + i
+      const f = fixOf(m.n), dz = lgFar(f, layer), id = layer + '/' + i
       const key = c.map(v => Math.round(v / 4)).join() + '|' + Math.round(f.pool * 50) + '|' + Math.round(lgSeed(f) * 50) + '|' + Math.round(dz * 20)
       const was = m.grads[id]
       if (was && was.key === key) return was
@@ -2172,15 +2198,28 @@
     // How bright a lamp shines (as in the floor plan) and the light effect that runs on it.
     const levelOf = d => clamp(0.3 + 0.7 * (d.brightness == null ? 100 : clamp(+d.brightness || 0, 1, 100)) / 100, 0.3, 1)
     const effectOf = d => { const e = d.light && d.light.effect; return e && e !== 'no_effect' ? String(e) : null }
+    /* The outlets of a group whose lamps shine different ways (since 0.46): each belongs to the same lamps all the time (in
+       turn, as the heads of its fixture are turned) – [{c (the colour of the first of them that is on, null = none), up}].
+       `on` = its rows as lampOn gives them. Null for every other lamp: its outlets take the colours that are on in turn. */
+    function lgOutlets(n, on) {
+      if (!n.ups || n.ups.length < 2 || !n.lg || !n.lg.heads) return null
+      const k = n.lg.bulbs.length
+      return n.lg.bulbs.map((b, j) => {
+        const lit = on.length >= k ? on.find((d, i) => d && i % k === j) : on[j % on.length]
+        return { c: lit ? HO.lightColors(lit)[0] : null, up: n.ups[j % n.ups.length] === '1' }
+      })
+    }
+    // How much of a light that shines upwards still reaches the floor less.
+    const lgDim = up => 1 - 0.65 * up
     // At most three of the colours of a lamp: the first, the middle one and the last.
     const three = cols => cols.length <= 3 ? cols : [cols[0], cols[cols.length >> 1], cols[cols.length - 1]]
-    // The glow of a source of light (a lamp node, a shining Objekt) eased towards the colours `want` and the brightness
-    // `level` it shines now – made when it starts to shine.
-    function glowTo(n, want, level, ease) {
-      const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
+    // The glow of a source of light (a lamp node, a shining Objekt) eased towards the colours `want`, the brightness `level`
+    // and the share `up` of its light that goes upwards (0 … 1) it shines now – made when it starts to shine.
+    function glowTo(n, want, level, ease, up) {
+      const m = glows[n.id] || (glows[n.id] = { cols: want.map(c => c.slice()), up, level: REDUCED ? 1 : 0, ph: (n.x * 7.3 + n.y * 3.1) % TAU, grads: {} })
       if (m.cols.length !== want.length) { const old = m.cols; m.cols = want.map((c, i) => old[Math.floor(i * old.length / want.length)].slice()) }
       m.cols.forEach((c, i) => { for (let k = 0; k < 3; k++) c[k] += (want[i][k] - c[k]) * ease })
-      m.level += (level - m.level) * ease
+      m.level += (level - m.level) * ease; m.up += (up - m.up) * ease
       if (m.n !== n) m.geoKey = null     // a model built anew (walls, doors): what the lamp lights is worked out again
       m.n = n
       return m
@@ -2195,10 +2234,12 @@
       lightAt = now
       for (const n of M.list) {
         if (n.zb || n.hub) continue
-        const rows = (n.group ? n.rows : [n.d]).map(lampOn).filter(Boolean)
+        const on = (n.group ? n.rows : [n.d]).map(lampOn), rows = on.filter(Boolean)
         const want = [].concat.apply([], rows.map(d => HO.lightColors(d))).slice(0, 8)
         if (!want.length) continue
-        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)) * (n.ember ? LG_FAINT : 1), ease)
+        const m = glowTo(n, want, Math.max.apply(null, rows.map(levelOf)) * (n.ember ? LG_FAINT : 1), ease,
+          n.ups ? on.filter((d, i) => d && n.ups[i % n.ups.length] === '1').length / rows.length : 0)
+        m.heads = lgOutlets(n, on)
         m.fx = rows.map(effectOf).filter(Boolean)[0] || null
         m.strip = m.fx && rows.length === 1 && rows[0].light && rows[0].light.caps && rows[0].light.caps.gradient > 1
         // how a gradient strip lays its colours out (since 0.43.0, as weather_fx gmodeOf: an effect it plays blends them)
@@ -2213,7 +2254,7 @@
         // (a tank in the tone it is drawn in: its colour, that of its lamp, else its own clear one)
         const tone = n.tank ? HO.spatialThings.glowOf(n.tank, M.rowById) : null
         if (tone) n.want[0] = tone === true ? rgbOf('accent-text') : tone
-        const m = glowTo(n, n.want, levelOf(n) * (n.faint || 1), ease)
+        const m = glowTo(n, n.want, levelOf(n) * (n.faint || 1), ease, n.ups ? 1 : 0)
         m.fx = n.effect; m.strip = false; m.gmode = ''
         live[n.id] = true
       }
@@ -2241,7 +2282,7 @@
       // (since 0.42.0 by the form of the lamp: a bar sheds an elongated pool from points along its length, every spot
       // a small pool of its own; the share that fills the whole room comes from the middle of the lamp)
       for (const m of shining) {
-        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, a = LC.LIGHT * m.now, amb = n.face ? LC.AMBIENT : 0
+        const n = m.n, f = fixOf(n), geo = lightGeo(m, n), k = m.draw.length, all = LC.LIGHT * m.now, a = all * lgDim(m.up), amb = n.face ? LC.AMBIENT : 0
         // a line of light casts from its whole length, as in the floor plan (lgPool, since 0.43.0)
         if (f.core) {
           const p = lgPool(m, 0)
@@ -2251,6 +2292,8 @@
         }
         for (let i = 0; n.face && i < k; i++) { const at = lgCentre(f, null, i, k); shed(n.face.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i]), a * amb / k) }
         geo.polys.forEach((q, j) => {
+          const head = m.heads && m.heads[q.l.j]
+          if (head) { if (head.c) shed(q.poly, 0, q.l.p[0], q.l.p[1], gradOf(m, 'h' + q.l.j, 0, head.c), all * lgDim(head.up) * (1 - amb) / geo.polys.length); return }
           const i = lgColour(f, q.l, j, k), at = lgCentre(f, q.l, i, k)
           shed(q.poly, 0, at[0], at[1], gradOf(m, i, 0, m.draw[i]), a * (1 - amb) / geo.polys.length)
         })
@@ -2258,14 +2301,16 @@
       ctx.restore()
       for (const m of shining) {
         const f = fixOf(m.n), geo = lightGeo(m, m.n)
-        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0]), LC.LIGHT * m.now * LC.GLASS * LC.OUT * 0.5)
+        if (geo.through) shed(geo.through, 0, f.src[0], f.src[1], gradOf(m, 0, 0, m.draw[0]), LC.LIGHT * m.now * lgDim(m.up) * LC.GLASS * LC.OUT * 0.5)
       }
     }
-    // A cone of light from a spot down to its pool on the floor (since 0.42.0): the outline the head and the circle of
-    // the pool make on the canvas, filled with a fade from the head downwards.
-    function lgCone(h, z, r, c, a) {
-      const apex = P(h[0], h[1], z), foot = P(h[0], h[1], 0), pts = [apex]
-      for (let i = 0; i < 16; i++) pts.push(P(h[0] + Math.cos(i / 16 * TAU) * r, h[1] + Math.sin(i / 16 * TAU) * r, 0))
+    // A cone of light from a spot down to its pool on the floor (since 0.42.0; `to` = the height it ends at: the ceiling for
+    // one that shines upwards): the outline the head and the circle of the pool make on the canvas, filled with a fade
+    // from the head on.
+    function lgCone(h, z, to, c, a) {
+      const r = clamp(Math.abs(z - to) * 0.32, 0.25, 1.2), apex = P(h[0], h[1], z), foot = P(h[0], h[1], to), pts = [apex]
+      if (Math.abs(apex[1] - foot[1]) < 1) return
+      for (let i = 0; i < 16; i++) pts.push(P(h[0] + Math.cos(i / 16 * TAU) * r, h[1] + Math.sin(i / 16 * TAU) * r, to))
       const g = ctx.createLinearGradient(apex[0], apex[1], foot[0], foot[1])
       g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, a * 0.12))
       ctx.beginPath()
@@ -2274,7 +2319,8 @@
     }
     // The light in the room (not on economical devices): the walls a lamp sees take its colour, brightest at the
     // floor; three faint layers between floor and lamp fill the air – under a spot a cone of light instead; the lamp
-    // itself gets a small halo (a bar along its length, every spot its own).
+    // itself gets a small halo (a bar along its length, every spot its own). What shines upwards (since 0.46) fills the
+    // air between lamp and ceiling, the walls from the top and the ceiling above it.
     function drawGlow() {
       if (low || !LC || !M.cast || !effectsOn()) return
       for (const m of shining) {
@@ -2283,37 +2329,78 @@
           const share = fall(Math.max(0, q.d - lgSeed(f) * f.pool) / f.pool)
           if (share <= 0.04) continue
           const w = q.w, foot = P(w.m[0], w.m[1], 0), top = P(w.m[0], w.m[1], H)
-          rampFill(c, Math.min(1, 0.6 * a * share), foot, top, trace([[w.a[0], w.a[1], 0], [w.b[0], w.b[1], 0], [w.b[0], w.b[1], H], [w.a[0], w.a[1], H]], null, true))
+          const face = trace([[w.a[0], w.a[1], 0], [w.b[0], w.b[1], 0], [w.b[0], w.b[1], H], [w.a[0], w.a[1], H]], null, true)
+          if (m.up < 0.98) rampFill(c, Math.min(1, 0.6 * a * share) * (1 - m.up), foot, top, face)
+          if (m.up > 0.02) rampFill(c, Math.min(1, 0.6 * a * share) * m.up, top, foot, face)
         }
-        if (f.form === 'spots') geo.polys.forEach((q, j) => lgCone(q.l.p, f.z, clamp(f.z * 0.32, 0.25, 1.2), m.draw[j % k], a * 0.3))
-        else {
-          const mid = geo.polys[f.a ? geo.polys.length >> 1 : 0].poly
+        const mid = geo.polys[f.a ? geo.polys.length >> 1 : 0].poly
+        // one layer of the air (lgFar) at its height
+        const air = (layer, share) => {
+          const z = layer < 0 ? f.mid + lgFar(f, layer) : f.mid * layer / 4, area = z < 2.05 ? mid : geo.upper
+          // (a line of light fills the air along its length, since 0.43.0)
+          if (f.core) lgShed(area, z, f, lgPool(m, layer), a * share)
+          else shed(area, z, f.src[0], f.src[1], gradOf(m, 0, layer, c), a * share)
+        }
+        if (f.form === 'spots') {
+          geo.polys.forEach((q, j) => {
+            const head = m.heads && m.heads[q.l.j], up = head ? head.up : m.up > 0.5, tone = head ? head.c : m.draw[j % k]
+            if (tone) lgCone(q.l.p, f.bulbs[q.l.j] ? f.bulbs[q.l.j].z : f.z, up ? H : 0, tone, a * 0.3)
+          })
+          if (m.up > 0.02) air(-4, 0.2 * m.up)
+        } else {
+          // (a bar that stands upright shines to both sides of its middle)
+          const up = Math.max(m.up, 0.5 * Math.min(1, f.rise / H))
           for (let layer = 1; layer <= 3; layer++) {
-            const z = f.z * layer / 4
-            // (a line of light fills the air along its length, since 0.43.0)
-            if (f.core) lgShed(z < 2.05 ? mid : geo.upper, z, f, lgPool(m, layer), a * 0.14)
-            else shed(z < 2.05 ? mid : geo.upper, z, f.src[0], f.src[1], gradOf(m, 0, layer, c), a * 0.14)
+            if (up < 0.98) air(layer, 0.14 * (1 - up))
+            if (up > 0.02) air(-layer, 0.14 * up)
           }
+          if (m.up > 0.02) air(-4, 0.2 * m.up)
         }
         if (f.halo) {
           // a line of light: one band along its outline, LG_HALO_W beyond it, in its colours along it, and a second
           // half as wide so that it grows brighter towards the body – as the floor plan lays its halo (since 0.43.0;
           // before, a small round halo of a fixed size in pixels at each of its points). Each band has half the
           // strength of the plan's one band: next to the body the two together are as strong as it, beyond half.
-          const pa = P(f.a[0], f.a[1], f.z), pb = P(f.b[0], f.b[1], f.z)
-          ctx.fillStyle = lgPaint(ctx, m.all || m.draw, pa, pb, m.gmode)
+          const ends = barEnds(f, f.z)
+          ctx.fillStyle = lgPaint(ctx, m.all || m.draw, ends[0], ends[1], m.gmode)
           ctx.globalAlpha = Math.min(0.15, LC.HALO * 0.55 * m.now / 2) * fresh
-          trace(f.halo, f.z, true); ctx.fill(); trace(f.glow, f.z, true); ctx.fill()
+          barPath(f, f.halo, f.z, LG_HALO_W); ctx.fill(); barPath(f, f.glow, f.z, LG_HALO_W / 2); ctx.fill()
           ctx.globalAlpha = fresh
           continue
         }
         // every outlet is a point of light with a soft halo of its own
         const r = (f.bulbs.length > 1 ? 14 : 22) * unit
         f.bulbs.forEach(b => {
-          const tone = m.draw[b.j % k], p = P(b.p[0], b.p[1], b.z)
-          halo(tone, p, r, Math.min(0.6, LC.HALO * 2.4 * m.now))
+          const tone = m.heads ? m.heads[b.j].c : m.draw[b.j % k], p = P(b.p[0], b.p[1], b.z)
+          if (tone) halo(tone, p, r, Math.min(0.6, LC.HALO * 2.4 * m.now))
         })
       }
+    }
+    // The two points of the canvas the colours of a line of light at the height z run between: its ends, or – where it is
+    // higher than long (since 0.46) – its lower and its upper end.
+    function barEnds(f, z) {
+      if (f.rise > 2 * f.half) return [P(f.src[0], f.src[1], z), P(f.src[0], f.src[1], z + f.rise)]
+      return [P(f.a[0], f.a[1], z + f.rise / 2), P(f.b[0], f.b[1], z + f.rise / 2)]
+    }
+    // Trace the outline `area` of a line of light at the height z on the canvas: flat, or – upright – all it covers up to its
+    // upper end; `more` = how far a halo reaches below and above it.
+    function barPath(f, area, z, more) {
+      if (!f.rise) { trace(area, z, true); return }
+      const low = z - (more || 0), high = z + f.rise + (more || 0)
+      ctx.beginPath()
+      lgHull(area.map(q => P(q[0], q[1], low)).concat(area.map(q => P(q[0], q[1], high)))).forEach((p, i) => { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]) })
+      ctx.closePath()
+    }
+    // A line of light at its height, in its colours along it (`cols`, none = off: its diffuser is opal), never thinner than 2 px;
+    // `rim` = the colour of its edge, or null.
+    function drawBar(f, z, cols, gmode, rim) {
+      const ends = barEnds(f, z), paint = cols.length > 1 ? lgPaint(ctx, cols, ends[0], ends[1], gmode) : cols.length ? rgba(cols[0], 1) : ink('text', HO.spatialThings.OPAL)
+      barPath(f, f.body, z)
+      if (!cols.length) { ctx.fillStyle = ink('bg', 0.9); ctx.fill() }
+      ctx.fillStyle = paint; ctx.fill()
+      if (rim) { ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
+      const s = f.side.map(q => P(q[0], q[1], z))
+      if (Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) < 2) { ctx.beginPath(); ctx.moveTo(ends[0][0], ends[0][1]); ctx.lineTo(ends[1][0], ends[1][1]); ctx.strokeStyle = paint; ctx.lineWidth = 2; ctx.stroke() }
     }
     // The walls as standing outlines that fade towards the top: the foot line bright, the face and the post at every
     // corner run out upwards; doors and passages leave them open. Economical devices get them lower and plain.
@@ -2530,7 +2617,8 @@
       // a bar, a long ceiling light or a rail that stands (below LG_HANG_M, since 0.43.0) on a stem from its floor up
       // to its height
       if ((f.a || f.heads) && !f.hang) line([[f.src[0], f.src[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.16 * a), 1)
-      if (f.a) line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
+      if (f.rise) line([[f.src[0], f.src[1], h], [f.src[0], f.src[1], h + f.rise]], null, tone, 2.5)
+      else if (f.a) line([[f.a[0], f.a[1], h], [f.b[0], f.b[1], h]], null, tone, 2.5)
       else if (f.heads) { line(f.heads.map(p => [p[0], p[1], h]), null, ink('text', 0.3 * a), 1); f.heads.forEach(p => dot(p, 2.5)) }
       else if (f.form === 'floor') { line([[f.base[0], f.base[1], z], [f.src[0], f.src[1], h]], null, ink('text', 0.3 * a), 1); dot(f.src, 3) }
       else return false
@@ -2812,28 +2900,25 @@
     /* A lamp as what it is: the fixture of the library in the dark of the scene with a thin rim, and the bulb it shines
        from in the colour it shines right now – empty while off, grey without contact; only a line of light shines along
        its line. What hangs below the ceiling hangs on a cord, what stands on furniture has a stem from the floor. A group
-       drawn with a lamp is such a fixture too: its outlets take the colours of its members that are on in turn. In the
+       drawn with a lamp is such a fixture too: its outlets take the colours of its members that are on in turn (lgOutlets). In the
        mode "Höhen einstellen" drawHeights marks it. */
     function lgDrawLamp(n, chosen, now) {
-      const f = n.lg, z = n.z, zb = n.zb, rows = n.group ? n.rows : [n.d], online = rows.some(d => d.online), shine = rows.map(lampOn).filter(Boolean)
+      const f = n.lg, z = n.z, zb = n.zb, rows = n.group ? n.rows : [n.d], online = rows.some(d => d.online), on = rows.map(lampOn), shine = on.filter(Boolean), outs = lgOutlets(n, on)
       const cols = online ? [].concat.apply([], shine.map(d => HO.lightColors(d))).slice(0, 8) : [], lit = shine.length > 0
       const rim = !online ? ink('muted', 0.8) : ink('text', lit ? 0.4 : 0.6)
-      const cord = p => { if (f.hang && !f.corded && H - f.z > 0.2) line([[p[0], p[1], zb + H], [p[0], p[1], z]], null, ink('text', 0.2), 1) }
+      const cord = p => { if (f.hang && !f.corded && H - f.z - f.rise > 0.2) line([[p[0], p[1], zb + H], [p[0], p[1], z + f.rise]], null, ink('text', 0.2), 1) }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'
       if (!f.hang && (f.form !== 'floor' || f.z - f.std / LG_ROOM_M * H > 0.05)) line([[f.src[0], f.src[1], zb], [f.src[0], f.src[1], z]], null, ink('text', 0.18), 1)
-      if (f.a) { cord(f.a); cord(f.b) } else if (f.heads) { cord(f.heads[0]); cord(f.heads[f.heads.length - 1]) } else cord(f.src)
+      if (f.rise) cord(f.src)
+      else if (f.a) { cord(f.a); cord(f.b) } else if (f.heads) { cord(f.heads[0]); cord(f.heads[f.heads.length - 1]) } else cord(f.src)
       if (f.solid && things) things.solid(f.solid, { z: zb, dark: true, rim })
       if (f.a) {
-        // a line of light lying flat at its height, in its colours along it; never thinner than 2 px
-        const a = P(f.a[0], f.a[1], z), b = P(f.b[0], f.b[1], z), d = rows[0]
-        const paint = cols.length > 1 ? lgPaint(ctx, cols, a, b, rows.length === 1 && d.light && d.light.gmode) : cols.length ? rgba(cols[0], 1) : ink('bg', 0.9)
-        trace(f.body, z, true); ctx.fillStyle = paint; ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke()
-        const s0 = P(f.side[0][0], f.side[0][1], z), s1 = P(f.side[1][0], f.side[1][1], z)
-        if (Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) < 2) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = paint; ctx.lineWidth = 2; ctx.stroke() }
+        const d = rows[0]
+        drawBar(f, z, cols, rows.length === 1 && d.light && d.light.gmode, cols.length ? rim : ink(online ? 'text' : 'muted', 0.45))
       }
       // a pendant without a fixture of the library: a small shade over its bulb
       if (!f.solid && !f.a) { disc(f.src[0], f.src[1], z + 0.12, 0.26); ctx.fillStyle = ink('bg', 0.85); ctx.fill(); ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke() }
-      for (const b of f.bulbs) drawBulb(b, zb, cols.length ? cols[b.j % cols.length] : null, rim)
+      for (const b of f.bulbs) drawBulb(b, zb, outs ? outs[b.j].c : cols.length ? cols[b.j % cols.length] : null, rim)
       const p = P(f.src[0], f.src[1], z)
       if (lgMode) return
       // beside a group its number – next to the outlet furthest right on the screen
@@ -2912,9 +2997,11 @@
         const m = glows[n.id], a = m && m.draw ? Math.min(1, m.now * 1.4) : 0
         // (a fire seen from behind its chimney only glows)
         if (n.front && P(n.x + n.front[0], n.y + n.front[1], 0)[1] < P(n.x, n.y, 0)[1]) continue
-        const s = n.lg.a ? n.lg : n.lg.bar
+        const s = n.lg.bar
         if (n.tank) continue     // (the library lights its lid)
-        if (s) {
+        if (n.lg.a) {
+          if (a > 0.03) { ctx.save(); ctx.globalAlpha *= a; drawBar(n.lg, n.z, [m.draw[0]], '', null); ctx.restore() }
+        } else if (s) {
           const p = P(s.a[0], s.a[1], n.z), q = P(s.b[0], s.b[1], n.z)
           if (a > 0.03) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineCap = 'round'; ctx.strokeStyle = rgba(m.draw[0], a); ctx.lineWidth = clamp(s.r * p[2], 2, 7); ctx.stroke() }
         } else for (const b of n.lg.bulbs) drawBulb(b, 0, a > 0.03 ? m.draw[b.j % m.draw.length] : null, ink('text', 0.45), a)
@@ -2922,7 +3009,7 @@
       for (const t of M.things) {
         if (t.floor !== M.floor.id || t.source !== 'load') continue
         const f = t.fix
-        if (f && f.hang && !f.corded && H - f.z > 0.2) for (const p of f.a ? [f.a, f.b] : [f.src]) line([[p[0], p[1], H], [p[0], p[1], f.z]], null, ink('text', 0.2), 1)
+        if (f && f.hang && !f.corded && H - f.z - f.rise > 0.2) for (const p of f.a && !f.rise ? [f.a, f.b] : [f.src]) line([[p[0], p[1], H], [p[0], p[1], f.z + f.rise]], null, ink('text', 0.2), 1)
         const d = t.device && M.rowById[t.device], p = P(t.x, t.y, Math.min(t.top + 0.45, 3.1)), chosen = !!st.sel && st.sel.id === t.id
         const o = t.key ? 0 : openness(t, chosen)
         if (o > 0.02) {
@@ -3817,8 +3904,10 @@
     /* ----- the mode "Höhen einstellen" (since 0.42.0 for lamps as "Lampen ausrichten", since 0.45 for everything with a
        place in the plan). The round button at the lower left edge turns it on: a tap on something (or the list, by room)
        chooses it, and − / + (5 cm), the slider or – with the mouse or a pen – dragging it up and down set its height
-       between floor and ceiling; "Auf den Boden" puts it down, "Auf das Möbel" on the furniture below it, "Zurücksetzen" gives it its automatic height back, "Alle
-       zurücksetzen" does so for the whole floor. All of it is a draft (`st.heights`, see settle): "Fertig" (or the button
+       between floor and ceiling; "Auf den Boden" puts it down, "An die Decke" (since 0.46) up, "Auf das Möbel" on the furniture
+       below it. Since 0.46 a second pair sets its vertical size, and a lamp shines down or up – in a group all of them or
+       each on its own. "Zurücksetzen" gives it all of its form back, "Alle zurücksetzen" does so for the whole floor. All of
+       it is a draft (`st.heights`, `st.forms`, see settle): "Fertig" (or the button
        again) stores it in the plan through the floor plan route, "Abbrechen" and Escape drop it. Pulling the floors apart
        ends the mode with "Fertig". */
     const lgBox = document.createElement('div')
@@ -3841,21 +3930,33 @@
     const lgItem = () => lgPick ? lgItems().find(o => o.key === lgPick) || null : null
     /* The heights of an item in metres: `now`, `std` (automatic), `min`, `max`, `floor` (on the floor – for a lamp the
        lowest its light can be with the fixture standing on it; a floor lamp always stands), `own` (it has one of its own),
-       `x`, `y`, `z` (where it is marked, scene units) and `deck` (the top of the furniture below, or null: lgDeck). */
+       `x`, `y`, `z` (where it is marked, scene units) and `deck` (the top of the furniture below, or null: lgDeck). `ceil` =
+       the height its top touches the ceiling at (null: a floor lamp stands), `size` = {now, std} its vertical size (null: it
+       has none), `any` = height, size or light were set, `lamps` = what shines in it (lgLamps), `ups` = which of them upwards. */
     function lgOf(o) {
       const v = lgRange(o)
+      const e = lgEntry(o), body = o.t || (v.f && v.f.solid)
       v.deck = lgDeck(o, v)
+      v.ceil = v.f && v.floor == null ? null : v.max
+      v.size = body && body.rise0 ? { now: Math.round(body.rise / UNIT * 100) / 100, std: Math.round(body.rise0 / UNIT * 100) / 100 } : null
+      v.any = lgSet(e); v.lamps = lgLamps(o)
+      v.ups = v.lamps.map(d => o.n && o.n.group ? (e.up || []).indexOf(d.id) >= 0 : e.up === true)
       return v
     }
+    // The entry of an item in the plan with its draft; was anything of it set by hand?
+    const lgEntry = o => heightEntry(st, o.at.f, o.at.list, o.at.id, o.at.q)
+    const lgSet = e => heightOf(e) != null || e.tall != null || !!(Array.isArray(e.up) ? e.up.length : e.up)
+    // The lamps whose light an item sends up or down: those of a group, a lamp, an Objekt drawn as one.
+    const lgLamps = o => o.n ? o.n.hub || o.n.ember ? [] : (o.n.group ? o.n.rows : [o.n.d]).filter(d => d.kind === 'light') : o.t.fix ? [{ id: o.at.id, name: o.name }] : []
     // The same without the furniture below (`deck`).
     function lgRange(o) {
       const cm = v => Math.round(v * 100) / 100, own = heightOf(heightEntry(st, o.at.f, o.at.list, o.at.id, o.at.q)) != null, n = o.n, t = o.t, f = n ? n.lg : t.fix
       if (f) {
-        const zs = f.solid ? f.solid.prims.filter(p => p.poly).map(p => p.z0) : [], low = zs.length && f.form !== 'floor' ? cm(clamp(f.metres - Math.min.apply(null, zs) / UNIT, LG_MIN_M, f.std)) : LG_MIN_M
+        const down = v => Math.floor(v * 100 + 0.001) / 100, zs = f.solid ? f.solid.prims.filter(p => p.poly).map(p => p.z0) : [], low = zs.length && f.form !== 'floor' ? cm(clamp(f.metres - Math.min.apply(null, zs) / UNIT, f.least, f.std)) : LG_MIN_M
         const stands = f.form === 'floor' && f.std - low > 0.6
-        return { f, own, now: f.metres, std: f.std, min: low, max: LG_ROOM_M, floor: stands ? null : low, x: f.src[0], y: f.src[1], z: f.z }
+        return { f, own, now: f.metres, std: f.std, min: low, max: down(f.most), floor: stands ? null : low, x: f.src[0], y: f.src[1], z: f.mid }
       }
-      if (t) return { own, now: cm(t.lift / UNIT), std: cm(t.auto / UNIT), min: 0, max: cm(t.max / UNIT), floor: 0, x: t.x, y: t.y, z: (t.lift + t.top) / 2 }
+      if (t) return { own, now: cm(t.lift / UNIT), std: cm(t.auto / UNIT), min: 0, max: Math.floor(t.max / UNIT * 100 + 0.001) / 100, floor: 0, x: t.x, y: t.y, z: (t.lift + t.top) / 2 }
       const base = n.hub ? n.up : n.z
       return { own, now: cm(base / UNIT), std: cm((n.hub ? 0 : n.std) / UNIT), min: 0, max: n.hub ? cm((H - (n.d.core ? 0.9 : 0.6)) / UNIT) : LG_ROOM_M, floor: 0, x: n.x, y: n.y, z: n.z }
     }
@@ -3866,16 +3967,38 @@
       const x = o.t ? o.t.x0 : v.x, y = o.t ? o.t.y0 : v.y, z = deckUnder(st, o.at.f, x, y, o.t ? o.t.id : '', v.max * UNIT + 0.02).z
       return z > 0 ? Math.round(z / UNIT * 100) / 100 : null
     }
+    const LG_TALL_MIN = 0.05     // the smallest vertical size the panel sets, in metres
     // A height as the panel shows it: "1,85 m".
     const lgText = metres => metres.toFixed(2).replace('.', ',') + '\u00a0m'
     // The note under the slider: a height of its own or the automatic one, and what it means there.
     function lgNote(v) {
-      const what = v.f ? (v.f.form === 'floor' ? 'Höhe des Lichts' : v.f.hang ? 'hängt an der Decke' : 'steht · hängt ab ' + lgText(LG_HANG_M))
-        : v.deck != null && Math.abs(v.now - v.deck) < 0.005 ? 'steht auf dem Möbel' : v.now === 0 ? 'auf dem Boden' : v.now > LG_ROOM_M - 0.01 ? 'an der Decke' : 'über dem Boden'
+      const what = v.f ? (v.f.form === 'floor' ? 'Höhe des Lichts' : Math.abs(v.now - v.max) < 0.005 ? 'an der Decke' : v.f.hang ? 'hängt an der Decke' : v.f.rise ? 'Unterkante' : 'steht · hängt ab ' + lgText(LG_HANG_M))
+        : v.deck != null && Math.abs(v.now - v.deck) < 0.005 ? 'steht auf dem Möbel' : v.now === 0 ? 'auf dem Boden' : v.now > v.max - 0.01 ? 'an der Decke' : 'über dem Boden'
       return (v.own ? 'Eigene Höhe' : 'Automatische Höhe') + ' · ' + what
     }
     // Does an action already apply – then its button is off.
-    const lgOff = { deck: v => Math.abs(v.now - v.deck) < 0.005, floor: v => v.floor == null || Math.abs(v.now - v.floor) < 0.005, std: v => !v.own, all: () => !lgItems().some(o => heightOf(heightEntry(st, o.at.f, o.at.list, o.at.id, o.at.q)) != null) }
+    const lgOff = { deck: v => Math.abs(v.now - v.deck) < 0.005, floor: v => v.floor == null || Math.abs(v.now - v.floor) < 0.005, ceil: v => v.ceil == null || Math.abs(v.now - v.ceil) < 0.005,
+      std: v => !v.any, all: () => !lgItems().some(o => lgSet(lgEntry(o))) }
+    // A row "−  1,85 m  +" and its slider: `name` = '' for the height, 'tall-' for the vertical size (all in metres).
+    function lgSlider(name, label, words, now, min, max) {
+      return `<span class="sp-lg-cap">${label}</span><div class="stepper"><button type="button" class="btn-icon" data-sp-lg="${name}down" aria-label="${words[0]}">${HO.icon('minus')}</button>
+          <span class="val" data-sp-lg="${name}value">${lgText(now)}</span>
+          <button type="button" class="btn-icon" data-sp-lg="${name}up" aria-label="${words[1]}">${HO.icon('plus')}</button></div>
+        <input type="range" data-sp-lg="${name}range" min="${Math.floor(min * 20 + 0.001) * 5}" max="${Math.ceil(max * 20 - 0.001) * 5}" step="5"
+          value="${Math.round(now * 100)}" aria-label="${label} in Zentimetern">`
+    }
+    // "Nach unten / Nach oben" for a lamp (`id`), or for all of an item (''). `is` = [down, up] pressed.
+    const lgBeamHTML = (id, label, words, is) => `<div class="seg" role="group" aria-label="${HO.esc(label)}">${words.map((w, i) =>
+      `<button type="button" class="${is[i] ? 'active' : ''}" data-sp-lg="beam" data-id="${HO.esc(id)}" data-up="${i}" aria-pressed="${is[i]}">${w}</button>`).join('')}</div>`
+    // Which way all lamps of an item shine: [all down, all up].
+    const lgWays = v => [v.ups.every(u => !u), v.ups.every(Boolean)]
+    // The part of the panel for the light: all of it, and in a group each lamp.
+    function lgLightHTML(v) {
+      if (!v.lamps.length) return ''
+      const list = v.lamps.length < 2 ? '' : `<div class="sp-lg-lamps">${v.lamps.map((d, i) =>
+        `<div><span>${HO.esc(d.name || 'Lampe')}</span>${lgBeamHTML(d.id, 'Licht von ' + (d.name || 'Lampe'), ['Unten', 'Oben'], [!v.ups[i], v.ups[i]])}</div>`).join('')}</div>`
+      return `<span class="sp-lg-cap">Licht</span>${lgBeamHTML('', 'Richtung des Lichts', ['Nach unten', 'Nach oben'], lgWays(v))}${list}`
+    }
     // The button and – in the mode – the panel above it.
     function lgHTML(items, o) {
       const btn = `<button type="button" class="btn-icon sp-lg-btn ${lgMode ? 'on' : ''}" data-sp-lg="toggle" aria-pressed="${lgMode}"
@@ -3885,15 +4008,14 @@
       const list = `<select data-sp-lg="pick" aria-label="Gerät oder Objekt"><option value="">Gerät oder Objekt wählen …</option>${rooms.map(r =>
         `<optgroup label="${HO.esc(r || 'Ohne Raum')}">${items.filter(x => x.room === r).map(x => `<option value="${HO.esc(x.key)}" ${x === o ? 'selected' : ''}>${HO.esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
       const body = !v ? '<p class="sp-lg-hint">Tippe etwas im Grundriss an oder wähle es aus der Liste.</p>'
-        : `<div class="stepper"><button type="button" class="btn-icon" data-sp-lg="down" aria-label="Tiefer">${HO.icon('minus')}</button>
-          <span class="val" data-sp-lg="value">${lgText(v.now)}</span>
-          <button type="button" class="btn-icon" data-sp-lg="up" aria-label="Höher">${HO.icon('plus')}</button></div>
-        <input type="range" data-sp-lg="range" min="${Math.floor(v.min * 20 + 0.001) * 5}" max="${Math.ceil(v.max * 20 - 0.001) * 5}" step="5"
-          value="${Math.round(v.now * 100)}" aria-label="Höhe über dem Boden in Zentimetern">
+        : `<div class="sp-lg-body">${lgSlider('', 'Höhe über dem Boden', ['Tiefer', 'Höher'], v.now, v.min, v.max)}
         <p class="sp-lg-hint" data-sp-lg="note">${lgNote(v)}</p>
         <div class="sp-lg-foot"><button type="button" class="btn sm" data-sp-lg="floor" ${lgOff.floor(v) ? 'disabled' : ''}>Auf den Boden</button>
+          ${v.ceil == null ? '' : `<button type="button" class="btn sm" data-sp-lg="ceil" ${lgOff.ceil(v) ? 'disabled' : ''}>An die Decke</button>`}
           ${v.deck == null ? '' : `<button type="button" class="btn sm" data-sp-lg="deck" ${lgOff.deck(v) ? 'disabled' : ''}>Auf das Möbel</button>`}
-          <button type="button" class="btn sm" data-sp-lg="std" ${lgOff.std(v) ? 'disabled' : ''}>Zurücksetzen</button></div>`
+          <button type="button" class="btn sm" data-sp-lg="std" ${lgOff.std(v) ? 'disabled' : ''}>Zurücksetzen</button></div>
+        ${v.size ? lgSlider('tall-', 'Vertikale Größe', ['Niedriger', 'Größer'], v.size.now, LG_TALL_MIN, LG_ROOM_M) : ''}
+        ${lgLightHTML(v)}</div>`
       return `${btn}<div class="sp-lg-panel" role="group" aria-label="Höhen einstellen"><div class="sp-lg-head"><span class="sp-cap">Höhen einstellen</span>
           <button type="button" class="btn sm ghost" data-sp-lg="all" ${lgOff.all() ? 'disabled' : ''}>Alle zurücksetzen</button></div>${list}${body}
         <div class="sp-lg-foot"><button type="button" class="btn ghost" data-sp-lg="cancel">Abbrechen</button>
@@ -3906,7 +4028,8 @@
       if (compact) return
       const items = lgItems()
       if (lgPick && !lgItem()) lgPick = null
-      const o = lgItem(), sig = [lgMode, lgMode ? items.map(x => x.key + ':' + x.name + ':' + x.room).join() : items.length > 0, lgPick, !!o && lgOf(o).deck != null].join('|')
+      const o = lgItem(), is = o && lgOf(o), sig = [lgMode, lgMode ? items.map(x => x.key + ':' + x.name + ':' + x.room).join() : items.length > 0, lgPick,
+        !!is && [is.deck != null, is.ceil != null, !!is.size, is.min, is.max, is.lamps.map(d => d.id + ':' + d.name)].join()].join('|')
       el.classList.toggle('sp-lg-on', lgMode)
       if (sig !== lgSig) {
         const was = lgBox.contains(document.activeElement) ? document.activeElement.getAttribute('data-sp-lg') : null
@@ -3916,16 +4039,25 @@
         if (back) back.focus()
       }
       if (!lgMode) return
-      const part = name => lgBox.querySelector(`[data-sp-lg="${name}"]`), v = o && lgOf(o)
+      const part = name => lgBox.querySelector(`[data-sp-lg="${name}"]`), v = is
       // a button that goes off under the focus hands it on – it must not fall out of the panel
       const off = (name, is) => { const b = part(name); if (!b || b.disabled === is) return; if (is && b === document.activeElement) (part('range') || part('pick')).focus(); b.disabled = is }
       off('all', lgOff.all())
       if (!v) return
-      const val = part('value'), range = part('range'), note = part('note'), cm = Math.round(v.now * 100)
-      if (val.textContent !== lgText(v.now)) val.textContent = lgText(v.now)
-      if (Math.abs(+range.value - cm) >= 5 || cm === 0) range.value = cm
+      const note = part('note')
+      // figure and slider of one length in metres
+      const show = (name, metres) => {
+        const val = part(name + 'value'), range = part(name + 'range'), cm = Math.round(metres * 100)
+        if (val.textContent !== lgText(metres)) val.textContent = lgText(metres)
+        if (Math.abs(+range.value - cm) >= 5 || cm === 0) range.value = cm
+      }
+      show('', v.now); if (v.size) show('tall-', v.size.now)
+      for (const b of lgBox.querySelectorAll('[data-sp-lg="beam"]')) {
+        const id = b.getAttribute('data-id'), up = +b.getAttribute('data-up'), i = v.lamps.findIndex(d => d.id === id), on = id ? v.ups[i] === !!up : lgWays(v)[up]
+        b.classList.toggle('active', on); b.setAttribute('aria-pressed', on)
+      }
       if (note.textContent !== lgNote(v)) note.textContent = lgNote(v)
-      off('floor', lgOff.floor(v)); if (v.deck != null) off('deck', lgOff.deck(v)); off('std', lgOff.std(v))
+      off('floor', lgOff.floor(v)); if (v.ceil != null) off('ceil', lgOff.ceil(v)); if (v.deck != null) off('deck', lgOff.deck(v)); off('std', lgOff.std(v))
     }
     // Take a changed draft over into the scene.
     function lgPlace() {
@@ -3943,6 +4075,29 @@
       st.heights[heightKey(o.at.f, o.at.list, o.at.id)] = to
       lgPlace()
     }
+    // Take a change of the vertical size or the light of an item into the draft ({tall} or {up}, null = by its form).
+    function lgForm(o, change) {
+      const key = heightKey(o.at.f, o.at.list, o.at.id)
+      if (lgBusy) return
+      st.forms[key] = Object.assign({}, st.forms[key], change)
+      lgPlace()
+    }
+    // Set the vertical size of an item (metres; that of its form counts as none of its own).
+    function lgTall(o, metres) {
+      const v = lgOf(o), to = clamp(Math.round(metres * 100) / 100, LG_TALL_MIN, LG_ROOM_M)
+      if (v.size) lgForm(o, { tall: Math.abs(to - v.size.std) < 0.005 ? null : to })
+    }
+    // Let the lamps of an item shine up or down: all of them, or the one with this id.
+    function lgBeam(o, id, up) {
+      const v = lgOf(o), ups = v.lamps.filter((d, i) => !id || d.id === id ? up : v.ups[i]).map(d => d.id)
+      lgForm(o, { up: !ups.length ? null : o.n && o.n.group ? ups : true })
+    }
+    // Give items everything of their form back.
+    function lgReset(items) {
+      if (lgBusy) return
+      items.forEach(o => { const key = heightKey(o.at.f, o.at.list, o.at.id); st.heights[key] = null; st.forms[key] = { tall: null, up: null } })
+      lgPlace()
+    }
     // Choose an item (or none).
     function lgChoose(key) {
       lgPick = key || null
@@ -3951,20 +4106,20 @@
     // Turn the mode on: nothing chosen in the scene.
     function lgStart() {
       if (!M || boomGoal || lgBusy) return
-      lgMode = true; st.heights = {}; lgPick = null
+      lgMode = true; st.heights = {}; st.forms = {}; lgPick = null
       if (st.sel) select(null)
       lgSync(); dirty = true
     }
     // Leave the mode and drop the draft; `kept` = it stands in the plan now.
     function lgLeave(kept) {
-      lgMode = false; st.heights = {}; lgPick = null; lgDrag = null
+      lgMode = false; st.heights = {}; st.forms = {}; lgPick = null; lgDrag = null
       if (M && !kept) lgPlace(); else lgSync()
       dirty = true
     }
     // "Fertig": the plan read anew (the editor may have saved meanwhile), the draft written into it, saved through the
     // floor plan route and taken over. A failed save keeps the mode and the draft.
     function lgDone() {
-      const want = st.heights, keys = Object.keys(want)
+      const want = st.heights, forms = st.forms, keys = Object.keys(Object.assign({}, want, forms))
       if (lgBusy) return
       if (!keys.length) return lgLeave(true)
       lgBusy = true
@@ -3973,8 +4128,7 @@
         for (const key of keys) {
           const at = key.split('|'), id = at.slice(2).join('|'), f = floors.find(o => o.id === at[0]), list = f && f[at[1]]
           const q = !list ? null : at[1] === 'devices' ? list[id] : list.find(o => o && o.id === id)
-          if (!q) continue
-          if (want[key] == null) delete q.height; else q.height = want[key]
+          if (q) standAs(q, want[key], forms[key])
         }
         return HO.api('floorplan', { method: 'PUT', body: plan })
       }).then(saved => {
@@ -3986,7 +4140,7 @@
         if (good) { st.plan = saved; rebuild(false) }
       }, e => {
         lgBusy = false
-        HO.toast('Höhen nicht gespeichert: ' + (e && e.message ? e.message : 'keine Verbindung'), 'bad')
+        HO.toast('Änderungen nicht gespeichert: ' + (e && e.message ? e.message : 'keine Verbindung'), 'bad')
       })
     }
     // In every frame of the mode: the scene does not drift away under the hand, and pulling the floors apart ends it.
@@ -4035,7 +4189,9 @@
     function lgNear(n, x, y) {
       const f = n.lg
       let least = 1e9
-      for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) { const p = P(q[0], q[1], n.z); least = Math.min(least, Math.hypot(p[0] - x, p[1] - y)) }
+      const at = (q, z) => { const p = P(q[0], q[1], z); least = Math.min(least, Math.hypot(p[0] - x, p[1] - y)) }
+      for (const q of [f.src].concat(f.heads || [], f.a ? [f.a, f.b] : [])) at(q, n.z)
+      if (f.rise) { at(f.src, n.z + f.rise / 2); at(f.src, n.z + f.rise) }
       return least
     }
     // A press on the scene in the mode: with the mouse or a pen on something it chooses it and drags it up and down; a
@@ -4083,18 +4239,22 @@
       if (what === 'toggle') return lgMode ? lgDone() : lgStart()
       if (what === 'done') return lgDone()
       if (what === 'cancel') return lgBusy ? null : lgLeave(false)
-      if (what === 'all') { if (!lgBusy) { lgItems().forEach(o => { st.heights[heightKey(o.at.f, o.at.list, o.at.id)] = null }); lgPlace() } return }
+      if (what === 'all') return lgReset(lgItems())
       const o = lgItem()
       if (!o) return
       const v = lgOf(o)
       if (what === 'up' || what === 'down') lgHeight(o, (Math.round(v.now * 20) + (what === 'up' ? 1 : -1)) / 20)
       else if (what === 'floor') lgHeight(o, v.floor)
+      else if (what === 'ceil') lgHeight(o, v.ceil)
       else if (what === 'deck') lgHeight(o, v.deck)
-      else if (what === 'std') lgHeight(o, null)
+      else if (what === 'std') lgReset([o])
+      else if (what === 'tall-up' || what === 'tall-down') lgTall(o, (Math.round(v.size.now * 20) + (what === 'tall-up' ? 1 : -1)) / 20)
+      else if (what === 'beam') lgBeam(o, b.getAttribute('data-id'), b.getAttribute('data-up') === '1')
     })
     lgBox.addEventListener('input', e => {
-      const o = lgItem()
-      if (o && e.target.getAttribute('data-sp-lg') === 'range') { const v = +e.target.value / 100, std = lgOf(o).std; lgHeight(o, Math.abs(v - std) < 0.025 ? std : v) }
+      const o = lgItem(), what = e.target.getAttribute('data-sp-lg')
+      if (o && what === 'tall-range') { const v = +e.target.value / 100, size = lgOf(o).size; lgTall(o, Math.abs(v - size.std) < 0.025 ? size.std : v) }
+      if (o && what === 'range') { const v = +e.target.value / 100, std = lgOf(o).std; lgHeight(o, Math.abs(v - std) < 0.025 ? std : v) }
     })
     lgBox.addEventListener('change', e => { if (e.target.getAttribute('data-sp-lg') === 'pick') lgChoose(e.target.value) })
 

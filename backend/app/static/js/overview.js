@@ -1950,6 +1950,7 @@
     return `<button type="button" class="cp-glyph cp-glyph-home ${away ? 'away' : ''}" data-act="cpHub" title="${away ? 'Abwesend' : 'Zuhause'} – Schaltzentrale öffnen"
         aria-label="${away ? 'Abwesend' : 'Zuhause'}">${HO.icon(away ? 'away' : 'home', 'sm')}</button>
       ${panelFacts(ov).filter(f => f.bar).map(glyph).join('')}${layers}
+      ${pluginPanels().map(p => `<button type="button" class="cp-glyph" data-act="cpPanel" data-panel="${HO.esc(p.id)}" title="${HO.esc(p.label)}" aria-label="${HO.esc(p.label)}">${HO.icon(p.icon, 'sm')}</button>`).join('')}
       <button type="button" class="cp-glyph cp-glyph-more" data-act="cpHub" title="Schaltzentrale: alle Kennzahlen, Ansicht, Vollbild" aria-label="Schaltzentrale">${HO.icon('more', 'sm')}</button>`
   }
   // The capsule may be wider than the screen and then scrolls sideways: the side that holds more fades out (classes
@@ -2100,7 +2101,15 @@
       value: f.value, unit: f.unit, label: f.label, tone: f.tone, title: f.label + ': ' + f.value + (f.unit ? ' ' + f.unit : ''), ids: ids(f) }, extra(f))),
       // a new version of ComfyOS: a satellite that is only there while one waits
       ov.update && ov.update.version ? [{ id: 'update', icon: 'download', value: '', label: 'Update verfügbar', tone: 'lit',
-        title: 'ComfyOS ' + ov.update.version + ' ist da – zum Update', ids: [] }] : [])
+        title: 'ComfyOS ' + ov.update.version + ' ist da – zum Update', ids: [] }] : [],
+      // plugins with a panel of their own (the AI assistant): their button stands in the top bar, which this view hides
+      pluginPanels().map(p => ({ id: PANEL + p.id, icon: p.icon, value: '', label: p.label, tone: '', title: p.label + ' öffnen', ids: [] })))
+  }
+  const PANEL = 'panel:', pluginPanels = () => HO.plugins && HO.plugins.panels ? HO.plugins.panels() : []
+  // Open the panel of a plugin from a satellite or the capsule.
+  function openPluginPanel(id) {
+    const p = pluginPanels().find(x => x.id === id)
+    return p ? HO.plugins.openPanel(p) : null
   }
   // Write the frame of the view "Spatial" and mount the scene; drawSpatial() keeps it up to date.
   function renderSpatial(page) {
@@ -2127,7 +2136,8 @@
     space = HO.spatial.mount(page.querySelector('#spStage'), Object.assign(spatialData(ov), {
       pad: PANEL_PAD, floor: planFloor, onFloor: floorChanged, onDevice: d => deviceSheet(d), onGroup: g => groupSheet(g),
       onRoom: spatialRoom,
-      onFact: id => id === 'hub' ? hubSheet(page) : id === 'update' ? HO.go('settings?show=update') : factSheet(id) }))
+      onFact: id => id === 'hub' ? hubSheet(page) : id === 'update' ? HO.go('settings?show=update')
+        : id.indexOf(PANEL) === 0 ? openPluginPanel(id.slice(PANEL.length)) : factSheet(id) }))
     loadSpatialFlows()
     loadSpatialHeat()
   }
@@ -2353,6 +2363,7 @@
         if (t.dataset.home) return setHome(t.dataset.home)
         if (t.dataset.act === 'cpFact') return factSheet(t.dataset.fact)
         if (t.dataset.act === 'cpHub') return hubSheet(page)
+        if (t.dataset.act === 'cpPanel') return openPluginPanel(t.dataset.panel)
         if (t.dataset.act === 'cpLayer') {
           // a switch of the capsule: what the plan shows (the same switches as in the dialog "Ansicht")
           if (!fp) return

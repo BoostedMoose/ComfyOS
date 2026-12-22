@@ -196,12 +196,12 @@
     } catch (err) { HO.toast(err.message, 'bad', 5000) }
   }
 
-  let panelKey = ''
+  let panelKey = '', panelList = []
   // Buttons of the top bar for plugins with a panel (data: status → panels). Drawn only when the list changes.
   function panelButtons(panels) {
     const box = document.getElementById('pluginPanels'), key = JSON.stringify(panels || [])
     if (!box || key === panelKey) return
-    panelKey = key
+    panelKey = key; panelList = panels || []
     box.hidden = !panels.length
     box.innerHTML = panels.map(p => `<button type="button" class="btn-icon round" data-plugin-panel="${HO.esc(p.id)}"
       aria-label="${HO.esc(p.label)}" title="${HO.esc(p.label)}">${HO.icon(p.icon)}</button>`).join('')
@@ -226,6 +226,7 @@
 
   HO.plugins = {
     panelButtons, openPanel,
+    panels: () => panelList,                    // the plugins with a panel ({id, label, icon}), for views without the top bar
     ui: { actionButtons, sourceActions },       // list building blocks of the System page (settings.js registers the others)
     register(id, tile) { tiles[id] = tile },
     /* Actions the plugin of a device offers for this device (loads its interface when needed) */

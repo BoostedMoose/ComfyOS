@@ -1066,6 +1066,7 @@ polyline.fp-draft { fill: none; }
 .fp-sym.lamp * { fill: var(--bg); fill-opacity: .9; stroke-opacity: .6; }
 .fp-sym.lamp .l { fill: none; stroke-opacity: .4; }
 .fp-sym.lamp .k { fill: var(--text); fill-opacity: .5; }
+.fp-sym.lamp.bar .f { fill: var(--text); fill-opacity: .3; stroke-opacity: .3; }   /* its diffuser is opal: bright even while it is off */
 .fp-dev.off .fp-sym * { stroke: var(--off-ink); stroke-opacity: 1; } .fp-dev.off .fp-sym .k { fill: var(--off-ink); }
 /* the light of a lamp: its bulb and the soft halo around it */
 .fp-bulbs { pointer-events: none; }
@@ -2057,17 +2058,26 @@ html.perf-low .sp-lg-btn, html.perf-low .sp-lg-panel { background: var(--glass-2
 .sp-lg-head { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .sp-lg-hint { margin: 0; font-size: 12px; color: var(--text-2); }
 .sp-lg-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.sp-lg-foot > :nth-child(3) { grid-column: 1 / -1; }
+.sp-lg-foot > :nth-child(3):last-child { grid-column: 1 / -1; }
+/* (since 0.46) what is set scrolls between the list and "Fertig"; the lamps of a group stand one below the other */
+.sp-lg-body { display: grid; gap: 10px; max-height: 46vh; overflow-y: auto; margin: 0 -4px; padding: 2px 4px; }
+.sp-lg-cap { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.sp-lg-body > .seg, .sp-lg-lamps { width: 100%; }
+.sp-lg-body .seg button { min-height: 44px; padding: 0 10px; }
+.sp-lg-lamps { display: grid; gap: 8px; }
+.sp-lg-lamps > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
+.sp-lg-lamps span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* while heights are set, the names of the rooms, the satellites and the readout step back; apart, there is no mode */
 .sp-lg-on .sp-labels, .sp-lg-on .sp-sats { opacity: 0; visibility: hidden; pointer-events: none; }
 .sp-lg-on .sp-read, .sp-apart .sp-lg { display: none; }
 /* phone: stepper and slider share a line, the home moves up above the panel */
 @media (max-width: 699px) {
   .sp-lg-on .sp-floors, .sp-lg-on .sp-inst { display: none; }
-  .sp-lg-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100vw; }
-  .sp-lg-panel > * { grid-column: 1 / -1; }
-  .sp-lg-panel > .stepper { grid-column: 1; }
-  .sp-lg-panel > input[type=range] { grid-column: 2; align-self: center; }
+  .sp-lg-panel { width: 100vw; }
+  .sp-lg-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-height: 34vh; }
+  .sp-lg-body > * { grid-column: 1 / -1; }
+  .sp-lg-body > .stepper { grid-column: 1; }
+  .sp-lg-body > input[type=range] { grid-column: 2; align-self: center; }
 }
 .sp-hint { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: var(--cp-inset); margin: 0; font-size: 12px; color: var(--text-2); text-align: center;
   text-shadow: 0 1px 6px var(--bg); pointer-events: none; }

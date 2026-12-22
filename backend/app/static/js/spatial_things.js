@@ -23,8 +23,9 @@
    HO.spatialThings.refresh(M)           take the pinboard over anew (a new entry changes the count at once)
    HO.spatialThings.note(t)              {id, name, icon, open, news, items: [{label, locked, fresh, pinned}]} or null
    HO.spatialThings.place(key, kind, q, lift, id)   the body of a symbol (or of a kind when key is null) at its place in the
-     plan (q = {x, y, size, rot, stretch}): {prims, lights ([{x, y, z, r}] or [{slot, a, b, z, r}] in plan cells), top,
-     x, y, unit (cells per drawing unit), turn, tank, neck}. `id` = whose it is: plants differ by it. For whatever draws a symbol itself (lamps, groups); lay it out once.
+     plan (q = {x, y, size, rot, stretch, tall (its vertical size in metres), ups (which outlets shine upwards)}): {prims,
+     lights ([{x, y, z, r}] or [{slot, a, b, z, r, rise}] in plan cells), top, x, y, unit (cells per drawing unit), turn, tank,
+     neck, rise/rise0 (its vertical size now and by its form, 0 = it cannot be stretched), ref}. `id` = whose it is: plants differ by it. For whatever draws a symbol itself (lamps, groups); lay it out once.
    HO.spatialThings.deckAt(floor, x, y)  height of the furniture of a floor of the plan under a point (0 = the floor)
    HO.spatialThings.painter(env)         {draw, pick, solid, bulbs} on the canvas of a scene (env: ctx, P, ink, low)
      solid(t, o)   one placed body; o = {z, hs, alpha, tone, dark (a fixture: ground --bg), rim (colour of its lines
@@ -48,7 +49,9 @@
   const SECTORS = 48                             // turns of the camera the order of the solids is remembered for
   const FINE = 0.6                               // pixels per drawing unit below which small details are left out
   const EPS = 0.02
+  const ROOM = 3, UNIT = 1.25                    // height of a room and of a metre in cells (spatial.js H, LG_ROOM_M)
   const FISH = 14                                // most fish of one aquarium
+  const OPAL = 0.3                               // how bright the diffuser of a light bar is while it is off
   // furniture something portable can stand on, and how high its top is
   const DECKS = { desk: 0.94, table: 0.94, 'round-table': 0.94, 'coffee-table': 0.52, sideboard: 0.98, nightstand: 0.62, counter: 1.12,
     'kitchen-island': 1.12, washbasin: 1.06, shelf: 1.75, tv: 0.5, hifi: 0.75, washer: 1.06, dryer: 1.06, dishwasher: 1.06 }
@@ -120,14 +123,19 @@
   // scales as symbolBox of the floor plan).
   function place(key, kind, q, lift, id) {
     const sym = key ? HO.planSymbols[key] : null, up = lift || 0
-    const size = sym ? clamp(+q.size || 1, 0.5, 4) : 1, stretch = sym ? clamp(+q.stretch || 1, 0.25, 8) : 1
+    const scale = sym ? HO.planSymbolScale(key, q) : { size: 1, stretch: 1 }, size = scale.size, stretch = scale.stretch
     const rot = sym ? ((Math.round(+q.rot || 0) % 360) + 360) % 360 : 0, a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a)
     const k = SYMBOL_CELLS * size / 48, kx = k * stretch, m = Math.min(k, kx), x = +q.x || 0, y = +q.y || 0
-    const body = sym ? HO.planSymbolBody(key, kx / m, k / m, HO.planSymbolVariant(key, id)) : HO.planLoadBody(kind)
+    const body = sym ? HO.planSymbolBody(key, kx / m, k / m, HO.planSymbolVariant(key, id), q.ups) : HO.planLoadBody(kind)
     // heights are real ones, whatever the size – only a car or a plant grows with it (never through the ceiling), and
     // spots, from the ceiling down
     const hung = !!sym && sym.lamp === 'spots', tall = sym && sym.grows ? Math.min(m * 24, hung ? 3 : 2.8 / body.top) : 1
-    const high = v => hung ? 3 - (3 - v) * tall + up : v * tall + up
+    const plain = v => hung ? ROOM - (ROOM - v) * tall + up : v * tall + up
+    // a vertical size of its own stretches it upwards from its lowest point – what hangs moves down where the ceiling is in
+    // the way, what stands ends there; a floor lamp grows with the height of its light instead (setHeight)
+    const n0 = plain(body.low), rise0 = body.neck ? 0 : plain(body.top) - n0, own = rise0 > 0.001 && +q.tall > 0 ? clamp(+q.tall, 0.02, ROOM / UNIT) * UNIT : 0
+    const rise = !own ? rise0 : sym && sym.lamp && sym.lamp !== 'floor' ? own : Math.min(own, ROOM - n0), down = own ? Math.max(0, n0 + rise - ROOM) : 0
+    const high = v => own ? n0 + (plain(v) - n0) * rise / rise0 - down : plain(v)
     const at = (ux, uy) => { const lx = (ux - 24) * m, ly = (uy - 24) * m; return [x + lx * ca - ly * sa, y + lx * sa + ly * ca] }
     const prims = body.prims.map(p => {
       if (p.line) return { line: p.line.map(c => at(c[0], c[1]).concat(p.cord && c[2] > 2.99 ? c[2] : high(c[2]))), tone: p.tone, cord: !!p.cord, tube: p.tube ? p.tube.map(v => v * m) : null, leaf: !!p.leaf, rib: p.rib ? p.rib.map(c => at(c[0], c[1]).concat(high(c[2]))) : null,
@@ -138,7 +146,7 @@
       const norm = poly.map((c, i) => { const r = poly[(i + 1) % poly.length]; return [r[1] - c[1], c[0] - r[0]] })
       return { poly, norm, post, z0: high(p.z0), z1: high(p.z1), tone: p.tone, round: p.round, fine: Math.max(box.x1 - box.x0, box.y1 - box.y0) < 4.5 }
     })
-    const lights = body.lights.map(l => l.slot ? { slot: true, a: at(l.a[0], l.a[1]), b: at(l.b[0], l.b[1]), z: high(l.z), r: l.r * m }
+    const lights = body.lights.map(l => l.slot ? { slot: true, a: at(l.a[0], l.a[1]), b: at(l.b[0], l.b[1]), z: high(l.z), r: l.r * m, rise: high(l.z + (l.rise || 0)) - high(l.z) }
       : { x: at(l.x, l.y)[0], y: at(l.x, l.y)[1], z: high(l.z), r: l.r * m })
     let tank = null
     if (body.tank) {
@@ -151,7 +159,7 @@
         if (low >= tank.z0 - 0.001) p.inner = [pts.reduce((sum, c) => sum + c[0], 0) / pts.length, pts.reduce((sum, c) => sum + c[1], 0) / pts.length]
       }
     }
-    return { x, y, prims, lights, top: high(body.top), unit: m, turn: a, body, tank, neck: body.neck ? high(body.neck) : 0, foot: up }
+    return { x, y, prims, lights, top: high(body.top), unit: m, turn: a, body, tank, neck: body.neck ? high(body.neck) : 0, foot: up, rise, rise0, ref: body.ref ? high(body.ref) : 0 }
   }
 
   // A number that is always the same for an id.
@@ -160,31 +168,33 @@
     for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) % 9973
     return h
   }
-  // Bring the light of a placed lamp to the height z (see the head of the file).
+  // Bring the light of a placed lamp (or its `ref`) to the height z (see the head of the file).
   function setHeight(t, z) {
     const l = t.lights[0]
-    if (!l || Math.abs(z - l.z) < 0.001) return t
-    const by = z - l.z, neck = t.neck, foot = t.foot + 0.12, k = neck ? Math.max(0.05, (neck + by - foot) / (neck - foot)) : 1
+    if (!l || Math.abs(z - (t.ref || l.z)) < 0.001) return t
+    const by = z - (t.ref || l.z), neck = t.neck, foot = t.foot + 0.12, k = neck ? Math.max(0.05, (neck + by - foot) / (neck - foot)) : 1
     const to = v => !neck ? v + by : v <= foot ? v : v >= neck ? v + by : foot + (v - foot) * k
     for (const p of t.prims) {
       if (p.line) p.line.forEach(c => { if (!p.cord || c[2] < 2.99) c[2] = to(c[2]) })
       else { p.z0 = to(p.z0); p.z1 = to(p.z1) }
     }
     t.lights.forEach(o => { o.z = to(o.z) })
-    t.top = to(t.top); t.neck = neck ? neck + by : 0; t.still = null
+    t.top = to(t.top); t.neck = neck ? neck + by : 0; if (t.ref) t.ref = z; t.still = null
     return t
   }
 
-  // The height of the furniture of a floor under a point: the top of the highest table, counter … there, else 0.
+  // The height of the furniture of a floor under a point: the top of the highest table, counter … there, else 0 (one with a
+  // vertical size of its own is as much higher or lower).
   function deckAt(f, x, y) {
     let z = 0
     // take the top of one piece of furniture when the point lies on it
     const look = q => {
-      const top = q && DECKS[q.furniture], sym = top > z ? HO.planSymbols[q.furniture] : null
+      const deck = q && DECKS[q.furniture], top = deck && +q.tall > 0 ? deck * clamp(+q.tall, 0.02, ROOM / UNIT) * UNIT / HO.planSymbolBody(q.furniture, 1, 1).top : deck
+      const sym = top > z ? HO.planSymbols[q.furniture] : null
       if (!sym || q.x == null || q.y == null) return
-      const k = SYMBOL_CELLS * clamp(+q.size || 1, 0.5, 4) / 48, a = (+q.rot || 0) * Math.PI / 180, dx = x - q.x, dy = y - q.y
+      const scale = HO.planSymbolScale(q.furniture, q), k = SYMBOL_CELLS * scale.size / 48, a = (+q.rot || 0) * Math.PI / 180, dx = x - q.x, dy = y - q.y
       const lx = dx * Math.cos(a) + dy * Math.sin(a), ly = dy * Math.cos(a) - dx * Math.sin(a)
-      if (Math.abs(lx) <= sym.w * k * clamp(+q.stretch || 1, 0.25, 8) / 2 && Math.abs(ly) <= sym.h * k / 2) z = top
+      if (Math.abs(lx) <= sym.w * k * scale.stretch / 2 && Math.abs(ly) <= sym.h * k / 2) z = top
     }
     for (const id of Object.keys(f.devices || {})) look(f.devices[id])
     for (const l of f.loads || []) look(l)
@@ -388,8 +398,10 @@
       else if (!kept.parts && typeof Path2D === 'function') kept.parts = t.prims.map(() => ({}))
       const ca = Math.cos(t.turn), sa = Math.sin(t.turn), order = orderOf(t.body, g[0] * ca + g[1] * sa, g[1] * ca - g[0] * sa)
       const tiny = c[2] * t.unit < FINE * (env.low ? 1.5 : 1)
-      const wall = o.dark ? [ink('bg', 0.82 * a)] : [ink('card-2', 0.8 * a)], face = o.dark ? [ink('bg', 0.88 * a)] : [ink('card-3', 0.84 * a)]
-      const soft = o.dark ? [ink('bg', 0.5 * a), ink(tone, 0.05 * a)] : [ink('line-2', 0.85 * a)], mark = [ink(tone, 0.5 * a)], side = [ink('bg', 0.8 * a), ink(tone, 0.12 * a)]
+      // (the diffuser of a light bar is opal: bright even while it is off)
+      const opal = o.dark && t.lights.length && t.lights[0].rise > 0 ? [ink('bg', 0.9 * a), ink('text', OPAL * a)] : null
+      const wall = opal || (o.dark ? [ink('bg', 0.82 * a)] : [ink('card-2', 0.8 * a)]), face = opal || (o.dark ? [ink('bg', 0.88 * a)] : [ink('card-3', 0.84 * a)])
+      const soft = opal || o.dark ? opal || [ink('bg', 0.5 * a), ink(tone, 0.05 * a)] : [ink('line-2', 0.85 * a)], mark = [ink(tone, 0.5 * a)], side = [ink('bg', 0.8 * a), ink(tone, 0.12 * a)]
       const glow = t.tank && o.glow, tint = v => glow && glow !== true ? `rgba(${glow.join()},${v})` : ink('accent-text', v)
       const rim = o.rim || ink(tone, 0.46 * a), wet2 = ink(tone, (glow ? 0.8 : 0.3) * a), thin = o.rim || ink(tone, 0.28 * a), hair = ink(tone, 0.34 * a), cord = ink(tone, 0.2 * a)
       ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.lineCap = 'round'
@@ -579,5 +591,5 @@
     return html
   }
 
-  HO.spatialThings = { collect, refresh, note, place, setHeight, deckAt, painter, readHTML, glowOf }
+  HO.spatialThings = { OPAL, collect, refresh, note, place, setHeight, deckAt, painter, readHTML, glowOf }
 })(window.HO)

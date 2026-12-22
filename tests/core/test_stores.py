@@ -634,6 +634,25 @@ if fps.save(scaled) != scaled or fps.get() != scaled:
 settle()
 print("11 group symbols: size, turn and stretch only next to an icon, limited, standards not stored, kept on every floor")
 
+# 12) The vertical size, the way of the light and thin light bars (since 0.46): optional, a plan without them stays as it was
+stands = {"devices": {"dev:a": {"x": 1, "y": 1, "furniture": "light-bar", "size": 0.1, "stretch": 40, "tall": 1.504, "up": True},
+                      "dev:b": {"x": 2, "y": 2, "furniture": "sofa", "size": 0.1, "stretch": 40, "tall": 99, "up": "ja"},
+                      "dev:c": {"x": 3, "y": 3, "furniture": "light-bar", "size": 0, "stretch": 99, "tall": 0, "up": False},
+                      "dev:d": {"x": 4, "y": 4, "tall": True, "up": 1}, "dev:e": {"x": 5, "y": 5, "tall": float("nan")}},
+          "loads": [{"id": "l1", "x": 1, "y": 1, "kind": "lamp", "furniture": "floor-lamp", "tall": 0.5, "up": True}],
+          "groups": [{"id": "g1", "x": 1, "y": 1, "members": ["dev:m1", "dev:m2"], "icon": "spot-2", "tall": 0.4, "up": ["dev:m2", "dev:fremd", 7]},
+                     {"id": "g2", "x": 1, "y": 1, "members": ["dev:m3"], "up": True}]}
+stood = fps.clean({**stands, "floors": [{"id": "og", "name": "OG", "level": 1, "loads": stands["loads"]}]})
+got = [{k: v for k, v in e.items() if k in ("size", "stretch", "tall", "up")} for e in (*stood["devices"].values(), *stood["loads"], *stood["groups"], *stood["floors"][0]["loads"])]
+wanted = [{"size": 0.1, "stretch": 40, "tall": 1.5, "up": True}, {"size": fps.SYMBOL_SIZE[0], "stretch": fps.SYMBOL_STRETCH[1], "tall": fps.TALL[1]},
+          {"size": 0.1, "stretch": 40, "tall": fps.TALL[0]}, {}, {}, {"tall": 0.5, "up": True}, {"tall": 0.4, "up": ["dev:m2"]}, {}, {"tall": 0.5, "up": True}]
+if got != wanted:
+    problems.append(f"vertical size, light upwards, limits of a light bar: {got}")
+if fps.save(stood) != stood or fps.get() != stood:
+    problems.append("a plan with vertical sizes and light upwards changes when it is saved and read")
+settle()
+print("12 vertical size and light upwards: optional, limited, of a group only its members; a light bar gets thinner than the rest")
+
 if found:
     sys.exit(f"{len(found)} Befunde")
 print("ALL DATA FILES OK")

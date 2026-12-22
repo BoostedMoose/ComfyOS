@@ -7,6 +7,8 @@
     4  "Fertig" stores a lamp, a group and an Objekt – also 0, the floor – and only these; a reload shows them
     5  "Zurücksetzen" and "Alle zurücksetzen" take the field out of the plan again
        a switch of the dialog "Ansicht" is saved into the plan of the server, not over an edit made elsewhere meanwhile
+       (since 0.46) "An die Decke", the vertical size and the way of the light – of a bar, and of one lamp of a group – are stored
+       and reset with the rest
     6  the fish of an aquarium get the time of the frame, and none with the effects off or with less motion
 
     python tests/ui/ui_spatial.py [path-to-comfyos]
@@ -35,11 +37,12 @@ problems = []
 
 plan = api.get("/api/floorplan").json()
 plan["loads"] = [{"id": "l1", "name": "Schrank", "kind": "appliance", "furniture": "sideboard", "size": 2, "x": 5, "y": 10},
-                 {"id": "l2", "name": "Becken", "kind": "appliance", "furniture": "aquarium", "x": 5, "y": 10, "device_id": "dect:plug:pw"}]
+                 {"id": "l2", "name": "Becken", "kind": "appliance", "furniture": "aquarium", "x": 5, "y": 10, "device_id": "dect:plug:pw"},
+                 {"id": "l4", "name": "Leiste", "kind": "lamp", "furniture": "light-bar", "stretch": 0.1, "x": 5, "y": 5, "device_id": "dect:plug:pw"}]
 saved = api.put("/api/floorplan", json=plan)
 assert saved.status_code == 200, saved.text
 
-LAMP, GROUP, TANK = f"devices|{WEISS}", "groups|g2", "loads|l2"
+LAMP, GROUP, TANK, BAR = f"devices|{WEISS}", "groups|g2", "loads|l2", "loads|l4"
 DECK = 0.78      # the top of a sideboard in metres
 # what the panel shows: height, note and the buttons that are off
 PANEL = """() => { const q = s => document.querySelector('.sp-lg [data-sp-lg=' + s + ']'), off = s => q(s) ? q(s).disabled : null
@@ -62,6 +65,12 @@ def stored():
     p = api.get("/api/floorplan").json()
     rows = [(f"devices|{k}", v) for k, v in p["devices"].items()] + [(f"{part}|{e['id']}", e) for part in ("groups", "loads") for e in p.get(part, [])]
     return {key: e["height"] for key, e in rows if e.get("height") is not None}
+
+
+def forms():
+    """Vertical size and way of the light in the plan on the server: {'loads|<id>': {'tall': …, 'up': …}, …}."""
+    p = api.get("/api/floorplan").json()
+    return {f"{part}|{e['id']}": {k: e[k] for k in ("tall", "up") if k in e} for part in ("groups", "loads") for e in p.get(part, []) if "tall" in e or "up" in e}
 
 
 def open_spatial(browser, name, **ctx_args):
@@ -163,6 +172,25 @@ def store(page):
     press(page, "toggle", "all")
     finish(page)
     check(stored() == {}, f"5 \"Alle zurücksetzen\" leaves heights: {stored()}")
+    press(page, "toggle")
+    choose(page, BAR)
+    page.evaluate(SLIDE.replace("=range]", "=tall-range]"), [150])
+    press(page, "ceil")
+    now = page.evaluate(PANEL)
+    check(now["value"] == 0.9 and now["note"].endswith("an der Decke") and page.is_disabled(".sp-lg [data-sp-lg=ceil]"), f"5 an upright bar at the ceiling: {now}")
+    page.click(".sp-lg [data-sp-lg=beam][data-id=''][data-up='1']")
+    page.screenshot(path=str(SHOTS / "spatial_upright.png"))
+    choose(page, GROUP)
+    page.click(".sp-lg-lamps > div:nth-child(2) [data-up='1']")
+    pressed = page.evaluate("() => Array.prototype.map.call(document.querySelectorAll('.sp-lg [data-sp-lg=beam]'), b => b.getAttribute('aria-pressed') === 'true')")
+    check(pressed == [False, False, True, False, False, True], f"5 one lamp of a group shines up: {pressed}")
+    finish(page)
+    members = next(g for g in api.get("/api/floorplan").json()["groups"] if g["id"] == "g2")["members"]
+    now = forms()
+    check(now.get(BAR) == {"tall": 1.5, "up": True} and len(now.get(GROUP, {}).get("up", [])) == 1 and now[GROUP]["up"][0] in members, f"5 vertical size and light not stored: {now}")
+    press(page, "toggle", "all")
+    finish(page)
+    check(forms() == {} and stored() == {}, f"5 \"Alle zurücksetzen\" leaves a form: {forms()} {stored()}")
     other = api.get("/api/floorplan").json()
     api.put("/api/floorplan", json={**other, "loads": other["loads"] + [{"id": "l3", "name": "Anderswo", "kind": "lamp", "x": 8, "y": 8}]})
     page.evaluate("() => document.querySelector('[data-sp-fact=hub]').click()")

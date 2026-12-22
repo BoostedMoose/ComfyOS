@@ -2,6 +2,22 @@
 
 Was sich in ComfyOS von Version zu Version ändert – für alle, die es benutzen. Jede Version nennt **Neu**, **Verbessert**, **Behoben** und, wenn nötig, **Hinweise** (was du nach dem Update wissen oder tun solltest). Der Abschnitt einer Version ist zugleich der Text ihres GitHub-Release.
 
+## 0.46.0 – 2026-12-22
+
+Feinschliff für deine Lampen: schlankere Lichtleisten, Licht nach oben oder unten und Größe auch in der Höhe.
+
+### Neu
+
+- **Licht nach oben oder unten:** In „Spatial“ unter **Höhen einstellen** legst du für jede Lampe fest, wohin sie leuchtet – in einer Gruppe für alle zusammen oder einzeln.
+- **Vertikale Größe:** An derselben Stelle ziehst du Möbel und Lampen in die Höhe. Eine Lichtleiste, die im Grundriss nur ein Punkt ist, wird so zur senkrechten Leiste.
+- **An die Decke** setzt etwas mit einem Tipp ganz nach oben, so wie **Auf den Boden** nach unten.
+- **KI-Assistent in „Spatial“:** Sein Symbol kreist jetzt mit auf dem Tagesring. Im Vollbild des Grundrisses steht es unten in der Leiste.
+
+### Verbessert
+
+- **Lichtleisten sind halb so dick** und lassen sich viel schmaler und kürzer ziehen, in feineren Schritten.
+- **Ausgeschaltete Lichtleisten** sind heller und damit besser zu erkennen.
+
 ## 0.45.0 – 2026-12-22
 
 Grundriss und „Spatial“ sind jetzt aus einem Guss: derselbe Look, dieselben Möbel, dasselbe Licht. Dazu weckt ComfyOS deinen Computer auf.
